@@ -1,0 +1,282 @@
+// Yoru Job Hunter — multi-agent research over real job boards
+//
+// Composition of every reliability primitive Yoru has, on a workload
+// you actually care about:
+//
+//   mesh JobHunt { pipeline: [Hunter, Ranker] }
+//
+//   Hunter (Sonnet 4.5)
+//     ├─ tool SearchJobs   → POST http://127.0.0.1:8090/search   (JobSpy)
+//     └─ tool FetchPage    → POST http://127.0.0.1:8091/fetch    (agentbrowser)
+//     output: { query, total, jobs, notes }                       (typed)
+//     config: circuit breaker (.cached fallback), approval gate
+//             on large searches (results > 100)
+//
+//   Ranker (Sonnet 4.5)
+//     └─ tool ReadCV       → FS.read of a configurable path
+//     output: { shortlist, rationale, declined }                  (typed)
+//     config: circuit breaker (BudgetRanker fallback on Haiku 4.5)
+//
+//   trigger HuntStage      → in-process telemetry per stage transition
+//
+//   service POST /hunt     → mesh.run, returns shortlist as JSON
+//
+// Prereqs (start both services first):
+//   1. JobSpy:        uv run --directory path/to/JobSpy \
+//                       jobspy-service --port 8090
+//   2. agentbrowser:  path/to/agentbrowserserver
+//   3. CV file at /tmp/yoru_cv.md (this file seeds a sample if missing)
+//
+// Run:
+//   OPENROUTER_API_KEY=... yoru run examples/realworld/job_hunter.yr
+//
+// Then in another terminal:
+//   curl -s -X POST http://127.0.0.1:8089/hunt \
+//        -H 'content-type: application/json' \
+//        -d '{"query":"python backend","sites":["linkedin"],"remote":true,"results":15,"max_output":5}'
+
+// ---------------------------------------------------------------------------
+// Tools — every one is an HTTP call to a service we control. No subprocess.
+// ---------------------------------------------------------------------------
+
+tool SearchJobs {
+  description: "Search job boards (LinkedIn / Indeed / Glassdoor / Google / ZipRecruiter / Naukri / Bayt). Returns a JSON-shaped JobSpy response with {meta, jobs:[...]}."
+  input {
+    query:       String  @doc("Search keywords (e.g. 'python backend')"),
+    sites:       [String] @doc("Any subset of linkedin/indeed/glassdoor/google/zip_recruiter/naukri/bayt/bdjobs"),
+    location:    String = "" @doc("Optional location string. Empty for any."),
+    remote:      Bool   = false,
+    hours_old:   Int    = 168 @doc("Max age in hours (default 168 = 7d)"),
+    results:     Int    = 30  @doc("Per-site fetch size. Keep ≤30 to be polite."),
+    max_output:  Int    = 15  @doc("Final result cap after dedupe + filter"),
+  }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: SearchJobs.Input) -> String {
+    let payload = JSON.encode({
+      query: i.query,
+      sites: i.sites,
+      location: i.location,
+      remote: i.remote,
+      hours_old: i.hours_old,
+      results: i.results,
+      max_output: i.max_output,
+      description_chars: 400,
+      dedupe: true,
+      filter_keywords: []
+    })
+    let resp = HTTP.post(
+      "http://127.0.0.1:8090/search",
+      payload,
+      Map.of("content-type", "application/json")
+    )
+    match resp {
+      Err(_) => "{\"meta\":{\"fetched\":0,\"returned\":0},\"jobs\":[],\"error\":\"jobspy service unreachable\"}"
+      r => {
+        match r.status {
+          200 => r.body
+          code => "{\"meta\":{\"fetched\":0,\"returned\":0},\"jobs\":[],\"error\":\"jobspy returned " + to_string(code) + "\"}"
+        }
+      }
+    }
+  }
+}
+
+tool FetchPage {
+  description: "Fetch a page's rendered content via a real WKWebView browser. Use this only when SearchJobs returned a stub description and you need the full posting text. Returns a JSON object {title, url, page_text, refs}."
+  input {
+    url:     String @doc("Absolute https://… URL of the job posting"),
+    wait_ms: Int    = 500 @doc("Settle time for JS frameworks after DOM load"),
+  }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: FetchPage.Input) -> String {
+    let payload = JSON.encode({ url: i.url, wait_ms: i.wait_ms })
+    let resp = HTTP.post(
+      "http://127.0.0.1:8091/fetch",
+      payload,
+      Map.of("content-type", "application/json")
+    )
+    match resp {
+      Err(_) => "{\"error\":\"agentbrowser service unreachable\"}"
+      r => {
+        match r.status {
+          200 => r.body
+          code => "{\"error\":\"agentbrowser returned " + to_string(code) + "\"}"
+        }
+      }
+    }
+  }
+}
+
+tool ReadCV {
+  description: "Read the user's CV from disk. Call this exactly once at the start of ranking. Returns the CV as plain text."
+  input { }
+  output: String
+  fn run(self, i: ReadCV.Input) -> String {
+    match FS.read("/tmp/yoru_cv.md") {
+      Err(e) => "[CV unavailable: " + to_string(e) + "]"
+      text => text
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agents
+// ---------------------------------------------------------------------------
+
+agent Hunter {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a job-search specialist.\n\nWhen the user asks you to find jobs:\n1. Call SearchJobs with sensible defaults (sites=['linkedin'] unless the user asks for more; remote=true by default; results between 15 and 30).\n2. The response is a JSON string with {meta, jobs:[...]}. Parse it mentally and decide which 5-10 jobs look most relevant.\n3. For up to 3 of the most promising postings where the description looks truncated or missing, call FetchPage on the job_url to grab fuller text. Skip this for clearly off-topic listings.\n4. Return your structured output: a compact JSON array of jobs with title/company/url/location/why_relevant, plus brief notes.\n\nDo NOT invent jobs. Only include postings that came from SearchJobs."
+  tools: [SearchJobs, FetchPage]
+  output {
+    query:  String @doc("the search query you used")
+    total:  Int    @doc("how many distinct jobs you considered")
+    jobs:   String @doc("JSON array: [{title, company, url, location, why_relevant}, ...] — at most 10")
+    notes:  String @doc("any caveats, blocked listings, or follow-up suggestions")
+  }
+  config {
+    max_turns: 5
+    budget_tokens: 4096
+    approval {
+      on_tools: [SearchJobs]
+      when: fn(args) => args.results > 60
+      timeout: 60s
+      on_timeout: .deny
+      channel: .program
+    }
+    circuit {
+      threshold: 3
+      cooldown: 60s
+      fallback: .cached("{\"query\":\"\",\"total\":0,\"jobs\":\"[]\",\"notes\":\"search subsystem unavailable — no postings retrieved\"}")
+    }
+  }
+}
+
+agent Ranker {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You rank jobs against a CV.\n\nProcedure:\n1. Call ReadCV exactly once. The result is the user's CV as text.\n2. The prior agent's output (in your prompt) is a JSON object with a 'jobs' field — a JSON array of postings.\n3. Score each posting against the CV on a simple rubric: skills match (heavy weight), seniority fit, location/remote compatibility, comp signals if present.\n4. Return a structured output: the top 5 jobs ranked best-first, declined explanations for the rejects, and an overall rationale.\n\nBe honest. If most postings are a poor fit, say so. Do not pad."
+  tools: [ReadCV]
+  output {
+    shortlist: String @doc("JSON array of top 5: [{rank, title, company, url, score, reasons}, ...]")
+    declined:  String @doc("JSON array of rejected jobs: [{title, company, why}, ...]")
+    rationale: String @doc("2-3 sentence overall assessment")
+  }
+  config {
+    max_turns: 3
+    budget_tokens: 3072
+    circuit {
+      threshold: 2
+      cooldown: 30s
+      fallback: BudgetRanker
+    }
+  }
+}
+
+agent BudgetRanker {
+  model: "anthropic/claude-haiku-4.5"
+  system: "Rank the prior agent's jobs against the user's CV (which you can read once via ReadCV). Return top 3 with one-line reasons each. Be concise."
+  tools: [ReadCV]
+  config { max_turns: 2, budget_tokens: 1024 }
+}
+
+// ---------------------------------------------------------------------------
+// Mesh
+// ---------------------------------------------------------------------------
+
+mesh JobHunt {
+  pipeline: [Hunter, Ranker]
+  on_error: .retry(max: 1)
+}
+
+// ---------------------------------------------------------------------------
+// Telemetry trigger — visible per-stage progress on stderr/stdout
+// ---------------------------------------------------------------------------
+
+trigger HuntStage {
+  payload: { query: String, stage: String, detail: String }
+  on_event: fn(e) => {
+    println("[hunt] stage=" + e.stage + " q='" + e.query + "' :: " + e.detail)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Approval handler — .program channel for Hunter's gate
+// ---------------------------------------------------------------------------
+
+set_approval_handler(fn(req) => {
+  println("[approval] tool=" + req.tool + " results=" + to_string(req.args.results))
+  if req.tool == "SearchJobs" {
+    if req.args.results > 100 {
+      "deny"
+    } else {
+      "approve"
+    }
+  } else {
+    "approve"
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Seed a sample CV if /tmp/yoru_cv.md doesn't exist. Replace with your real
+// CV path or copy your CV markdown to /tmp/yoru_cv.md before running.
+// ---------------------------------------------------------------------------
+
+match FS.read("/tmp/yoru_cv.md") {
+  Err(_) => {
+    let sample = "# Jane Doe — Backend Engineer
+
+## Profile
+8 years building backend services. Strong Python and Go. LLM/agent integration experience.
+
+## Core skills
+- Languages: Python, Go, TypeScript
+- Infra: PostgreSQL, Redis, Kafka, Docker, AWS
+- LLM: tool-using agents, MCP servers, RAG
+
+## Preferences
+- Remote
+- Contractor or full-time
+"
+    match FS.write("/tmp/yoru_cv.md", sample) {
+      Err(e) => println("[seed] CV write failed: " + to_string(e))
+      _      => println("[seed] wrote sample CV to /tmp/yoru_cv.md (replace with your real CV)")
+    }
+  }
+  _ => println("[seed] /tmp/yoru_cv.md already present")
+}
+
+// ---------------------------------------------------------------------------
+// HTTP handler + service
+// ---------------------------------------------------------------------------
+
+object HuntResponse { status: String, payload: String }
+
+fn hunt(req: Request, body: Object) -> Response {
+  let query = body.query
+
+  emit HuntStage({
+    query: query,
+    stage: "submitted",
+    detail: "request received"
+  })
+
+  match JobHunt.run(query) {
+    Ok(shortlist_json) => {
+      emit HuntStage({
+        query: query,
+        stage: "complete",
+        detail: "shortlist produced"
+      })
+      ok(HuntResponse { status: "ok", payload: shortlist_json })
+    }
+    Err(e) => {
+      bad_request("stage " + to_string(e.stage) + " (" + e.agent + ") failed: " + e.kind)
+    }
+  }
+}
+
+service JobHuntAPI {
+  POST "/hunt" -> hunt
+  transport: .http(port: 8089)
+}

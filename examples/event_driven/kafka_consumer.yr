@@ -1,0 +1,133 @@
+// Real Broker Consumer — Kafka-backed topic feeding the agent topology
+//
+// Shape:
+//
+//   external producer  ──→  Kafka topic "yoru-events"
+//                                │
+//                                ▼  (Yoru reads via consumer group)
+//                          Worker actor (wraps ClassifierAgent)
+//                                │
+//                                ▼
+//                          Collector actor
+//                                │
+//                                ▼
+//                          Kafka.commit (offset)
+//
+// Kafka semantics: read_message blocks up to ReadTimeout (5s in provider)
+// for the next message in the consumer group. The Yoru consumer disables
+// auto-commit — only after the worker confirms the result does Kafka.commit
+// advance the partition offset. A crash before commit causes the partition
+// to be reassigned and the message to be re-delivered to another consumer
+// in the same group.
+//
+// Run against a local Kafka in KRaft mode:
+//
+//   docker run -d --name yoru-kafka -p 9092:9092 apache/kafka:3.7.0
+//   export KAFKA_BROKERS=127.0.0.1:9092
+//   export OPENROUTER_API_KEY=...
+
+// ---------------------------------------------------------------------------
+// Agent + worker
+// ---------------------------------------------------------------------------
+
+agent ClassifierAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Classify the message in one word from: tech, finance, sports, politics, spam, other."
+  tools: []
+  config { max_turns: 1, budget_tokens: 32 }
+}
+
+actor ClassifierWorker {
+  state agent_ref: Actor = nil
+  state collector:  Actor = nil
+  receive Process(payload: String, ack_id: String) {
+    let label = self.agent_ref.chat("Classify: " + payload) ?? "unknown"
+    self.collector <- Done(payload: payload, label: to_string(label), ack_id: ack_id)
+  }
+}
+
+actor Collector {
+  state count: Int = 0
+  state acker: Actor = nil
+  receive Done(payload: String, label: String, ack_id: String) {
+    self.count += 1
+    println("[#" + to_string(self.count) + "] " + label + ": " + payload)
+    self.acker <- AckMsg(ack_id: ack_id)
+  }
+  receive Count -> Int { self.count }
+}
+
+actor Acker {
+  receive AckMsg(ack_id: String) {
+    let res = Kafka.commit(ack_id)
+    match res {
+      Err(e) => println("[commit error] " + to_string(e))
+      ok => println("[commit] " + to_string(ok))
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+fn ensure_topic() effect [Kafka] {
+  let r = Kafka.create_topic("yoru-events", 1)
+  println("[topic] " + to_string(r))
+}
+
+fn seed_topic() effect [Kafka] {
+  let _w1 = Kafka.write_message("yoru-events", "u1", "DeepMind releases new protein-folding model")
+  let _w2 = Kafka.write_message("yoru-events", "u2", "BUY CHEAP WATCHES CLICK HERE NOW")
+  let _w3 = Kafka.write_message("yoru-events", "u3", "S&P 500 closes at record high after Fed decision")
+  println("[seeded] 3 messages on yoru-events")
+}
+
+fn drain_topic(target: Actor) effect [Kafka] {
+  // Kafka consumer groups need a moment to negotiate partition assignment
+  // on the first read. Tolerate up to 4 consecutive empty polls (about 20s
+  // total) before declaring the topic drained. A long-running worker
+  // would loop forever.
+  mut empty_count = 0
+  while empty_count < 4 {
+    let d = Kafka.read_message("yoru-events", "yoru-consumer-group")
+    match d {
+      Err(e) => {
+        println("[kafka error] " + to_string(e))
+        empty_count = 4
+      }
+      msg => {
+        if msg.body == "" {
+          empty_count = empty_count + 1
+        } else {
+          empty_count = 0
+          println("[event] key=" + msg.key + " body=" + msg.body)
+          target <- Process(payload: msg.body, ack_id: msg.ack_id)
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Topology + driver
+// ---------------------------------------------------------------------------
+
+let cls_agent = spawn ClassifierAgent()
+let acker = spawn Acker()
+let collector = spawn Collector(acker: acker)
+let worker = spawn ClassifierWorker(agent_ref: cls_agent, collector: collector)
+
+println("[ready] consuming from Kafka topic 'yoru-events'")
+println("")
+
+ensure_topic()
+seed_topic()
+drain_topic(worker)
+
+Time.sleep(2000)
+let total = collector.ask(Count)
+match total {
+  Err(e) => println("[stats] error: " + to_string(e))
+  Ok(n) => println("[stats] processed " + to_string(n) + " events")
+}

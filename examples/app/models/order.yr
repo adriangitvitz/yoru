@@ -1,0 +1,7 @@
+object Order {
+  id: String,
+  user_id: String,
+  item: String,
+  total: Int,
+  status: String,
+}

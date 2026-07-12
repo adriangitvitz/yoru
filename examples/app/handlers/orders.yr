@@ -1,0 +1,118 @@
+import "../config"
+import "../models/order"
+import "./auth"
+
+let order_db = [
+  Order { id: "ord-1", user_id: "u-1", item: "Keyboard", total: 89, status: "shipped" },
+  Order { id: "ord-2", user_id: "u-1", item: "Monitor", total: 349, status: "pending" },
+  Order { id: "ord-3", user_id: "u-2", item: "Mouse", total: 45, status: "delivered" }
+]
+
+fn get_orders(claims: JWTClaims) -> [Order] {
+  mut result = []
+  for o in order_db {
+    if o.user_id == claims.sub {
+      result = append(result, o)
+    }
+  }
+  result
+}
+
+fn get_order(claims: JWTClaims, id: String) -> Option {
+  for o in order_db {
+    if o.id == id {
+      if o.user_id == claims.sub {
+        return Option.Some(value: o)
+      }
+      if claims.role == "admin" {
+        return Option.Some(value: o)
+      }
+      return Option.None
+    }
+  }
+  Option.None
+}
+
+fn create_order(claims: JWTClaims, item: String, total: Int) -> Order {
+  Order {
+    id: "ord-new",
+    user_id: claims.sub,
+    item: item,
+    total: total,
+    status: "pending",
+  }
+}
+
+fn delete_order(claims: JWTClaims, id: String) -> Result {
+  if claims.role != "admin" {
+    return Result.Err(error: "forbidden: admin role required")
+  }
+  Result.Ok(value: "deleted " + id)
+}
+
+fn handle_list_orders(req: Request) -> Response {
+  let auth = check_auth(req, JWT_SECRET)
+  match auth {
+    None => unauthorized("missing or invalid token"),
+    Some(claims) => {
+      mut result = []
+      for o in order_db {
+        if o.user_id == claims.sub {
+          result = append(result, o)
+        }
+      }
+      ok(result)
+    },
+  }
+}
+
+fn handle_get_order(req: Request, id: String) -> Response {
+  let auth = check_auth(req, JWT_SECRET)
+  match auth {
+    None => unauthorized("missing or invalid token"),
+    Some(claims) => {
+      for o in order_db {
+        if o.id == id {
+          if o.user_id == claims.sub {
+            return ok(o)
+          }
+          if claims.role == "admin" {
+            return ok(o)
+          }
+          return not_found("order not found")
+        }
+      }
+      not_found("order not found")
+    },
+  }
+}
+
+fn handle_create_order(req: Request, body: Object) -> Response {
+  let auth = check_auth(req, JWT_SECRET)
+  match auth {
+    None => unauthorized("missing or invalid token"),
+    Some(claims) => {
+      let order = Order {
+        id: "ord-new",
+        user_id: claims.sub,
+        item: body.item,
+        total: body.total,
+        status: "pending",
+      }
+      created(order)
+    },
+  }
+}
+
+fn handle_delete_order(req: Request, id: String) -> Response {
+  let auth = check_auth(req, JWT_SECRET)
+  match auth {
+    None => unauthorized("missing or invalid token"),
+    Some(claims) => {
+      if claims.role != "admin" {
+        return forbidden("admin role required")
+      }
+      ok(Deleted { id: id, deleted: true })
+    },
+  }
+}

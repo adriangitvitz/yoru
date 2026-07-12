@@ -1,0 +1,120 @@
+// Multi-Agent Orchestration — declarative mesh syntax (Session 32)
+//
+// Before Session 32 this file was a ~150-line hand-rolled coordinator:
+// spawn each agent, call .chat, unwrap the Result, build the next
+// prompt, repeat. The `mesh M { pipeline: [...] }` block compresses
+// that pattern into one declaration. Each stage's reply auto-stringifies
+// as the next stage's prompt.
+//
+// Run with:
+//   OPENROUTER_API_KEY=... yoru run examples/realworld/multi_agent.yr
+
+// ---------------------------------------------------------------------------
+// Tools — the "atomic" capability each specialist agent can invoke.
+// ---------------------------------------------------------------------------
+
+tool WikiSummary {
+  description: "Look up a place, person, or topic on Wikipedia. Pass the canonical English title."
+  input { title: String }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: WikiSummary.Input) -> String {
+    let resp = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.title)
+    match resp {
+      Err(_) => "Wikipedia request failed"
+      r => {
+        match r.status {
+          200 => to_string(JSON.get(JSON.decode(r.body), "extract"))
+          404 => "No Wikipedia article for: " + i.title
+          code => "Wikipedia returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+tool FxQuote {
+  description: "Current foreign exchange rate. 3-letter ISO codes (USD, EUR, JPY, GBP)."
+  input { from: String, to: String }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: FxQuote.Input) -> String {
+    let resp = HTTP.get("https://api.frankfurter.dev/v1/latest?base=" + i.from + "&symbols=" + i.to)
+    match resp {
+      Err(_) => "FX request failed"
+      r => {
+        match r.status {
+          200 => {
+            let rate = JSON.get(JSON.get(JSON.decode(r.body), "rates"), i.to)
+            "1 " + i.from + " = " + to_string(rate) + " " + i.to
+          }
+          code => "FX returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Specialized agents — narrow scope, narrow tools. The mesh wires
+// them; each agent keeps its own system prompt + tool surface.
+// ---------------------------------------------------------------------------
+
+agent HistoryAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a history specialist. Use WikiSummary to look up factual context about places. Answer in 2 sentences, citing Wikipedia."
+  tools: [WikiSummary]
+  config { max_turns: 4, budget_tokens: 1024 }
+}
+
+agent FinanceAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a currency specialist. Use FxQuote for live rates. Answer in 1 sentence with the rate."
+  tools: [FxQuote]
+  config { max_turns: 3, budget_tokens: 512 }
+}
+
+agent SynthesizerAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You combine specialist reports into a single concise traveler briefing. Do not invent facts; use only what the prior stages provided."
+  tools: []
+  config { max_turns: 2, budget_tokens: 1024 }
+}
+
+agent CriticAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You review briefings for clarity and factual coherence. Reply with one short verdict line: 'OK: <reason>' or 'ISSUE: <reason>'."
+  tools: []
+  config { max_turns: 1, budget_tokens: 256 }
+}
+
+// ---------------------------------------------------------------------------
+// Mesh — one declaration replaces the previous ~50 lines of coordinator
+// boilerplate. Each stage's reply auto-stringifies into the next
+// stage's chat prompt; one retry per stage on transient agent_error.
+// Telemetry lines emit to stderr per stage transition.
+// ---------------------------------------------------------------------------
+
+mesh Briefing {
+  pipeline: [HistoryAgent, FinanceAgent, SynthesizerAgent, CriticAgent]
+  on_error: .retry(max: 1)
+}
+
+fn main() {
+  let destination = "Berlin"
+  println("=== Multi-Agent Briefing for: " + destination + " ===")
+  println("")
+
+  match Briefing.run(destination) {
+    Ok(verdict) => {
+      println("verdict:")
+      println(verdict)
+    }
+    Err(e) => {
+      println("mesh failed at stage " + to_string(e.stage) + " (" + e.agent + "): " + e.kind)
+      if e.reason != "" {
+        println("  reason: " + e.reason)
+      }
+    }
+  }
+}

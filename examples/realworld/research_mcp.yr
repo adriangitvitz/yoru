@@ -1,0 +1,99 @@
+// Research MCP Server — exposes Wikipedia + FX tools to any MCP client
+//
+// What this gives you:
+//   - A standalone binary (after `yoru build --target mcp`) that speaks
+//     JSON-RPC 2.0 over stdio
+//   - Two real tools, callable from Claude Desktop, mcp-cli, or any MCP client
+//   - Auto-generated JSON Schema from Yoru type declarations — no manual
+//     OpenAPI/JSON-Schema authoring required
+//
+// Build:
+//   yoru build --target mcp -o research-mcp examples/realworld/research_mcp.yr
+//
+// Test from the command line (one-shot JSON-RPC):
+//   printf '%s\n%s\n%s\n' \
+//     '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+//     '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+//     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"LookupTopic","arguments":{"topic":"Linux"}}}' \
+//     | ./research-mcp
+//
+// Use with Claude Desktop — add to claude_desktop_config.json:
+//   {
+//     "mcpServers": {
+//       "research": {
+//         "command": "/abs/path/to/research-mcp"
+//       }
+//     }
+//   }
+
+tool LookupTopic {
+  description: "Look up a topic on Wikipedia and return a 500-character factual summary. Pass the canonical English title (e.g. 'Linux', 'Tokyo', 'Mount_Fuji')."
+  input {
+    topic: String,
+  }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: LookupTopic.Input) -> String {
+    let resp = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.topic)
+    match resp {
+      Err(_) => "Wikipedia request failed"
+      r => {
+        match r.status {
+          200 => {
+            let parsed = JSON.decode(r.body)
+            let extract = JSON.get(parsed, "extract")
+            to_string(extract)
+          }
+          404 => "No Wikipedia article for: " + i.topic
+          code => "Wikipedia returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+// FxRate demonstrates the `output { ... }` block form: the tool returns
+// a structured payload that the LLM can parse without prose-parsing,
+// and the MCP wire emits an `outputSchema` so any client knows the shape.
+tool FxRate {
+  description: "Get the current foreign exchange rate. Both inputs are 3-letter ISO currency codes (USD, EUR, JPY, GBP)."
+  input {
+    from: String,
+    to: String,
+  }
+  output {
+    from:  String  @doc("3-letter ISO source currency")
+    to:    String  @doc("3-letter ISO target currency")
+    rate:  Float   @doc("How many `to` units one `from` unit buys today")
+    as_of: String  @doc("Date the rate was published (YYYY-MM-DD)")
+  }
+  effect: [HTTP, JSON]
+  fn run(self, i: FxRate.Input) -> Object {
+    let resp = HTTP.get("https://api.frankfurter.dev/v1/latest?base=" + i.from + "&symbols=" + i.to)
+    match resp {
+      Err(_) => Result.Err("FX rate request failed")
+      r => {
+        match r.status {
+          200 => {
+            let parsed = JSON.decode(r.body)
+            let rates = JSON.get(parsed, "rates")
+            {
+              from:  i.from,
+              to:    i.to,
+              rate:  float(to_string(JSON.get(rates, i.to))),
+              as_of: to_string(JSON.get(parsed, "date"))
+            }
+          }
+          code => Result.Err("FX API returned status " + to_string(code))
+        }
+      }
+    }
+  }
+}
+
+mcp ResearchServer {
+  name: "yoru-research"
+  version: "1.0.0"
+  tools: [LookupTopic, FxRate]
+  transport: .stdio
+}

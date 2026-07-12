@@ -1,0 +1,41 @@
+// Match Guards — `pattern if condition => body`
+//
+// Tier E change: a `match` arm can carry a guard clause that runs after the
+// pattern binds. If the guard is false, fall through to the next arm.
+// Bare lowercase identifiers in pattern position now bind the whole subject,
+// matching Rust/ML conventions and enabling the guard idiom below.
+
+fn classify_temp(c: Int) -> String {
+  match c {
+    t if t < 0     => "freezing"
+    t if t < 15    => "cold"
+    t if t < 25    => "mild"
+    t if t < 35    => "warm"
+    _              => "hot"
+  }
+}
+
+enum Status {
+  Active(score: Int)
+  Inactive
+}
+
+fn rank(s: Status) -> String {
+  match s {
+    Active(n) if n > 90 => "top tier"
+    Active(n) if n > 50 => "mid tier"
+    Active(_)           => "low tier"
+    Inactive            => "inactive"
+  }
+}
+
+fn main() {
+  println("temp -5 = " + classify_temp(-5))
+  println("temp 18 = " + classify_temp(18))
+  println("temp 40 = " + classify_temp(40))
+
+  println("active 95 = " + rank(Status.Active(score: 95)))
+  println("active 60 = " + rank(Status.Active(score: 60)))
+  println("active 30 = " + rank(Status.Active(score: 30)))
+  println("inactive  = " + rank(Status.Inactive))
+}

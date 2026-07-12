@@ -1,0 +1,160 @@
+// Supervised Multi-Agent Team — production-grade resilience over a research crew
+//
+// Same 4-agent pipeline as multi_agent.yr, but with a Supervisor watching
+// the team. If any agent's goroutine panics (e.g. a tool blows up in an
+// unexpected way), the supervisor restarts the affected child according to
+// the OneForOne strategy — the rest of the team keeps running.
+//
+// What this exercises:
+//   - supervise_agents(...) builtin returns Map<name, ActorRef>
+//   - All 4 agents run as supervised children of a single Supervisor
+//   - OneForOne: one crash restarts only that child
+//   - Crash budget: more than max_restarts crashes within window_seconds
+//     stops the whole supervisor (protects against runaway loops)
+//
+// Run with:
+//   OPENROUTER_API_KEY=... yoru run examples/realworld/supervised_team.yr
+
+// ---------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------
+
+tool WikiSummary {
+  description: "Look up a place, person, or topic on Wikipedia."
+  input { title: String }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: WikiSummary.Input) -> String {
+    let resp = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.title)
+    match resp {
+      Err(_) => "Wikipedia request failed"
+      r => {
+        match r.status {
+          200 => to_string(JSON.get(JSON.decode(r.body), "extract"))
+          404 => "No Wikipedia article for: " + i.title
+          code => "Wikipedia returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+tool FxQuote {
+  description: "Current foreign exchange rate. 3-letter ISO codes (USD, EUR, JPY, GBP)."
+  input { from: String, to: String }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: FxQuote.Input) -> String {
+    let resp = HTTP.get("https://api.frankfurter.dev/v1/latest?base=" + i.from + "&symbols=" + i.to)
+    match resp {
+      Err(_) => "FX request failed"
+      r => {
+        match r.status {
+          200 => {
+            let rate = JSON.get(JSON.get(JSON.decode(r.body), "rates"), i.to)
+            "1 " + i.from + " = " + to_string(rate) + " " + i.to
+          }
+          code => "FX returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Specialized agents (same as before; supervision is added without changing them)
+// ---------------------------------------------------------------------------
+
+agent HistoryAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a history specialist. Use WikiSummary for factual context. Answer in 2 sentences, citing Wikipedia."
+  tools: [WikiSummary]
+  config { max_turns: 4, budget_tokens: 1024 }
+}
+
+agent FinanceAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a currency specialist. Use FxQuote for live rates. Answer in 1 sentence with the rate."
+  tools: [FxQuote]
+  config { max_turns: 3, budget_tokens: 512 }
+}
+
+agent SynthesizerAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You combine specialist reports into a concise traveler briefing. Use only what the specialists provided."
+  tools: []
+  config { max_turns: 2, budget_tokens: 1024 }
+}
+
+agent CriticAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You review briefings. Reply with one short line: 'OK: <reason>' or 'ISSUE: <reason>'."
+  tools: []
+  config { max_turns: 1, budget_tokens: 256 }
+}
+
+// ---------------------------------------------------------------------------
+// Coordinator — drives the team under supervision
+// ---------------------------------------------------------------------------
+
+fn main() {
+  let destination = "Kyoto"
+
+  println("=== Supervised Team Briefing for: " + destination + " ===")
+  println("")
+
+  // Bring up the supervised team. OneForOne means one crashed agent only
+  // restarts itself; the others keep their state and inboxes.
+  // 3 restarts within 60s per child = supervisor gives up and stops.
+  let team = supervise_agents(
+    ["HistoryAgent", "FinanceAgent", "SynthesizerAgent", "CriticAgent"],
+    "one_for_one",
+    3,
+    60
+  )
+
+  println("[supervisor] up — 4 children under OneForOne strategy")
+  println("")
+
+  // Step 1: history specialist
+  println("[1/4] HistoryAgent")
+  let history_reply = team.get("HistoryAgent").chat("Give me a brief historical context for " + destination + ".")
+  let history = match history_reply {
+    Err(e) => "(history failed: " + to_string(e) + ")"
+    Ok(t) => t
+  }
+  println("  " + history)
+  println("")
+
+  // Step 2: finance specialist
+  println("[2/4] FinanceAgent")
+  let fx_reply = team.get("FinanceAgent").chat("What is the current rate from USD to JPY?")
+  let fx = match fx_reply {
+    Err(e) => "(fx failed: " + to_string(e) + ")"
+    Ok(t) => t
+  }
+  println("  " + fx)
+  println("")
+
+  // Step 3: synthesis
+  println("[3/4] SynthesizerAgent")
+  let synth_prompt = "Combine these reports into a 3-sentence traveler briefing for " + destination + ".\n\nHISTORY:\n" + history + "\n\nCURRENCY:\n" + fx
+  let briefing_reply = team.get("SynthesizerAgent").chat(synth_prompt)
+  let briefing = match briefing_reply {
+    Err(e) => "(synth failed: " + to_string(e) + ")"
+    Ok(t) => t
+  }
+  println("  " + briefing)
+  println("")
+
+  // Step 4: critic review
+  println("[4/4] CriticAgent")
+  let critic_reply = team.get("CriticAgent").chat("Review this briefing for " + destination + " for clarity and coherence:\n\n" + briefing)
+  let verdict = match critic_reply {
+    Err(e) => "(critic failed: " + to_string(e) + ")"
+    Ok(t) => t
+  }
+  println("  " + verdict)
+  println("")
+  println("=== DONE — all agents under supervision throughout ===")
+}

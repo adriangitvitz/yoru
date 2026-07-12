@@ -1,0 +1,66 @@
+// Classic algorithms in Yoru
+// Demonstrates: while, filter, flatten, sort, higher-order functions
+
+// Quicksort using filter + flatten
+fn quicksort(items: [Int]) -> [Int] {
+    if len(items) <= 1 {
+        return items
+    }
+    let pivot = items[0]
+    let rest = slice(items, 1)
+    let less = filter(rest, fn(x: Int) -> Bool { x < pivot })
+    let greater = filter(rest, fn(x: Int) -> Bool { x >= pivot })
+    flatten([quicksort(less), [pivot], quicksort(greater)])
+}
+
+// Binary search using while
+fn binary_search(sorted: [Int], target: Int) -> Int {
+    mut lo = 0
+    mut hi = len(sorted) - 1
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2
+        let v = sorted[mid]
+        if v == target {
+            return mid
+        }
+        if v < target {
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    return -1
+}
+
+// Fibonacci using while
+fn fibonacci(n: Int) -> Int {
+    if n <= 1 { return n }
+    mut a = 0
+    mut b = 1
+    mut i = 2
+    while i <= n {
+        let next = a + b
+        a = b
+        b = next
+        i += 1
+    }
+    b
+}
+
+// --- Demos ---
+
+let unsorted = [38, 27, 43, 3, 9, 82, 10]
+let sorted = quicksort(unsorted)
+println(to_string(sorted))
+
+let idx = binary_search(sorted, 27)
+println("Found 27 at index: " + to_string(idx))
+
+let fib10 = fibonacci(10)
+println("Fibonacci(10) = " + to_string(fib10))
+
+// Map + reduce: sum of squares
+let nums = [1, 2, 3, 4, 5]
+let squares = map(nums, fn(x: Int) -> Int { x * x })
+let sum_sq = reduce(squares, 0, fn(acc: Int, x: Int) -> Int { acc + x })
+println("Sum of squares [1..5] = " + to_string(sum_sq))

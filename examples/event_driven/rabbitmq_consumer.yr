@@ -1,0 +1,134 @@
+// Real Broker Consumer — RabbitMQ-backed queue feeding the agent topology
+//
+// Shape:
+//
+//   external producer  ──→  RabbitMQ queue "yoru:events"
+//                                │
+//                                ▼  (Yoru consume loop)
+//                          Worker actor (wraps ClassifierAgent)
+//                                │
+//                                ▼
+//                          Collector actor
+//
+// Same shape as redis_consumer.yr but using RabbitMQ. The Rabbit.consume
+// call uses manual acks — only after the worker reports the result back
+// does the consumer ack the message, so a process crash mid-processing
+// leaves the message un-acked and AMQP will redeliver it.
+//
+// Prerequisites:
+//   docker run -d --name yoru-rabbit -p 5672:5672 \
+//     -e RABBITMQ_DEFAULT_USER=yoru -e RABBITMQ_DEFAULT_PASS=yoru \
+//     rabbitmq:3.13-management
+//   export RABBITMQ_URL=amqp://yoru:yoru@127.0.0.1:5672/
+//   export OPENROUTER_API_KEY=...
+//
+// Seed from another shell:
+//   docker exec yoru-rabbit rabbitmqadmin -u yoru -p yoru publish \
+//     routing_key=yoru:events payload="DeepMind releases new protein model"
+//
+// Or just run this file's seed() helper before drain_queue() — the demo
+// below does that so it runs standalone without needing rabbitmqadmin.
+
+// ---------------------------------------------------------------------------
+// Agent + worker
+// ---------------------------------------------------------------------------
+
+agent ClassifierAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Classify the message in one word from: tech, finance, sports, politics, spam, other."
+  tools: []
+  config { max_turns: 1, budget_tokens: 32 }
+}
+
+actor ClassifierWorker {
+  state agent_ref: Actor = nil
+  state collector:  Actor = nil
+  receive Process(payload: String, ack_id: String) {
+    let label = self.agent_ref.chat("Classify: " + payload) ?? "unknown"
+    // Pass the ack tag through so the consumer loop can ack only after
+    // the worker has finished. At-least-once delivery semantics.
+    self.collector <- Done(payload: payload, label: to_string(label), ack_id: ack_id)
+  }
+}
+
+actor Collector {
+  state count: Int = 0
+  state acker: Actor = nil
+  receive Done(payload: String, label: String, ack_id: String) {
+    self.count += 1
+    println("[#" + to_string(self.count) + "] " + label + ": " + payload)
+    self.acker <- AckMsg(ack_id: ack_id)
+  }
+  receive Count -> Int { self.count }
+}
+
+// Acker actor — the only place Rabbit.ack is called. Centralising acks in
+// one actor means we never lose the connection's channel ordering.
+actor Acker {
+  receive AckMsg(ack_id: String) {
+    let res = Rabbit.ack(ack_id)
+    match res {
+      Err(e) => println("[ack error] " + to_string(e))
+      ok => println("[ack] " + to_string(ok))
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+fn seed_queue() effect [Rabbit] {
+  let _r1 = Rabbit.publish("yoru:events", "DeepMind releases new protein-folding model")
+  let _r2 = Rabbit.publish("yoru:events", "BUY CHEAP WATCHES CLICK HERE NOW")
+  let _r3 = Rabbit.publish("yoru:events", "S&P 500 closes at record high after Fed decision")
+  println("[seeded] 3 messages published to yoru:events")
+}
+
+fn drain_queue(target: Actor) effect [Rabbit] {
+  // Rabbit.consume blocks up to 30s for a message; empty body signals
+  // the queue is drained (used by this demo to exit cleanly). A long-
+  // running worker would loop forever.
+  mut empty_count = 0
+  while empty_count < 1 {
+    let d = Rabbit.consume("yoru:events")
+    match d {
+      Err(e) => {
+        println("[rabbit error] " + to_string(e))
+        empty_count = 1
+      }
+      msg => {
+        if msg.body == "" {
+          println("[queue drained]")
+          empty_count = 1
+        } else {
+          println("[event] " + msg.body)
+          target <- Process(payload: msg.body, ack_id: msg.ack_id)
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Topology + driver
+// ---------------------------------------------------------------------------
+
+let cls_agent = spawn ClassifierAgent()
+let acker = spawn Acker()
+let collector = spawn Collector(acker: acker)
+let worker = spawn ClassifierWorker(agent_ref: cls_agent, collector: collector)
+
+println("[ready] consuming from RabbitMQ queue 'yoru:events'")
+println("")
+
+seed_queue()
+drain_queue(worker)
+
+// Give in-flight work time to settle before exit.
+Time.sleep(2000)
+let total = collector.ask(Count)
+match total {
+  Err(e) => println("[stats] error: " + to_string(e))
+  Ok(n) => println("[stats] processed " + to_string(n) + " events")
+}

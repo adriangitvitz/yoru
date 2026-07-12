@@ -1,0 +1,69 @@
+// Agent demo — tool declarations, agent with tool references, and the
+// two ergonomic features Tier 4 added: structured output blocks +
+// first-class tool values.
+
+// Simple type-expression output (back-compat form).
+tool Add {
+  description: "Add two numbers"
+  input {
+    a: Int,
+    b: Int,
+  }
+  output: Int
+  fn run(self, i: Add.Input) -> Int {
+    i.a + i.b
+  }
+}
+
+// Structured output block: the runtime validates the return shape and
+// the LLM sees `outputSchema` in `tools/list`, so it knows exactly what
+// fields to expect back. @doc annotations carry per-field hints.
+tool Greet {
+  description: "Greet a person with locale-aware salutation"
+  input {
+    name: String,
+  }
+  output {
+    salutation: String  @doc("Locale-aware greeting prefix")
+    full:       String  @doc("Salutation joined with the name")
+  }
+  fn run(self, i: Greet.Input) -> Object {
+    let salutation = "Hello"
+    {
+      salutation: salutation,
+      full:       salutation + ", " + i.name + "!"
+    }
+  }
+}
+
+agent Assistant {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a helpful assistant with math and greeting tools"
+  tools: [Add, Greet]
+  config {
+    max_turns: 10,
+    budget_tokens: 8192,
+  }
+}
+
+fn main() {
+  // Direct tool invocation — same as before, no syntax change.
+  let sum = Add.run(a: 10, b: 20)
+  println("Add.run(a:10, b:20) = " + to_string(sum))
+
+  // Structured output: the result is a typed object, not free-form text.
+  let greeting = Greet.run(name: "Yoru")
+  println("Greet.run.full = " + greeting.full)
+  println("type_of(greeting) = " + type_of(greeting))   // "Greet.Output"
+
+  // Tools as first-class values: register them in a dispatch table.
+  let registry = Map.of("add", Add, "greet", Greet)
+  for entry in registry.entries() {
+    let t = entry[1]
+    println("[registry] " + t.name() + " — " + t.description())
+  }
+
+  // Pass a tool through a generic helper.
+  let describe = fn(t) => "tool '" + t.name() + "' expects: " + t.input_schema()
+  println(describe(Add))
+}

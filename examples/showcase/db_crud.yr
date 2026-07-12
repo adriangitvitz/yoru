@@ -1,0 +1,49 @@
+// DB CRUD — Database operations with effect swapping
+//
+// CRUD functions declare the DB effect. In main(), a handle block installs
+// the DB provider — swap it for any implementation (mock, SQLite, Postgres).
+//
+// Yoru advantage: No Docker, no test DB setup. Swap the DB implementation
+// in one line. Same business logic, different backends.
+
+fn create_todo(id: String, title: String) -> Int effect [DB] {
+  DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", [id, title, "false"])
+}
+
+fn list_todos() effect [DB] {
+  DB.query("SELECT * FROM todos", [])
+}
+
+fn complete_todo(id: String) -> Int effect [DB] {
+  DB.exec("UPDATE todos SET done = $1 WHERE id = $2", ["true", id])
+}
+
+fn delete_todo(id: String) -> Int effect [DB] {
+  DB.exec("DELETE FROM todos WHERE id = $1", [id])
+}
+
+fn main() {
+  // In-memory DB mock — same interface as production driver
+  let db = InMemoryDB {
+    exec: fn(sql: String, args: [String]) -> Int { 1 },
+    query: fn(sql: String, args: [String]) -> [String] { ["todo-1", "todo-2"] },
+    query_one: fn(sql: String, args: [String]) -> String { "todo-1" }
+  }
+
+  handle(DB) { using: db } in {
+    let r1 = create_todo("t-001", "Buy groceries")
+    println("Create: " + to_string(r1) + " row(s)")
+
+    let r2 = create_todo("t-002", "Write tests")
+    println("Create: " + to_string(r2) + " row(s)")
+
+    let todos = list_todos()
+    println("Todos: " + to_string(len(todos)))
+
+    let r3 = complete_todo("t-001")
+    println("Complete: " + to_string(r3) + " row(s)")
+
+    let after = list_todos()
+    println("After complete: " + to_string(len(after)))
+  }
+}

@@ -1,0 +1,114 @@
+// Pattern C: Queue Worker (Pull-Style)
+//
+// Shape:
+//
+//   poll(queue) ──→ dispatch(event) ──→ Worker ──→ Sink
+//                      ▲                                │
+//                      └────────────────────────────────┘
+//                       loop forever, blocking on empty queue
+//
+// Instead of receiving events from an HTTP webhook (push), a single
+// "worker process" pulls events off a queue. This is the SQS / NATS /
+// Redis Streams / Kafka-consumer shape. The queue itself lives outside
+// Yoru; this file simulates it with an in-process LocalQueue actor so
+// you can run it standalone.
+//
+// Swap LocalQueue for a real driver (HTTP poll, SDK call, etc) and the
+// rest of the topology is unchanged.
+//
+// Run:
+//   yoru run examples/event_driven/queue_worker.yr
+
+// ---------------------------------------------------------------------------
+// Simulated queue actor — stand-in for a real message broker.
+// ---------------------------------------------------------------------------
+
+actor LocalQueue {
+  state pending: [String] = []
+
+  receive Enqueue(payload: String) {
+    self.pending = append(self.pending, payload)
+  }
+
+  // Returns the next payload or empty string when drained.
+  receive Pop -> String {
+    if len(self.pending) == 0 {
+      ""
+    } else {
+      let head = self.pending[0]?
+      self.pending = slice(self.pending, 1, len(self.pending))
+      head
+    }
+  }
+
+  receive Size -> Int { len(self.pending) }
+}
+
+// ---------------------------------------------------------------------------
+// Worker that processes one event at a time. Could call an Agent here; for
+// the demo we keep it pure Yoru so the example runs offline.
+// ---------------------------------------------------------------------------
+
+actor Worker {
+  state processed: Int = 0
+  receive Process(payload: String) {
+    self.processed += 1
+    let upper = uppercase(payload)
+    println("[worker] processed=" + to_string(self.processed) + " -> " + upper)
+  }
+  receive Stats -> Int { self.processed }
+}
+
+// ---------------------------------------------------------------------------
+// Topology
+// ---------------------------------------------------------------------------
+
+let queue = spawn LocalQueue()
+let worker = spawn Worker()
+
+// Seed the queue with 5 events. In production this is the upstream
+// producer (another service writing to SQS, a Kafka topic, etc).
+queue <- Enqueue(payload: "order-001")
+queue <- Enqueue(payload: "order-002")
+queue <- Enqueue(payload: "order-003")
+queue <- Enqueue(payload: "user-signup-42")
+queue <- Enqueue(payload: "payment-failed-7")
+
+// ---------------------------------------------------------------------------
+// Polling loop. Each iteration:
+//   1) ask the queue for the next event
+//   2) if non-empty, dispatch to the worker
+//   3) otherwise sleep briefly and retry (or break on drained queue)
+//
+// A real deployment would loop forever and never break; this demo exits
+// once the queue is empty.
+// ---------------------------------------------------------------------------
+
+mut empty_streak = 0
+mut total_polls = 0
+
+while empty_streak < 3 && total_polls < 100 {
+  total_polls = total_polls + 1
+  let payload = queue.ask(Pop)
+  match payload {
+    Err(_) => empty_streak = empty_streak + 1
+    Ok(s) => {
+      if s == "" {
+        empty_streak = empty_streak + 1
+        Time.sleep(100)
+      } else {
+        empty_streak = 0
+        worker <- Process(payload: s)
+      }
+    }
+  }
+}
+
+// Let the in-flight Process messages finish.
+Time.sleep(200)
+
+let stats = worker.ask(Stats)
+match stats {
+  Err(e) => println("[stats error] " + to_string(e))
+  Ok(count) => println("[done] processed=" + to_string(count) + " polls=" + to_string(total_polls))
+}

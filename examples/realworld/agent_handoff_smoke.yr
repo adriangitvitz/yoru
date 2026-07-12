@@ -1,0 +1,61 @@
+// Tier 4 Pass 3 — agent-to-agent handoff with cross-vendor models.
+//
+// Agent A (Claude) extracts a structured trip brief via `output { ... }`.
+// Agent B (GPT-4o-mini) receives that typed brief and writes prose.
+//
+// Run:
+//   OPENROUTER_API_KEY=... go run ./cmd/yoru run examples/realworld/agent_handoff_smoke.yr
+
+agent TripExtractor {
+  model:  "anthropic/claude-3.5-haiku"
+  system: "Extract trip parameters from the user's request. Respond ONLY with valid JSON."
+  output {
+    destination: String  @doc("city + country")
+    days:        Int     @doc("trip length in days")
+    budget_usd:  Int     @doc("total budget in USD")
+    vibe:        String  @doc("e.g. 'food + culture', 'adventure', 'relax'")
+  }
+}
+
+agent ItineraryWriter {
+  model:  "openai/gpt-4o-mini"
+  system: "You are a travel writer. Given a structured trip brief, write a concise day-by-day itinerary (one short paragraph per day). No preamble."
+}
+
+let extractor = spawn TripExtractor()
+let writer    = spawn ItineraryWriter()
+
+let user_request = "I want to spend 4 days in Lisbon, around $1500 total, mostly into food and history"
+
+match extractor.chat(user_request) {
+  Err(e) => {
+    println("EXTRACTOR (Claude) FAIL: " + e.kind)
+    forbidden()
+  }
+  Ok(trip) => {
+    println("=== Agent A (Claude) extracted ===")
+    println("  destination: " + trip.destination)
+    println("  days:        " + to_string(trip.days))
+    println("  budget_usd:  " + to_string(trip.budget_usd))
+    println("  vibe:        " + trip.vibe)
+    println("")
+
+    let brief = "Trip brief:\n" +
+      "- destination: " + trip.destination + "\n" +
+      "- days: " + to_string(trip.days) + "\n" +
+      "- budget: $" + to_string(trip.budget_usd) + " total\n" +
+      "- vibe: " + trip.vibe + "\n\n" +
+      "Write a concise day-by-day itinerary."
+
+    match writer.chat(brief) {
+      Err(e) => {
+        println("WRITER (GPT-4o-mini) FAIL: " + e.kind)
+        forbidden()
+      }
+      Ok(itinerary) => {
+        println("=== Agent B (GPT-4o-mini) responded ===")
+        println(itinerary)
+      }
+    }
+  }
+}

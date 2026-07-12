@@ -1,0 +1,23 @@
+// 12-Factor Config Pattern in Yoru
+// Demonstrates: env(), ??, string builtins
+
+let port = env("PORT") ?? "8080"
+let host = env("HOST") ?? "0.0.0.0"
+let db_url = env("DATABASE_URL") ?? "sqlite://dev.db"
+let secret = env("JWT_SECRET") ?? "dev-secret-change-me"
+let log_level = env("LOG_LEVEL") ?? "info"
+
+println("=== Application Config ===")
+println("Host:      " + host)
+println("Port:      " + port)
+println("Database:  " + db_url)
+println("Log Level: " + uppercase(log_level))
+
+// Validate required vars in production
+let is_prod = env("NODE_ENV") == "production"
+if is_prod {
+    assert(env("JWT_SECRET") != nil, "JWT_SECRET required in production")
+    assert(env("DATABASE_URL") != nil, "DATABASE_URL required in production")
+}
+
+println("Config loaded successfully")

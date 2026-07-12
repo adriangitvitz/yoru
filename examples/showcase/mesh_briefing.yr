@@ -1,0 +1,48 @@
+// Agent Mesh — declarative multi-agent pipeline (Session 32)
+//
+// Compresses N agents' worth of hand-rolled coordinator code into a
+// single `mesh M { pipeline: [...] }` block. Each stage's reply
+// auto-stringifies as the next stage's chat prompt. Telemetry lines
+// emit to stderr per stage. Circuit breakers and approval gates on
+// individual agents continue to work — the mesh just wires.
+//
+// Run with:
+//   OPENROUTER_API_KEY=... yoru run examples/showcase/mesh_briefing.yr
+
+agent Drafter {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Write a one-paragraph draft response to the user's question."
+  tools: []
+  config { max_turns: 1, budget_tokens: 512 }
+}
+
+agent Polisher {
+  model: "anthropic/claude-haiku-4.5"
+  system: "Polish the draft for clarity and concision. Output the polished version only."
+  tools: []
+  config { max_turns: 1, budget_tokens: 512 }
+}
+
+agent Critic {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Review the polished response. Reply with one line: 'OK' or 'ISSUE: <reason>'."
+  tools: []
+  config { max_turns: 1, budget_tokens: 128 }
+}
+
+mesh DraftPolishCritic {
+  pipeline: [Drafter, Polisher, Critic]
+  on_error: .retry(max: 1)
+}
+
+fn main() {
+  let question = "What's the most important skill for a junior software engineer to develop in their first year?"
+
+  match DraftPolishCritic.run(question) {
+    Ok(verdict) => {
+      println("=== verdict ===")
+      println(verdict)
+    }
+    Err(e) => println("mesh failed: stage=" + to_string(e.stage) + " agent=" + e.agent + " kind=" + e.kind)
+  }
+}

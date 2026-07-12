@@ -1,0 +1,63 @@
+// SQLite todos — real database driver via DB_URL (Sprint 34)
+//
+// Run with a real SQLite database:
+//   DB_URL=sqlite:///tmp/todos.db yoru run examples/showcase/sqlite_todos.yr
+//   DB_URL=sqlite://:memory:     yoru run examples/showcase/sqlite_todos.yr
+//
+// Without DB_URL the same program runs on the in-memory test driver —
+// the code does not change, only the environment.
+//
+// Demonstrates:
+//   - CREATE TABLE / INSERT / UPDATE / SELECT through the DB effect
+//   - DB.transaction(fn(tx) => ...) — the tx handle routes writes through
+//     the transaction; Result.Err rolls back, Result.Ok commits
+//   - the db_* error taxonomy (a malformed query is a value, not a crash)
+
+fn seed() -> Int effect [DB] {
+  DB.exec("CREATE TABLE IF NOT EXISTS todos (id TEXT, title TEXT, done TEXT)", [])
+  DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", ["t-1", "Buy groceries", "false"])
+  DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", ["t-2", "Write tests", "false"])
+}
+
+fn count_todos() -> Int effect [DB] {
+  len(DB.query("SELECT * FROM todos", []))
+}
+
+fn main() effect [DB] {
+  println("=== Seed ===")
+  seed()
+  println("todos: " + to_string(count_todos()))
+
+  println("=== Update ===")
+  let updated = DB.exec("UPDATE todos SET done = $1 WHERE id = $2", ["true", "t-1"])
+  println("updated rows: " + to_string(updated))
+
+  println("=== Transaction commit ===")
+  let committed = DB.transaction(fn(tx) => {
+    tx.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", ["t-3", "Ship sprint 34", "false"])
+    Result.Ok("inserted t-3")
+  })
+  match committed {
+    Ok(msg) => println("commit: " + to_string(msg)),
+    Err(e) => println("unexpected: " + to_string(e.kind))
+  }
+  println("todos after commit: " + to_string(count_todos()))
+
+  println("=== Transaction rollback ===")
+  let rolled_back = DB.transaction(fn(tx) => {
+    tx.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", ["t-4", "Should never exist", "false"])
+    Result.Err("budget exceeded")
+  })
+  match rolled_back {
+    Ok(msg) => println("unexpected ok"),
+    Err(e) => println("rolled back: " + to_string(e))
+  }
+  println("todos after rollback: " + to_string(count_todos()))
+
+  println("=== Error taxonomy ===")
+  let bad = DB.query("THIS IS NOT SQL", [])
+  match bad {
+    Ok(rows) => println("unexpected ok"),
+    Err(e) => println("query failed with kind: " + to_string(e.kind))
+  }
+}

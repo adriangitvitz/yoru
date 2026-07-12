@@ -1,0 +1,58 @@
+// ETL Pipeline + Actor — Pipeline DSL with actor aggregation
+//
+// Pipeline processes raw events through categorization and filtering.
+// An Aggregator actor tallies revenue vs losses from the results.
+//
+// Yoru advantage: Pipeline is a language primitive, not channel plumbing.
+// Each stage reads top-to-bottom. Combined with actor for aggregation.
+
+// Events as integers: positive = revenue, negative = loss
+// Pipeline filters out zeros (noise) and doubles the impact
+
+pipeline EventProcessor {
+  source: List.of([100, -30, 0, 200, -50, 0, 125, 0])
+  |> transform: fn(x: Int) {
+    if x == 0 { Option.None } else { Option.Some(x) }
+  }
+  |> sink: Collector.collect()
+}
+
+actor Aggregator {
+  state revenue: Int = 0
+  state losses: Int = 0
+  state rev_count: Int = 0
+  state loss_count: Int = 0
+
+  receive AddEvent(amount: Int) {
+    if amount > 0 {
+      self.revenue += amount
+      self.rev_count += 1
+    } else {
+      self.losses += 0 - amount
+      self.loss_count += 1
+    }
+  }
+
+  receive GetRevenue -> Int { self.revenue }
+  receive GetLosses -> Int { self.losses }
+  receive GetRevCount -> Int { self.rev_count }
+  receive GetLossCount -> Int { self.loss_count }
+}
+
+fn main() {
+  let events = EventProcessor.run()
+  println("Filtered events: " + to_string(len(events)))
+
+  let agg = spawn Aggregator()
+  for evt in events {
+    agg <- AddEvent(amount: evt)
+  }
+
+  let revenue = agg.ask(GetRevenue) ?? 0
+  let losses = agg.ask(GetLosses) ?? 0
+  let rev_count = agg.ask(GetRevCount) ?? 0
+  let loss_count = agg.ask(GetLossCount) ?? 0
+  let net = revenue - losses
+
+  println("Revenue: " + to_string(revenue) + " (" + to_string(rev_count) + " events) | Losses: " + to_string(losses) + " (" + to_string(loss_count) + " events) | Net: " + to_string(net))
+}

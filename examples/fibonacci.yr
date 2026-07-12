@@ -1,0 +1,13 @@
+fn fib(n: Int) -> Int {
+  if n <= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+fn main() {
+  for i in range(10) {
+    println("fib(" + to_string(i) + ") = " + to_string(fib(i)))
+  }
+}

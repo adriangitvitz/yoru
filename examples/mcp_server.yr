@@ -1,0 +1,53 @@
+tool Add {
+  description: "Add two numbers"
+  input {
+    a: Int,
+    b: Int,
+  }
+  output: Int
+  fn run(self, i: Add.Input) -> Int {
+    i.a + i.b
+  }
+}
+
+tool Substraction {
+  description: "Add two numbers"
+  input {
+    a: Int,
+    b: Int,
+  }
+  output: Int
+  fn run(self, i: Substraction.Input) -> Int {
+    i.a - i.b
+  }
+}
+
+tool Multiply {
+  description: "Multiply two numbers"
+  input {
+    a: Int,
+    b: Int,
+  }
+  output: Int
+  fn run(self, i: Multiply.Input) -> Int {
+    i.a * i.b
+  }
+}
+
+tool Greet {
+  description: "Greet someone by name"
+  input {
+    name: String,
+  }
+  output: String
+  fn run(self, i: Greet.Input) -> String {
+    "Hello, " + i.name + "!"
+  }
+}
+
+mcp MathServer {
+  name: "math-server"
+  version: "1.0.0"
+  tools: [Add, Multiply, Greet, Substraction]
+  transport: .stdio
+}

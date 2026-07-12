@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN"
+	"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+
+<html xmlns="http://www.w3.org/1999/xhtml">
+
+<head>
+<title>README.html</title>
+<meta http-equiv="Content-Type" content="application/xhtml+xml;charset=utf-8"/>
+<link rel="stylesheet" type="text/css" media="all" href="https://cdn.jsdelivr.net/npm/github-markdown-css/github-markdown.min.css"  />
+<link rel="stylesheet" type="text/css" media="all" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release/build/styles/github.min.css"  /><meta name='viewport' content='width=device-width, initial-scale=1, shrink-to-fit=no'><style> body { box-sizing: border-box; max-width: 740px; width: 100%; margin: 40px auto; padding: 0 10px; } </style><script id='MathJax-script' async src='https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js'></script><script src='https://cdn.jsdelivr.net/gh/highlightjs/cdn-release/build/highlight.min.js'></script><script>document.addEventListener('DOMContentLoaded', () => { document.body.classList.add('markdown-body'); document.querySelectorAll('pre[lang] > code').forEach((code) => { code.classList.add(code.parentElement.lang); }); document.querySelectorAll('pre > code').forEach((code) => { hljs.highlightBlock(code); }); });</script>
+</head>
+
+<body>
+
+[WARNING] Deprecated: --highlight-style. Use --syntax-highlighting instead.
+<h1 id="yoru">Yoru</h1>
+<p>A statically typed programming language for backend services, ETL
+pipelines, and LLM agent orchestration. Tools, agents, MCP servers,
+supervised actors, and HTTP services are first-class language primitives
+rather than libraries.</p>
+<h2 id="install">Install</h2>
+<p>Requires Go 1.22+.</p>
+<div class="sourceCode" id="cb1"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">git</span> clone https://github.com/adriangitvitz/yoru</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> yoru</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">go</span> build ./cmd/yoru</span></code></pre></div>
+<p>The resulting binary is at <code>./yoru</code>. Add it to your PATH
+or invoke it directly.</p>
+<h2 id="hello-world">Hello world</h2>
+<p>Create <code>hello.yr</code>:</p>
+<pre class="yoru"><code>fn main() {
+  println(&quot;hello, yoru&quot;)
+}</code></pre>
+<p>Run it:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">./yoru</span> run hello.yr</span></code></pre></div>
+<h2 id="cli-commands">CLI commands</h2>
+<table>
+<colgroup>
+<col style="width: 39%" />
+<col style="width: 60%" />
+</colgroup>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>yoru run &lt;file.yr&gt;</code></td>
+<td>Lex, parse, type check, evaluate. If the file declares a
+<code>service</code>, the HTTP server starts. If <code>fn main()</code>
+exists, it is auto-called.</td>
+</tr>
+<tr>
+<td><code>yoru check &lt;file.yr&gt;</code></td>
+<td>Lex, parse, type check only. Does not evaluate.</td>
+</tr>
+<tr>
+<td><code>yoru repl</code></td>
+<td>Interactive read-eval-print loop.</td>
+</tr>
+<tr>
+<td><code>yoru fmt &lt;file.yr&gt;</code></td>
+<td>Format a source file.</td>
+</tr>
+<tr>
+<td><code>yoru build --target mcp -o &lt;name&gt; &lt;file.yr&gt;</code></td>
+<td>Build a standalone MCP server binary that speaks JSON-RPC 2.0 on
+stdio.</td>
+</tr>
+<tr>
+<td><code>yoru build --target http -o &lt;name&gt; &lt;file.yr&gt;</code></td>
+<td>Build a standalone HTTP service binary.</td>
+</tr>
+<tr>
+<td><code>yoru version</code></td>
+<td>Print the version.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="environment-variables">Environment variables</h2>
+<table>
+<colgroup>
+<col style="width: 52%" />
+<col style="width: 47%" />
+</colgroup>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OPENROUTER_API_KEY</code></td>
+<td>LLM client uses OpenRouter (recommended, multi-provider). Takes
+precedence.</td>
+</tr>
+<tr>
+<td><code>ANTHROPIC_API_KEY</code></td>
+<td>LLM client uses Anthropic directly. Used only when
+<code>OPENROUTER_API_KEY</code> is unset.</td>
+</tr>
+</tbody>
+</table>
+<p>If neither variable is set, agents still spawn but
+<code>.chat()</code> returns
+<code>Result.Err{kind: "llm_not_configured"}</code>. The rest of the
+language is unaffected.</p>
+<h2 id="what-you-can-build-today">What you can build today</h2>
+<p>Concurrent backends with supervised actors. HTTP REST services with
+middleware, JWT auth, and OpenAPI generation. ETL pipelines with
+parallel partitioning. Tools whose JSON Schema is generated from Yoru
+type annotations. LLM agents that drive a reasoning loop with
+capability-gated tool access. MCP servers that any MCP client (Claude
+Desktop, mcp-cli) can consume. Multi-agent teams under a supervisor that
+restarts crashed children.</p>
+<h2 id="quick-examples">Quick examples</h2>
+<p>A working agent that uses real HTTP tools:</p>
+<pre class="yoru"><code>tool LookupTopic {
+  description: &quot;Look up a Wikipedia topic by canonical title.&quot;
+  input { topic: String }
+  output: String
+  effect: [HTTP]
+  fn run(self, i: LookupTopic.Input) -&gt; String {
+    let resp = HTTP.get(&quot;https://en.wikipedia.org/api/rest_v1/page/summary/&quot; + i.topic)
+    match resp {
+      Err(_) =&gt; &quot;request failed&quot;
+      r =&gt; to_string(JSON.get(JSON.decode(r.body), &quot;extract&quot;))
+    }
+  }
+}
+
+agent ResearchAgent {
+  model: &quot;anthropic/claude-sonnet-4.5&quot;
+  system: &quot;You are a concise research assistant. Cite Wikipedia.&quot;
+  tools: [LookupTopic]
+  config { max_turns: 5, budget_tokens: 2048 }
+}
+
+fn main() {
+  let assistant = spawn ResearchAgent()
+  let reply = assistant.chat(&quot;Tell me about Tokyo in two sentences.&quot;)
+  match reply {
+    Err(e) =&gt; println(&quot;agent failed: &quot; + to_string(e))
+    text =&gt; println(text)
+  }
+}</code></pre>
+<p>Run it with:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="va">OPENROUTER_API_KEY</span><span class="op">=</span>sk-or-... <span class="ex">./yoru</span> run agent.yr</span></code></pre></div>
+
+</body>
+</html>

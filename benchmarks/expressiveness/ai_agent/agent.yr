@@ -1,0 +1,81 @@
+// AI Agent + MCP — Tool/Agent/MCP in one file
+//
+// Declare 3 typed tools, compose into an agent, expose as MCP server.
+// Test tools directly without spinning up infrastructure.
+//
+// Yoru advantage: Tool schema auto-generated from type declarations.
+// Agent in 7 lines. MCP server declaration is one block.
+// Python/LangChain needs 1000+ lines for the same.
+
+object Customer { name: String, tier: String }
+object OrderSummary { id: String, item: String, status: String }
+
+tool LookupCustomer {
+  description: "Look up a customer by email"
+  input {
+    email: String,
+  }
+  output: Customer
+  fn run(self, i: LookupCustomer.Input) -> Customer {
+    // Simulated database lookup
+    Customer { name: "Alice", tier: "pro" }
+  }
+}
+
+tool SearchOrders {
+  description: "Search orders for a customer"
+  input {
+    email: String,
+    limit: Int = 10,
+  }
+  output: [OrderSummary]
+  fn run(self, i: SearchOrders.Input) -> [OrderSummary] {
+    [
+      OrderSummary { id: "ord-1", item: "Widget", status: "delivered" },
+      OrderSummary { id: "ord-2", item: "Gadget", status: "shipped" }
+    ]
+  }
+}
+
+tool RefundOrder {
+  description: "Issue a refund for an order"
+  input {
+    order_id: String,
+    reason: String,
+  }
+  output: String
+  fn run(self, i: RefundOrder.Input) -> String {
+    "Refund issued for " + i.order_id + ": " + i.reason
+  }
+}
+
+// Agent declaration — 7 lines
+agent SupportAgent {
+  model: "claude-sonnet-4-20250514"
+  system: "You are a customer support agent with order management tools"
+  tools: [LookupCustomer, SearchOrders, RefundOrder]
+  config {
+    max_turns: 10,
+    budget_tokens: 8192,
+  }
+}
+
+// MCP server — expose tools over stdio protocol
+mcp SupportServer {
+  name: "support-server"
+  version: "1.0.0"
+  tools: [LookupCustomer, SearchOrders, RefundOrder]
+  transport: .stdio
+}
+
+// --- Direct tool invocation (no LLM needed) ---
+fn main() {
+  let customer = LookupCustomer.run(email: "alice@example.com")
+  println("Customer: " + customer.name + " (" + customer.tier + ")")
+
+  let orders = SearchOrders.run(email: "alice@example.com")
+  println("Orders: " + to_string(len(orders)))
+
+  let refund = RefundOrder.run(order_id: "ord-1", reason: "defective")
+  println(refund)
+}

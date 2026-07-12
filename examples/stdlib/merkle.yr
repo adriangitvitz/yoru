@@ -1,0 +1,37 @@
+// Enum-based Merkle tree with val nodes
+enum MerkleTree {
+  Leaf(data: String, hash_val: Int),
+  Branch(left: MerkleTree, right: MerkleTree, hash_val: Int)
+}
+
+fn merkle_leaf(data) {
+  MerkleTree.Leaf(data: data, hash_val: hash(data))
+}
+
+fn merkle_hash(node) {
+  match node {
+    Leaf(data, h) => h,
+    Branch(l, r, h) => h,
+    _ => 0
+  }
+}
+
+fn merkle_branch(left, right) {
+  let combined = merkle_hash(left) + merkle_hash(right)
+  MerkleTree.Branch(left: left, right: right, hash_val: combined)
+}
+
+// --- Demo ---
+let leaf_a = merkle_leaf("hello")
+let leaf_b = merkle_leaf("world")
+let tree = merkle_branch(leaf_a, leaf_b)
+
+print("leaf 'hello' hash: " + to_string(merkle_hash(leaf_a)))
+print("leaf 'world' hash: " + to_string(merkle_hash(leaf_b)))
+print("tree root hash: " + to_string(merkle_hash(tree)))
+
+// Changing data changes the hash
+let leaf_c = merkle_leaf("changed")
+let tree2 = merkle_branch(leaf_a, leaf_c)
+print("modified tree hash: " + to_string(merkle_hash(tree2)))
+print("hashes differ: " + to_string(merkle_hash(tree) != merkle_hash(tree2)))

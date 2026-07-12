@@ -1,0 +1,35 @@
+// Loop Control — break and continue
+//
+// Tier D change: `break` exits the innermost enclosing loop, `continue` skips
+// to the next iteration. Both work in `while` and `for-in` loops. Using either
+// outside a loop is a runtime error.
+
+fn first_index_of(items: [String], target: String) -> Int {
+  mut idx = 0
+  for item in items {
+    if item == target { return idx }
+    idx = idx + 1
+  }
+  return -1
+}
+
+fn sum_evens_until(limit: Int) -> Int {
+  mut i = 0
+  mut total = 0
+  while i < limit {
+    i = i + 1
+    if i % 2 == 1 { continue }   // skip odd numbers
+    if i > 20 { break }           // bail out at 20
+    total = total + i
+  }
+  return total
+}
+
+fn main() {
+  let names = ["alice", "bob", "carol", "dave"]
+  println("index of 'carol' = " + to_string(first_index_of(names, "carol")))
+  println("index of 'zoe'   = " + to_string(first_index_of(names, "zoe")))
+
+  // 2 + 4 + 6 + 8 + 10 + 12 + 14 + 16 + 18 + 20 = 110
+  println("sum of evens up to 50, capped at 20 = " + to_string(sum_evens_until(50)))
+}

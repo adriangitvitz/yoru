@@ -1,0 +1,24 @@
+enum Shape {
+  Circle(radius: Float),
+  Rectangle(width: Float, height: Float),
+  Square(side: Float),
+}
+
+fn area(s: Shape) -> Float {
+  match s {
+    Shape.Circle(r) => 3.14159 * r * r,
+    Shape.Rectangle(w, h) => w * h,
+    Shape.Square(s) => s * s,
+  }
+}
+
+fn main() {
+  let shapes = [
+    Shape.Circle(radius: 5.0),
+    Shape.Rectangle(width: 4.0, height: 6.0),
+    Shape.Square(side: 3.0)
+  ]
+  for shape in shapes {
+    println("Area: " + to_string(area(shape)))
+  }
+}

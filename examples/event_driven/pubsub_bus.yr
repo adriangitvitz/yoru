@@ -1,0 +1,105 @@
+// Pattern D: Pub/Sub Bus (Many-to-Many Event Distribution)
+//
+// Shape:
+//
+//                 ┌──→ Subscriber A
+//   Publisher ──→ Bus ──→ Subscriber B
+//                 └──→ Subscriber C
+//
+// One publisher, many subscribers. The Bus actor holds a list of subscriber
+// refs and broadcasts every Publish to all of them. Subscribers can come
+// and go at runtime via Subscribe / Unsubscribe.
+//
+// Useful when several independent agents/handlers care about the same
+// stream of events: an audit logger, a metrics emitter, an alerting
+// rule engine, and a real-time UI socket all subscribing to "order_event".
+//
+// Run:
+//   yoru run examples/event_driven/pubsub_bus.yr
+
+// ---------------------------------------------------------------------------
+// Bus — holds a list of subscriber actor refs.
+// ---------------------------------------------------------------------------
+
+actor EventBus {
+  state subscribers: [Actor] = []
+
+  receive Subscribe(who: Actor) {
+    self.subscribers = append(self.subscribers, who)
+  }
+
+  receive Publish(topic: String, payload: String) {
+    for sub in self.subscribers {
+      sub <- Event(topic: topic, payload: payload)
+    }
+  }
+
+  receive Count -> Int { len(self.subscribers) }
+}
+
+// ---------------------------------------------------------------------------
+// Subscribers — three independent handlers, each does its own thing
+// with every event it sees.
+// ---------------------------------------------------------------------------
+
+actor AuditLogger {
+  state count: Int = 0
+  receive Event(topic: String, payload: String) {
+    self.count += 1
+    println("[audit] #" + to_string(self.count) + " topic=" + topic + " payload=" + payload)
+  }
+  receive Total -> Int { self.count }
+}
+
+actor MetricsEmitter {
+  state by_topic: Map = Map.new()
+  receive Event(topic: String, payload: String) {
+    let prev = self.by_topic.get(topic) ?? 0
+    self.by_topic = self.by_topic.set(topic, prev + 1)
+  }
+  receive Snapshot -> Map { self.by_topic }
+}
+
+actor AlertRouter {
+  state alerts: Int = 0
+  receive Event(topic: String, payload: String) {
+    if topic == "incident" {
+      self.alerts += 1
+      println("[alert] severity=" + payload)
+    }
+  }
+  receive Count -> Int { self.alerts }
+}
+
+// ---------------------------------------------------------------------------
+// Wire and drive
+// ---------------------------------------------------------------------------
+
+let bus = spawn EventBus()
+let audit = spawn AuditLogger()
+let metrics = spawn MetricsEmitter()
+let alerts = spawn AlertRouter()
+
+bus <- Subscribe(who: audit)
+bus <- Subscribe(who: metrics)
+bus <- Subscribe(who: alerts)
+
+// Publish a stream of mixed-topic events. Every subscriber sees every one.
+bus <- Publish(topic: "order", payload: "ord-1")
+bus <- Publish(topic: "order", payload: "ord-2")
+bus <- Publish(topic: "incident", payload: "high")
+bus <- Publish(topic: "user", payload: "u-42 signed up")
+bus <- Publish(topic: "incident", payload: "critical")
+bus <- Publish(topic: "order", payload: "ord-3")
+
+// Let the bus drain.
+Time.sleep(300)
+
+println("")
+let total = audit.ask(Total) ?? -1
+let metric_snapshot = metrics.ask(Snapshot) ?? Map.new()
+let alert_count = alerts.ask(Count) ?? -1
+
+println("audit total: " + to_string(total))
+println("metrics snapshot: " + to_string(metric_snapshot))
+println("alerts fired: " + to_string(alert_count))

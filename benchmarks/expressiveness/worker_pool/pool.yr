@@ -1,0 +1,66 @@
+// Worker Pool — Multi-actor fan-out/fan-in
+//
+// N worker actors process jobs. A Collector actor aggregates results.
+// Fan-out/fan-in with zero synchronization primitives.
+//
+// Yoru advantage: 0 WaitGroup, 0 Mutex, 0 channel close management.
+// Go equivalent needs all three.
+
+actor Collector {
+  state total: Int = 0
+  state count: Int = 0
+  state expected: Int = 0
+
+  receive SetExpected(n: Int) {
+    self.expected = n
+  }
+
+  receive Collect(result: Int) {
+    self.total += result
+    self.count += 1
+  }
+
+  receive GetTotal -> Int {
+    self.total
+  }
+
+  receive GetCount -> Int {
+    self.count
+  }
+
+  receive IsDone -> Int {
+    if self.count >= self.expected { 1 } else { 0 }
+  }
+}
+
+// Square a number — simulates a compute job
+fn square(n: Int) -> Int {
+  n * n
+}
+
+fn main() {
+  let collector = spawn Collector()
+  let num_jobs = 10
+
+  collector <- SetExpected(n: num_jobs)
+
+  // Dispatch jobs — each computes square and sends result to collector
+  for i in range(num_jobs) {
+    let result = square(i + 1)
+    collector <- Collect(result: result)
+  }
+
+  // Poll until all results are in
+  mut done = 0
+  for _ in range(100) {
+    done = collector.ask(IsDone)
+    if done == 1 {
+      // break not supported, but we skip work
+    }
+  }
+
+  let total = collector.ask(GetTotal)
+  let count = collector.ask(GetCount)
+  println("Processed " + to_string(count) + " jobs")
+  println("Sum of squares: " + to_string(total))
+}

@@ -1,0 +1,122 @@
+// Agent Service — production-shape REST endpoint that spawns an agent per request
+//
+// What this demonstrates:
+//   - Real HTTP service binding a port
+//   - Each request spawns a fresh agent (isolated state, independent timeouts)
+//   - Agent uses HTTP.get to fetch from a real upstream API (Wikipedia)
+//   - Capability scoping: /admin/* routes wrap the agent in with_capability(...)
+//   - Errors from any layer (tool, agent, LLM) surface as JSON to the caller
+//
+// Run with:
+//   OPENROUTER_API_KEY=... yoru run examples/realworld/agent_service.yr
+//
+// Then in another terminal:
+//   curl -s -X POST http://127.0.0.1:8090/research \
+//        -H 'content-type: application/json' \
+//        -d '{"topic":"Linux"}'
+//   curl -s -X POST http://127.0.0.1:8090/admin/archive \
+//        -H 'content-type: application/json' \
+//        -d '{"topic":"Tokyo"}'
+
+// ---------------------------------------------------------------------------
+// Tools available to the agent
+// ---------------------------------------------------------------------------
+
+tool LookupTopic {
+  description: "Look up a topic on Wikipedia and return its summary text. Pass the canonical English title (e.g. 'Linux', 'Tokyo')."
+  input {
+    topic: String,
+  }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: LookupTopic.Input) -> String {
+    let resp = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.topic)
+    match resp {
+      Err(_) => "Wikipedia request failed"
+      r => {
+        match r.status {
+          200 => {
+            let parsed = JSON.decode(r.body)
+            let extract = JSON.get(parsed, "extract")
+            to_string(extract)
+          }
+          404 => "No Wikipedia article for: " + i.topic
+          code => "Wikipedia returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+// Authority-only permission-capability grant (Session 35); gates the
+// privileged ArchiveTopic tool, granted at runtime via with_capability.
+capability archive_admin {}
+
+tool ArchiveTopic {
+  description: "Archive a researched topic into the persistent knowledge base. Privileged operation; only call when the user explicitly asks to archive."
+  input {
+    topic: String,
+    notes: String,
+  }
+  output: String
+  capability: .archive_admin
+  fn run(self, i: ArchiveTopic.Input) -> String {
+    // Stand-in for a real write to a knowledge base.
+    println("[archive] topic=" + i.topic + " notes=" + i.notes)
+    "archived: " + i.topic
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agent
+// ---------------------------------------------------------------------------
+
+agent ResearchAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a research assistant. Use LookupTopic to gather facts. Use ArchiveTopic only when the user explicitly asks to archive. Reply with a concise 2-3 sentence answer."
+  tools: [LookupTopic, ArchiveTopic]
+  config {
+    max_turns: 6,
+    budget_tokens: 2048,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HTTP handlers
+// ---------------------------------------------------------------------------
+
+fn research(req: Request, body: Object) -> Response {
+  let topic = body.topic
+  let assistant = spawn ResearchAgent()
+  let reply = assistant.chat("Tell me about: " + topic)
+
+  match reply {
+    Err(e) => bad_request("agent failed: " + to_string(e))
+    text => ok(ResearchResult { topic: topic, summary: text })
+  }
+}
+
+fn archive(req: Request, body: Object) -> Response {
+  let topic = body.topic
+  let result = with_capability("archive_admin", fn() => {
+    let assistant = spawn ResearchAgent()
+    assistant.chat("Research and archive: " + topic + ". After finding the summary, call ArchiveTopic with concise notes.")
+  })
+
+  match result {
+    Err(e)   => bad_request("agent failed: " + to_string(e))
+    Ok(text) => ok(ResearchResult { topic: topic, summary: text })
+  }
+}
+
+object ResearchResult { topic: String, summary: String }
+
+// ---------------------------------------------------------------------------
+// HTTP service — two routes, one privileged
+// ---------------------------------------------------------------------------
+
+service ResearchService {
+  POST "/research"       -> research
+  POST "/admin/archive"  -> archive
+  transport: .http(port: 8090)
+}

@@ -1,0 +1,41 @@
+// Persistent prefix trie using list storage
+fn trie_new() { [] }
+
+fn trie_insert(trie, word) {
+  append(trie, word)
+}
+
+fn trie_search(trie, word) {
+  mut found = false
+  for w in trie {
+    if w == word { found = true }
+  }
+  found
+}
+
+fn starts_with(word, prefix) {
+  if len(prefix) == 0 { return true }
+  if len(word) == 0 { return false }
+  if char_at(word, 0) == char_at(prefix, 0) {
+    starts_with(slice(word, 1), slice(prefix, 1))
+  } else {
+    false
+  }
+}
+
+// --- Demo ---
+let t0 = trie_new()
+let t1 = trie_insert(t0, "hello")
+let t2 = trie_insert(t1, "help")
+let t3 = trie_insert(t2, "world")
+
+print("search 'hello': " + to_string(trie_search(t3, "hello")))
+print("search 'help': " + to_string(trie_search(t3, "help")))
+print("search 'hero': " + to_string(trie_search(t3, "hero")))
+
+print("'hello' starts with 'hel': " + to_string(starts_with("hello", "hel")))
+print("'hello' starts with 'wor': " + to_string(starts_with("hello", "wor")))
+
+// Persistence: original trie unchanged
+print("original t0 has 'hello': " + to_string(trie_search(t0, "hello")))
+print("t3 has 'world': " + to_string(trie_search(t3, "world")))

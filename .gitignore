@@ -1,0 +1,12 @@
+# Built binaries
+/yoru
+/mcp_server
+*.test
+*.out
+
+# macOS
+.DS_Store
+
+# Local tool state
+.crush/
+.claude/settings.local.json

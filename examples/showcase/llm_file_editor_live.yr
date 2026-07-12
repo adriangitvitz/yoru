@@ -1,0 +1,224 @@
+// LLM File Editor (live) — sibling of llm_file_editor.yr that drives
+// the same agent surface with a real model instead of synchronous tool
+// calls. Requires OPENROUTER_API_KEY or ANTHROPIC_API_KEY.
+//
+// What this proves end-to-end: the LLM sees PatchOp as a faithful
+// anyOf+kind JSON schema (Session 21), constructs typed variants, and
+// the Yoru runtime reconstructs them into the corresponding EnumVal
+// before any file touches happen. Sandbox (Session 22), read-before
+// -edit tracker (Session 23), and the fuzzy/regex/diff edit pipeline
+// (Session 24) all execute under the LLM's direction.
+//
+// Two modes, picked by CLI args:
+//
+//   yoru run llm_file_editor_live.yr
+//     → seeded /tmp/yoru_editor_live demo; sandbox enforced. Safe to
+//       run anywhere — never touches the caller's files.
+//
+//   yoru run llm_file_editor_live.yr "Read /tmp/foo/notes.txt and fix the typo"
+//     → all args concatenated into the prompt. Path lives inside the
+//       prompt. Sandbox opens to / (filesystem root) so paths the user
+//       mentions just work. Same blast radius as your shell — the agent
+//       only touches what the prompt names.
+//
+// As a compiled binary:
+//   yoru build --target cli --output live_agent llm_file_editor_live.yr
+//   ./live_agent "Read /tmp/foo/notes.txt and ..."
+//
+// Not added to the CLI regression suite because it needs network +
+// a key. Run manually:
+//   OPENROUTER_API_KEY=... yoru run examples/showcase/llm_file_editor_live.yr
+
+let cli = args()
+let use_default = len(cli) == 0
+
+// Default mode keeps the sandbox tight; prompt mode opens it to /
+// because the user has already named what they want the agent to
+// touch.
+let workspace = if use_default { "/tmp/yoru_editor_live" } else { "/" }
+
+let default_prompt = "In " + workspace + "/notes.txt: rename the function 'farewell' to 'say_goodbye' and replace the string \"bye\" with \"see you soon\". Use the ApplyPatches tool with appropriate PatchOp variants."
+
+// Concatenate every CLI arg into one prompt so quoting is optional:
+//   ./live_agent Read /tmp/foo/x
+//   ./live_agent "Read /tmp/foo/x"
+let user_prompt = if use_default { default_prompt } else { join(cli, " ") }
+
+enum PatchOp {
+  Fuzzy(old_text: String, new_text: String, count: Int),
+  Regex(pattern: String, replacement: String),
+  Insert(line: Int, content: String),
+  Delete(start: Int, end: Int),
+}
+
+fn within_workspace(path: String) -> Bool {
+  Path.is_within(path, workspace)
+}
+
+// Resolve a path the agent supplied. Absolute paths are taken as-is;
+// relative paths are joined to the workspace so the LLM can refer to
+// files by their plain names without knowing the workspace prefix.
+fn resolve_in_workspace(path: String) -> String {
+  if starts_with(path, "/") {
+    path
+  } else {
+    if workspace == "/" { "/" + path } else { workspace + "/" + path }
+  }
+}
+
+fn apply_op(content: String, op: PatchOp) -> String {
+  match op {
+    PatchOp.Fuzzy(old_text, new_text, count) => {
+      let r = Fuzzy.find_replace(content, old_text, new_text, count)
+      match r {
+        Err(_) => content
+        out => out.result
+      }
+    }
+    PatchOp.Regex(pattern, replacement) => {
+      let r = replace_regex(content, pattern, replacement)
+      match r {
+        Err(_) => content
+        s => s
+      }
+    }
+    PatchOp.Insert(line, text) => {
+      let lines = split(content, "\n")
+      let idx = line - 1
+      if idx < 0 {
+        text + "\n" + content
+      } else {
+        let prefix = slice(lines, 0, idx)
+        let suffix = slice(lines, idx)
+        join(flatten([prefix, [text], suffix]), "\n")
+      }
+    }
+    PatchOp.Delete(start, end) => {
+      let lines = split(content, "\n")
+      let s = start - 1
+      let e = end
+      let prefix = slice(lines, 0, s)
+      let suffix = slice(lines, e)
+      join(flatten([prefix, suffix]), "\n")
+    }
+  }
+}
+
+tool ListWorkspace {
+  description: "List files in the workspace, up to depth 2"
+  input {}
+  output: [String]
+  fn run(self, i: ListWorkspace.Input) -> [String] {
+    match FS.list_recursive(workspace, 2) {
+      Err(_) => []
+      entries => map(entries, fn(e) { e.path })
+    }
+  }
+}
+
+tool ReadFile {
+  description: "Read a text file from the workspace. Path may be relative (joined to workspace) or absolute."
+  input { path: String @doc("File path; relative paths are resolved against the workspace") }
+  output: String
+  fn run(self, i: ReadFile.Input) -> String {
+    let p = resolve_in_workspace(i.path)
+    if !within_workspace(p) {
+      "ERROR: path escapes workspace: " + p
+    } else {
+      match FS.read(p) {
+        Err(e) => "ERROR: " + e.kind + ": " + e.message
+        text => text
+      }
+    }
+  }
+}
+
+tool ApplyPatches {
+  description: "Apply ordered patches to a text file and return a unified diff. Always ReadFile first."
+  input {
+    path: String @doc("Path under the workspace"),
+    ops:  [PatchOp] @doc("Patches applied in order"),
+  }
+  output {
+    diff:    String @doc("Unified diff of the change set"),
+    applied: Int    @doc("Number of patches that produced changes"),
+    error:   String @doc("Empty on success; populated on failure"),
+  }
+  fn run(self, i: ApplyPatches.Input) -> Object {
+    let p = resolve_in_workspace(i.path)
+    if !within_workspace(p) {
+      { diff: "", applied: 0, error: "path escapes workspace: " + p }
+    } else {
+      FS.with_session(fn() => {
+        match FS.read(p) {
+          Err(e) => { diff: "", applied: 0, error: e.kind + ": " + e.message }
+          original => {
+            mut content = original
+            mut applied = 0
+            for op in i.ops {
+              let next = apply_op(content, op)
+              if next != content {
+                content = next
+                applied = applied + 1
+              }
+            }
+            match FS.write_tracked(p, content) {
+              Err(e) => { diff: "", applied: applied, error: e.kind + ": " + e.message }
+              _ => {
+                let d = Diff.unified_named(original, content, p)
+                { diff: d, applied: applied, error: "" }
+              }
+            }
+          }
+        }
+      })
+    }
+  }
+}
+
+agent EditorAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a careful code editor. Use ReadFile before patching. Prefer Fuzzy patches; use Regex for pattern matches. When done, briefly state what you changed."
+  tools: [ListWorkspace, ReadFile, ApplyPatches]
+  config {
+    max_turns: 8,
+    budget_tokens: 4096,
+  }
+}
+
+fn main() {
+  println("workspace: " + workspace)
+
+  if use_default {
+    match FS.mkdir(workspace) {
+      Err(e) => println("mkdir: " + e.message)
+      _ => {}
+    }
+    let target = workspace + "/notes.txt"
+    let seed = "fn greet() {\n    println(\"old\")\n}\n\nfn farewell() {\n    println(\"bye\")\n}\n"
+    match FS.write(target, seed) {
+      Err(e) => println("seed write: " + e.message)
+      _ => {}
+    }
+    println("=== seed file ===")
+    println(seed)
+  }
+
+  println("=== prompt ===")
+  println(user_prompt)
+
+  let editor = spawn EditorAgent()
+  println("=== agent reply ===")
+  match editor.chat(user_prompt) {
+    Err(e) => println("agent failed: " + to_string(e))
+    Ok(value) => println(value)
+  }
+
+  if use_default {
+    println("=== final file ===")
+    match FS.read(workspace + "/notes.txt") {
+      Err(e) => println("read: " + e.message)
+      text => println(text)
+    }
+  }
+}

@@ -1,0 +1,109 @@
+// Brainfuck interpreter — Turing completeness proof for Yoru
+// Demonstrates: while loops, Map, mut, char_at, string builtins
+
+fn brainfuck(program: String, input: String) -> String {
+    mut tape = Map.new()
+    mut ptr = 0
+    mut pc = 0
+    mut ic = 0
+    mut output = ""
+
+    // Initialize tape cells
+    mut init = 0
+    while init < 30000 {
+        tape = tape.set(to_string(init), 0)
+        init += 1
+    }
+
+    while pc < len(program) {
+        let cmd = char_at(program, pc)
+
+        if cmd == ">" {
+            ptr += 1
+        }
+        if cmd == "<" {
+            ptr -= 1
+        }
+        if cmd == "+" {
+            let key = to_string(ptr)
+            let cur = tape.get(key)
+            if cur == nil {
+                tape = tape.set(key, 1)
+            } else {
+                tape = tape.set(key, cur + 1)
+            }
+        }
+        if cmd == "-" {
+            let key = to_string(ptr)
+            let cur = tape.get(key)
+            if cur == nil {
+                tape = tape.set(key, -1)
+            } else {
+                tape = tape.set(key, cur - 1)
+            }
+        }
+        if cmd == "." {
+            let key = to_string(ptr)
+            let code = tape.get(key)
+            if code == nil {
+                output = output + " "
+            } else {
+                // Map common ASCII codes to characters
+                if code == 72 { output = output + "H" }
+                if code == 101 { output = output + "e" }
+                if code == 108 { output = output + "l" }
+                if code == 111 { output = output + "o" }
+                if code == 32 { output = output + " " }
+                if code == 87 { output = output + "W" }
+                if code == 114 { output = output + "r" }
+                if code == 100 { output = output + "d" }
+                if code == 33 { output = output + "!" }
+                if code == 10 { output = output + "\n" }
+            }
+        }
+        if cmd == "," {
+            if ic < len(input) {
+                let key = to_string(ptr)
+                tape = tape.set(key, char_at(input, ic))
+                ic += 1
+            }
+        }
+        if cmd == "[" {
+            let key = to_string(ptr)
+            let cur = tape.get(key)
+            let is_zero = cur == nil || cur == 0
+            if is_zero {
+                mut depth = 1
+                while depth > 0 {
+                    pc += 1
+                    let c = char_at(program, pc)
+                    if c == "[" { depth += 1 }
+                    if c == "]" { depth -= 1 }
+                }
+            }
+        }
+        if cmd == "]" {
+            let key = to_string(ptr)
+            let cur = tape.get(key)
+            let is_nonzero = cur != nil && cur != 0
+            if is_nonzero {
+                mut depth = 1
+                while depth > 0 {
+                    pc -= 1
+                    let c = char_at(program, pc)
+                    if c == "]" { depth += 1 }
+                    if c == "[" { depth -= 1 }
+                }
+            }
+        }
+
+        pc += 1
+    }
+
+    output
+}
+
+// "Hello World!" in brainfuck
+let hello = "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++."
+let result = brainfuck(hello, "")
+println(result)

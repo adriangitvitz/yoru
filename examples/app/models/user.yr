@@ -1,0 +1,23 @@
+object User {
+  id: String,
+  email: String,
+  name: String,
+  role: String,
+}
+
+object JWTClaims {
+  sub: String,
+  email: String,
+  role: String,
+  exp: Int,
+  iat: Int,
+}
+
+object LoginRequest {
+  email: String,
+  password: String,
+}
+
+object TokenResponse {
+  token: String,
+}

@@ -1,0 +1,30 @@
+// Smoke test for Tier 4 Pass 3 — agent output { ... } block with a real LLM.
+//
+// Run:
+//   OPENROUTER_API_KEY=... go run ./cmd/yoru run examples/realworld/agent_output_smoke.yr
+
+agent Classifier {
+  model:  "anthropic/claude-3.5-haiku"
+  system: "Classify the user message. Respond ONLY with valid JSON."
+  output {
+    category:   String  @doc("one of: billing, support, sales, spam")
+    confidence: Float   @doc("0.0 to 1.0")
+  }
+  config {
+    retry_invalid_output: 2,
+  }
+}
+
+let c = spawn Classifier()
+
+match c.chat("My invoice last month was double the usual amount, please refund the difference") {
+  Err(e) => {
+    println("FAIL: " + e.kind)
+    forbidden()
+  }
+  Ok(r) => {
+    println("OK — typed Classifier.Output returned")
+    println("  category:   " + r.category)
+    println("  confidence: " + to_string(r.confidence))
+  }
+}

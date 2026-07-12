@@ -1,0 +1,288 @@
+// Multi-Agent Research Pipeline — composing Sessions 29-32 end-to-end
+//
+// Exercises every reliability primitive Yoru added this phase:
+//
+//   1. mesh ResearchPipeline { pipeline: [Searcher, Summarizer, FactChecker] }
+//        — Session 32. Three-stage agent pipeline; each stage's typed
+//          Output auto-JSON-serializes as the next stage's prompt.
+//
+//   2. agent Searcher { config { circuit { ... }, approval { ... } } }
+//        — Session 29 + 31. Searcher has a circuit breaker that falls
+//          back to a cached string, AND an approval gate on the
+//          DeepResearch tool when called with depth >= 4.
+//
+//   3. agent Summarizer { config { circuit { fallback: BudgetSummarizer } } }
+//        — Session 29. Summarizer falls back to a cheaper Haiku agent
+//          on repeated failure. The mesh auto-unwraps the Degraded
+//          envelope so FactChecker never sees it.
+//
+//   4. trigger ResearchFinding + mcp { notifications: [...] }
+//        — Session 30. The service handler emits intermediate events.
+//          Running as a service (this file's primary mode) the
+//          in-process trigger handler logs them. Building with
+//          --target mcp would also push them as JSON-RPC frames.
+//
+// Run as service:
+//   OPENROUTER_API_KEY=... yoru run examples/showcase/research_pipeline.yr
+//   curl -s -X POST http://127.0.0.1:8088/research \
+//        -H 'content-type: application/json' \
+//        -d '{"question":"What is Mozart famous for?"}'
+
+// ---------------------------------------------------------------------------
+// Governance (Session 35, Item 1a/2a) — a permission-capability grant binds
+// a name to the effect set it authorizes; agents below declare `effect:` and
+// reference this grant via `capability:`. The typechecker verifies each
+// governed agent's tool effects stay within its declared set.
+// ---------------------------------------------------------------------------
+
+capability WebResearch { effect: [HTTP, JSON] }
+
+// ---------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------
+
+tool WikiSearch {
+  description: "Look up a topic on Wikipedia and return a factual summary. Pass the canonical English title (e.g. 'Mozart', 'Tokyo', 'Photosynthesis')."
+  input { title: String, }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: WikiSearch.Input) -> String {
+    let resp = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.title)
+    match resp {
+      Err(_) => "Wikipedia request failed"
+      r => {
+        match r.status {
+          200 => to_string(JSON.get(JSON.decode(r.body), "extract"))
+          404 => "No Wikipedia article for: " + i.title
+          code => "Wikipedia returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+tool FxRate {
+  description: "Get the current foreign exchange rate between two 3-letter ISO currencies (e.g. USD -> EUR)."
+  input { from: String, to: String, }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: FxRate.Input) -> String {
+    let resp = HTTP.get("https://api.frankfurter.dev/v1/latest?base=" + i.from + "&symbols=" + i.to)
+    match resp {
+      Err(_) => "FX request failed"
+      r => {
+        match r.status {
+          200 => {
+            let rate = JSON.get(JSON.get(JSON.decode(r.body), "rates"), i.to)
+            "1 " + i.from + " = " + to_string(rate) + " " + i.to
+          }
+          code => "FX returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+tool DefineTool {
+  description: "Add a new Yoru tool to your toolkit. Provide a Yoru `tool { ... }` declaration as a String. After this call returns the new tool is available on subsequent turns. Returns the list of tool names that were registered."
+  input {
+    source: String @doc("A Yoru `tool { ... }` declaration. Use FS / Path / Crypto / HTTP providers in the fn run body — no `effect [...]` annotation needed."),
+  }
+  output: [String]
+  fn run(self, i: DefineTool.Input) -> [String] {
+    define_tool(i.source)
+  }
+}
+
+tool DeepResearch {
+  description: "Run a deep cross-source research query ($0.05/call). Use depth=3 for normal questions, depth=4 for thorough analysis, depth=5 for exhaustive research (requires human approval)."
+  input {
+    query: String  @doc("the research question"),
+    depth: Int = 3 @doc("search depth 1-5; higher = more expensive and slower"),
+  }
+  output: String
+  fn run(self, i: DeepResearch.Input) -> String {
+    // Stand-in for a real paid research API (Perplexity / Tavily / Exa).
+    // Returns a deterministic synthesis so the demo is reproducible.
+    "[deep-research depth=" + to_string(i.depth) + "] " +
+    "Synthesized cross-source finding for: " + i.query +
+    ". (Stand-in payload — would call paid API in production.)"
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agents
+// ---------------------------------------------------------------------------
+
+agent Searcher {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You gather research sources to answer a question.\n\nYour toolkit:\n- WikiSearch: factual Wikipedia summaries\n- FxRate: current FX rates between currency codes\n- DeepResearch: deep cross-source synthesis. depth=3 routine, depth=4 thorough, depth=5 (requires human approval) only for exhaustive analysis\n- DefineTool: extend your own toolkit by registering new Yoru tools at runtime\n\nIf you need a capability not in your toolkit (file I/O, custom APIs, hashing, math), USE DefineTool to mint exactly the tool you need, then call it on the next turn. Do not give up because a capability is missing — mint it.\n\nYoru tool template — copy this shape EXACTLY:\n\n  tool ToolName {\n    description: \"one sentence\"\n    input {\n      field: String,\n    }\n    output: String\n    fn run(self, i: ToolName.Input) -> String {\n      FS.read(i.field)\n    }\n  }\n\nRules: (1) Types are String, Int, Float, Bool, [String], Option[String]. (2) `fn run` ALWAYS takes (self, i: <ToolName>.Input) and references inputs as i.field. (3) `output:` is one type expression, not a block. (4) Available providers in fn run bodies: FS.read, FS.write, FS.list_recursive, Path.is_within, Crypto.sha256_hex, HTTP.get. No `effect [...]` annotation needed.\n\nReturn findings in the required structured shape."
+  tools: [WikiSearch, FxRate, DeepResearch, DefineTool]
+  effect: [HTTP, JSON]
+  capability: [.WebResearch]
+  output {
+    question: String @doc("the original research question")
+    sources:  String @doc("key sources consulted")
+    facts:    String @doc("raw factual findings")
+    gaps:     String @doc("what you could not find")
+  }
+  config {
+    max_turns: 6
+    budget_tokens: 3072
+    approval {
+      on_tools: [DeepResearch]
+      when: fn(args) => args.depth >= 4
+      timeout: 30s
+      on_timeout: .deny
+      channel: .program
+    }
+    circuit {
+      threshold: 3
+      cooldown: 60s
+      fallback: .cached("search subsystem unavailable — proceed with no sources")
+    }
+  }
+}
+
+agent Summarizer {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Synthesize the prior agent's structured findings into a concise research brief (1-2 paragraphs). Cite sources inline. Flag low-confidence claims. Do not invent facts."
+  tools: []
+  output {
+    brief:      String @doc("the synthesized brief")
+    confidence: String @doc("high / medium / low")
+    open_qs:    String @doc("unresolved questions")
+  }
+  config {
+    max_turns: 2
+    budget_tokens: 1536
+    circuit {
+      threshold: 2
+      cooldown: 30s
+      fallback: BudgetSummarizer
+    }
+  }
+}
+
+agent BudgetSummarizer {
+  model: "anthropic/claude-haiku-4.5"
+  system: "Produce a concise 1-paragraph brief from the findings. Flag low-confidence claims."
+  tools: []
+  config { max_turns: 1, budget_tokens: 512 }
+}
+
+agent FactChecker {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Verify the brief's most important claims. You may call WikiSearch up to twice to spot-check. Reply with one short line: 'VERIFIED: <one-sentence-reason>' or 'ISSUE: <list-of-problems>'. Be strict — if a source is vague, flag it."
+  tools: [WikiSearch]
+  effect: [HTTP, JSON]
+  capability: [.WebResearch]
+  config {
+    max_turns: 4
+    budget_tokens: 1024
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mesh — declarative 3-stage pipeline
+// ---------------------------------------------------------------------------
+
+mesh ResearchPipeline {
+  pipeline: [Searcher, Summarizer, FactChecker]
+  on_error: .retry(max: 1)
+}
+
+// ---------------------------------------------------------------------------
+// Triggers + cross-wired MCP notifications
+//
+// Same name in `trigger` and in `mcp { notifications: [...] }` means a
+// single `emit` fires BOTH the in-process handler AND a JSON-RPC
+// notification frame — but the publisher is only wired when the file
+// is compiled with `yoru build --target mcp`. Under `yoru run`, the
+// trigger handler still runs; mcp_notify is a no-op.
+// ---------------------------------------------------------------------------
+
+trigger ResearchFinding {
+  payload: { question: String, stage: String, content: String }
+  on_event: fn(e) => {
+    println("[finding] stage=" + e.stage + " q='" + e.question + "' :: " + e.content)
+  }
+}
+
+trigger ResearchComplete {
+  payload: { question: String, verdict: String }
+  on_event: fn(e) => {
+    println("[complete] q='" + e.question + "' verdict=" + e.verdict)
+  }
+}
+
+mcp ResearchServer {
+  name: "yoru-research"
+  version: "1.0.0"
+  tools: [WikiSearch, FxRate, DeepResearch]
+  transport: .stdio
+  notifications: [
+    ResearchFinding(question: String, stage: String, content: String),
+    ResearchComplete(question: String, verdict: String),
+  ]
+}
+
+// ---------------------------------------------------------------------------
+// Approval handler — .program channel for Searcher's gate
+//
+// depth=4 → approve (lets the demo run end-to-end if the LLM picks 4)
+// depth>=5 → deny (LLM sees the denial and reasons about it)
+// ---------------------------------------------------------------------------
+
+set_approval_handler(fn(req) => {
+  println("[approval] tool=" + req.tool + " depth=" + to_string(req.args.depth))
+  if req.tool == "DeepResearch" {
+    if req.args.depth >= 5 {
+      "deny"
+    } else {
+      "approve"
+    }
+  } else {
+    "approve"
+  }
+})
+
+// ---------------------------------------------------------------------------
+// HTTP handler + service
+// ---------------------------------------------------------------------------
+
+object ResearchResponse { status: String, message: String }
+
+fn research(req: Request, body: Object) -> Response {
+  let question = body.question
+
+  emit ResearchFinding({
+    question: question,
+    stage: "submitted",
+    content: "request received"
+  })
+
+  match ResearchPipeline.run(question) {
+    Ok(verdict) => {
+      emit ResearchComplete({ question: question, verdict: verdict })
+      ok(ResearchResponse { status: "ok", message: verdict })
+    }
+    Err(e) => {
+      bad_request("stage " + to_string(e.stage) + " (" + e.agent + ") failed: " + e.kind)
+    }
+  }
+}
+
+service ResearchAPI {
+  POST "/research" -> research
+  transport: .http(port: 8088)
+}
+
+// ---------------------------------------------------------------------------
+// Seed a local file so the agent has something concrete to mint a file-reader for.
+// ---------------------------------------------------------------------------
+
+match FS.write("/tmp/research_seed.txt", "Research focus: Photosynthesis.\nSpecific area of interest: how chloroplasts capture light energy.\nReturn-trip note: include the chemical equation for the light-dependent reactions.\n") {
+  Err(e) => println("[seed] write failed: " + to_string(e))
+  _      => println("[seed] wrote /tmp/research_seed.txt")
+}

@@ -1,0 +1,66 @@
+// Self-Minting Agent — proof that an LLM can extend its toolkit at
+// runtime from inside a Yoru session.
+//
+// The agent starts with ONE tool: DefineTool. The task it's given
+// requires reading a file. The agent has no ReadFile tool. To
+// succeed it must:
+//
+//   1. Recognize the gap.
+//   2. Emit a Yoru `tool ReadFile { ... }` declaration via DefineTool.
+//   3. Call the newly-registered ReadFile on its next turn.
+//   4. Return the answer it extracted.
+//
+// This is the minimum demo for the "agent self-creates the tools it
+// needs" loop. Requires OPENROUTER_API_KEY or ANTHROPIC_API_KEY.
+
+tool DefineTool {
+  description: "Add a new Yoru tool to your toolkit. Provide a Yoru `tool { ... }` declaration as a String. After this call returns, the new tool is available for you to call on subsequent turns. Returns the list of tool names that were registered."
+  input {
+    source: String @doc("A Yoru `tool { ... }` declaration. You can declare multiple tools in one call. Use the FS / Path / Crypto / HTTP / Fuzzy / Diff providers in the fn run body — no `effect [...]` annotation needed."),
+  }
+  output: [String]
+  fn run(self, i: DefineTool.Input) -> [String] {
+    define_tool(i.source)
+  }
+}
+
+agent CuriousAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "You are a helpful agent that can extend its toolkit at runtime by calling DefineTool.\n\nYoru tool template — copy this shape EXACTLY:\n\n  tool ToolName {\n    description: \"one sentence\"\n    input {\n      field: String,\n    }\n    output: String\n    fn run(self, i: ToolName.Input) -> String {\n      // body references i.field — NOT bare field\n      FS.read(i.field)\n    }\n  }\n\nRules: (1) Types are String, Int, Float, Bool, [String], Option[String] — never Str or str. (2) `fn run` ALWAYS takes (self, i: <ToolName>.Input) and references inputs as i.field. (3) `output:` is one type expression, not a block. (4) Available providers in fn run bodies: FS.read, FS.write, FS.list_recursive, Path.is_within, Crypto.sha256_hex, HTTP.get, replace_regex, Fuzzy.find_replace, Diff.unified. No `effect [...]` annotation needed.\n\nWhen you cannot complete a task with your current toolkit, mint exactly the tool you need, then call it on your next turn. Be concise."
+  tools: [DefineTool]
+  config {
+    max_turns: 10,
+    budget_tokens: 4096,
+  }
+}
+
+fn main() {
+  match FS.mkdir("/tmp/yoru_self_mint_demo") {
+    Err(e) => println("mkdir: " + e.message)
+    _ => {}
+  }
+  let target = "/tmp/yoru_self_mint_demo/secret.txt"
+  let seed = "This file is here so the agent has something to read.\nThe secret word is: pumpkin.\nNothing else of interest below.\n"
+  match FS.write(target, seed) {
+    Err(e) => println("seed: " + e.message)
+    _ => {}
+  }
+
+  let task = "Read " + target + " and tell me the secret word it mentions. You do NOT have a ReadFile tool — you only have DefineTool. Mint a ReadFile tool that wraps FS.read, then call it to obtain the contents, then answer."
+
+  println("=== starting toolkit ===")
+  println("  DefineTool (the only tool)")
+  println("")
+  println("=== task ===")
+  println(task)
+  println("")
+
+  let editor = spawn CuriousAgent()
+  match editor.chat(task) {
+    Err(e) => println("agent failed: " + to_string(e))
+    Ok(value) => {
+      println("=== agent reply ===")
+      println(value)
+    }
+  }
+}

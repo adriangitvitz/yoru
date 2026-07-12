@@ -1,0 +1,27 @@
+actor Counter {
+  state count: Int = 0
+
+  receive Increment {
+    self.count += 1
+  }
+
+  receive Reset {
+    self.count = 0
+  }
+
+  receive GetCount -> Int {
+    self.count
+  }
+}
+
+fn main() {
+  let c = spawn Counter()
+  for _ in range(10) {
+    c <- Increment
+  }
+  let count = c.ask(GetCount)?
+  println("Count: " + to_string(count))
+  c <- Reset
+  let after = c.ask(GetCount)?
+  println("After reset: " + to_string(after))
+}

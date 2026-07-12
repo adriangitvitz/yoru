@@ -1,0 +1,26 @@
+fn list_orders(req: Request) -> Response {
+  ok([
+    Order { id: "1", item: "Widget", quantity: 10 },
+    Order { id: "2", item: "Gadget", quantity: 5 }
+  ])
+}
+
+fn get_order(req: Request, id: String) -> Response {
+  ok(Order { id: id, item: "Widget", quantity: 10 })
+}
+
+fn create_order(req: Request, body: Object) -> Response {
+  created(body)
+}
+
+fn delete_order(req: Request, id: String) -> Response {
+  no_content()
+}
+
+service OrderAPI {
+  GET "/orders" -> list_orders
+  GET "/orders/:id" -> get_order
+  POST "/orders" -> create_order
+  DELETE "/orders/:id" -> delete_order
+  transport: .http(port: 8080)
+}

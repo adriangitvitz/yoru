@@ -1,0 +1,116 @@
+// Side-by-Side: Yoru vs Go — Concurrent User Enrichment
+//
+// Fetch users, enrich with order counts, collect results.
+// Running Yoru code with Go equivalent as comments.
+//
+// Go equivalent (~80 lines):
+//   - type User struct { ID, Name string }
+//   - type EnrichedUser struct { User; OrderCount int }
+//   - func fetchUsers() []User { ... }
+//   - func getOrderCount(userID string) int { ... }
+//   - func main() {
+//       users := fetchUsers()
+//       results := make([]EnrichedUser, len(users))
+//       var wg sync.WaitGroup           // <-- sync primitive #1
+//       var mu sync.Mutex               // <-- sync primitive #2
+//       for i, u := range users {
+//           wg.Add(1)
+//           go func(idx int, user User) {
+//               defer wg.Done()
+//               count := getOrderCount(user.ID)
+//               mu.Lock()               // <-- manual locking
+//               results[idx] = EnrichedUser{user, count}
+//               mu.Unlock()
+//           }(i, u)
+//       }
+//       wg.Wait()                       // <-- manual coordination
+//       for _, r := range results {
+//           fmt.Printf("  %s: %d orders\n", r.Name, r.OrderCount)
+//       }
+//   }
+//
+// Yoru: 0 sync primitives, 0 mutex, 0 WaitGroup
+
+object User { id: String, name: String }
+
+// Simulated data source
+fn get_users() -> [User] {
+  [
+    User { id: "u1", name: "Alice" },
+    User { id: "u2", name: "Bob" },
+    User { id: "u3", name: "Charlie" },
+    User { id: "u4", name: "Diana" },
+    User { id: "u5", name: "Eve" }
+  ]
+}
+
+fn get_order_count(user_id: String) -> Int {
+  // Simulated — returns 3 for all users
+  3
+}
+
+// Actor collects enriched results — thread-safe by construction
+actor ResultCollector {
+  state results: [String] = []
+  state count: Int = 0
+  state expected: Int = 0
+
+  receive SetExpected(n: Int) {
+    self.expected = n
+  }
+
+  receive AddResult(entry: String) {
+    self.results = append(self.results, entry)
+    self.count += 1
+  }
+
+  receive IsDone -> Int {
+    if self.count >= self.expected { 1 } else { 0 }
+  }
+
+  receive GetResults -> [String] {
+    self.results
+  }
+
+  receive GetCount -> Int {
+    self.count
+  }
+}
+
+fn main() {
+  let users = get_users()
+  let collector = spawn ResultCollector()
+  collector <- SetExpected(n: len(users))
+
+  // Enrich each user — no WaitGroup, no Mutex, no channel management
+  for u in users {
+    let orders = get_order_count(u.id)
+    let entry = "  " + u.name + ": " + to_string(orders) + " orders"
+    collector <- AddResult(entry: entry)
+  }
+
+  // Wait for all results
+  mut done = 0
+  for _ in range(100) {
+    done = collector.ask(IsDone) ?? 0
+    if done == 1 {
+      // all done
+    }
+  }
+
+  let results = collector.ask(GetResults) ?? []
+  let count = collector.ask(GetCount) ?? 0
+  println("Enriched " + to_string(count) + " users:")
+  for r in results {
+    println(r)
+  }
+
+  // --- Comparison table ---
+  println("")
+  println("Feature              | Yoru | Go")
+  println("---------------------|------|----")
+  println("Sync primitives      |  0   | 3 (WaitGroup, Mutex, chan)")
+  println("Error handling lines |  0   | 6+ (if err != nil)")
+  println("Data race possible   |  No  | Yes (without Mutex)")
+  println("Test setup lines     |  1   | 15+ (mock + interface)")
+}

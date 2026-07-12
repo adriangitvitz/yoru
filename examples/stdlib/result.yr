@@ -1,0 +1,39 @@
+// Result/Option combinators
+fn map_result(r, f) {
+  match r {
+    Ok(v) => Result.Ok(f(v)),
+    Err(e) => Result.Err(e),
+  }
+}
+
+fn unwrap_or(r, default_v) {
+  match r {
+    Ok(v) => v,
+    Err(_) => default_v,
+  }
+}
+
+fn option_to_result(opt, err_msg) {
+  match opt {
+    Some(v) => Result.Ok(v),
+    None => Result.Err(err_msg),
+  }
+}
+
+// --- Demo ---
+let ok_val = Result.Ok(10)
+let err_val = Result.Err("oops")
+
+let doubled = map_result(ok_val, fn(x) { x * 2 })
+print("map Ok(10) * 2 = " + to_string(doubled))
+
+let err_mapped = map_result(err_val, fn(x) { x * 2 })
+print("map Err('oops') = " + to_string(err_mapped))
+
+print("unwrap Ok(10) = " + to_string(unwrap_or(ok_val, 0)))
+print("unwrap Err = " + to_string(unwrap_or(err_val, -1)))
+
+let some = Option.Some(42)
+let none = Option.None
+print("Some(42) to result = " + to_string(option_to_result(some, "missing")))
+print("None to result = " + to_string(option_to_result(none, "missing")))

@@ -1,0 +1,184 @@
+// Event-Driven Multi-Agent — async fan-out with the actor model
+//
+// Architecture:
+//
+//   main()
+//     │  produces events (in production: HTTP webhook, queue poller, file watcher)
+//     ▼
+//   Coordinator   <-- receives events, fans out to specialist workers
+//     │
+//     ├─→ ClassifierWorker  ──┐
+//     ├─→ ResearchWorker    ──┤  each wraps an Agent and processes in parallel
+//     └─→ SafetyWorker      ──┘
+//                              │
+//                              ▼
+//                          Collector  <-- gathers results as they arrive
+//
+// Every arrow is a fire-and-forget actor send. The Coordinator does not
+// wait for replies, so events flow through the system at the speed of the
+// slowest worker for any given event, but multiple events can be in flight
+// at all stages concurrently.
+
+// ---------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------
+
+tool LookupTopic {
+  description: "Look up a topic on Wikipedia and return its summary."
+  input { topic: String }
+  output: String
+  effect: [HTTP, JSON]
+  fn run(self, i: LookupTopic.Input) -> String {
+    let resp = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.topic)
+    match resp {
+      Err(_) => "lookup failed"
+      r => {
+        match r.status {
+          200 => to_string(JSON.get(JSON.decode(r.body), "extract"))
+          _ => "not found"
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Specialist agents
+// ---------------------------------------------------------------------------
+
+agent ClassifierAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Classify the post in one word from: tech, finance, sports, politics, spam, other."
+  tools: []
+  config { max_turns: 1, budget_tokens: 64 }
+}
+
+agent ResearchAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Given a short post, identify the single most relevant Wikipedia topic and use LookupTopic to fetch context. Reply with 1 sentence of context."
+  tools: [LookupTopic]
+  config { max_turns: 4, budget_tokens: 512 }
+}
+
+agent SafetyAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Decide if the post violates content policy (spam, hate, illegal). Reply with one word: OK or FLAG."
+  tools: []
+  config { max_turns: 1, budget_tokens: 16 }
+}
+
+// ---------------------------------------------------------------------------
+// Worker actors — adapt typed event messages to agent.chat() calls
+// ---------------------------------------------------------------------------
+
+actor ClassifierWorker {
+  state agent_ref: Actor = nil
+  receive Process(text: String, post_id: String, collector: Actor) {
+    let result = self.agent_ref.chat("Classify: " + text) ?? "unknown"
+    collector <- Classified(post_id: post_id, result: to_string(result))
+  }
+}
+
+actor ResearchWorker {
+  state agent_ref: Actor = nil
+  receive Process(text: String, post_id: String, collector: Actor) {
+    let result = self.agent_ref.chat("Find context for: " + text) ?? "unknown"
+    collector <- Researched(post_id: post_id, result: to_string(result))
+  }
+}
+
+actor SafetyWorker {
+  state agent_ref: Actor = nil
+  receive Process(text: String, post_id: String, collector: Actor) {
+    let result = self.agent_ref.chat("Review: " + text) ?? "unknown"
+    collector <- SafetyChecked(post_id: post_id, result: to_string(result))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Coordinator — receives events, fans out
+// ---------------------------------------------------------------------------
+
+actor Coordinator {
+  state classifier: Actor = nil
+  state research:   Actor = nil
+  state safety:     Actor = nil
+  state collector:  Actor = nil
+
+  receive PostSubmitted(post_id: String, text: String) {
+    println("[event] PostSubmitted id=" + post_id)
+    self.classifier <- Process(text: text, post_id: post_id, collector: self.collector)
+    self.research   <- Process(text: text, post_id: post_id, collector: self.collector)
+    self.safety     <- Process(text: text, post_id: post_id, collector: self.collector)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Collector — aggregates results as they stream in
+// ---------------------------------------------------------------------------
+
+actor Collector {
+  state received: Int = 0
+  receive Classified(post_id: String, result: String) {
+    self.received += 1
+    println("[result " + to_string(self.received) + "] " + post_id + " classified: " + result)
+  }
+  receive Researched(post_id: String, result: String) {
+    self.received += 1
+    println("[result " + to_string(self.received) + "] " + post_id + " research: " + result)
+  }
+  receive SafetyChecked(post_id: String, result: String) {
+    self.received += 1
+    println("[result " + to_string(self.received) + "] " + post_id + " safety: " + result)
+  }
+  receive Count -> Int { self.received }
+}
+
+// ---------------------------------------------------------------------------
+// Driver — produces events
+//
+// Uses top-level statements rather than fn main() because we need the Time
+// effect for the polling wait, and main() must be effect-free in Yoru.
+// ---------------------------------------------------------------------------
+
+// Wire up the topology once at startup. In a real deployment this would
+// happen inside the service handler that receives the webhook.
+let cls_agent = spawn ClassifierAgent()
+let res_agent = spawn ResearchAgent()
+let saf_agent = spawn SafetyAgent()
+
+let collector = spawn Collector()
+let cls_w = spawn ClassifierWorker(agent_ref: cls_agent)
+let res_w = spawn ResearchWorker(agent_ref: res_agent)
+let saf_w = spawn SafetyWorker(agent_ref: saf_agent)
+
+let coord = spawn Coordinator(
+  classifier: cls_w,
+  research:   res_w,
+  safety:     saf_w,
+  collector:  collector
+)
+
+// Inject two events. With fire-and-forget sends, both flow into the
+// pipeline immediately. Workers process them as their mailbox allows.
+coord <- PostSubmitted(post_id: "p1", text: "AlphaFold predicts protein folding with high accuracy")
+coord <- PostSubmitted(post_id: "p2", text: "BUY CHEAP WATCHES CLICK HERE NOW")
+
+// Wait for the pipeline to drain. 2 events x 3 workers = 6 results expected.
+// Each ChatTimeout is 120s; we cap the wait at 90s and report whatever arrived.
+mut waited = 0
+while waited < 90000 {
+  let n = collector.ask(Count)
+  match n {
+    Err(_) => waited = 90000
+    Ok(count) => {
+      if count >= 6 { waited = 90000 }
+      else {
+        Time.sleep(500)
+        waited = waited + 500
+      }
+    }
+  }
+}
+
+println("[done] processed events")

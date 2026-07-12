@@ -1,0 +1,27 @@
+// Safe Indexing — bounds errors are values, not Go panics
+//
+// Tier A change: list[i], string[i], bytes[i] with out-of-range index now
+// return Result.Err{kind: "index_out_of_bounds"} instead of crashing the
+// entire program with an uncatchable Go panic.
+//
+// This matters for actor supervision: previously a bad index killed the
+// supervisor itself. Now the error stays inside the actor's mailbox.
+
+fn safe_third(list: [Int], default: Int) -> Int {
+  list[2] ?? default
+}
+
+fn get_or_err(list: [Int], idx: Int) -> Int {
+  // `?` propagates Result.Err to the caller — no crash.
+  let value = list[idx]?
+  value
+}
+
+fn main() {
+  println("third of [10,20,30,40]: " + to_string(safe_third([10, 20, 30, 40], -1)))
+  println("third of [1,2]:        " + to_string(safe_third([1, 2], -1)))
+  println("third of []:           " + to_string(safe_third([], -1)))
+
+  // get_or_err returns Result.Err for bad index; we print it.
+  println("get_or_err([1,2], 99): " + to_string(get_or_err([1, 2], 99)))
+}

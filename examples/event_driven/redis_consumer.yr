@@ -1,0 +1,113 @@
+// Real Broker Consumer — Redis-backed queue feeding the agent topology
+//
+// Shape:
+//
+//   external producer  ──→  Redis list "yoru:events"
+//                                │
+//                                ▼  (Yoru polls)
+//                          Consumer loop
+//                                │
+//                                ▼
+//                          Worker actor (wraps ClassifierAgent)
+//                                │
+//                                ▼
+//                          Collector actor
+//
+// Unlike the simulated LocalQueue in queue_worker.yr, this consumer pulls
+// from a real Redis instance. Other processes (in any language) can push
+// to the same key and this Yoru worker will pick them up. That is the
+// cross-process / cross-host distribution story.
+//
+// Prerequisites:
+//   docker run -d --name yoru-redis -p 6379:6379 redis:7-alpine
+//   export REDIS_URL=redis://127.0.0.1:6379/0
+//   export OPENROUTER_API_KEY=...
+//
+// Seed the queue from another shell, then run this consumer:
+//   docker exec yoru-redis redis-cli RPUSH yoru:events "DeepMind releases new protein model"
+//   docker exec yoru-redis redis-cli RPUSH yoru:events "BUY CHEAP WATCHES CLICK HERE"
+//   docker exec yoru-redis redis-cli RPUSH yoru:events "Market closes at record high"
+//
+// Then:
+//   yoru run examples/event_driven/redis_consumer.yr
+
+// ---------------------------------------------------------------------------
+// Agent + worker
+// ---------------------------------------------------------------------------
+
+agent ClassifierAgent {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Classify the message in one word from: tech, finance, sports, politics, spam, other."
+  tools: []
+  config { max_turns: 1, budget_tokens: 32 }
+}
+
+actor ClassifierWorker {
+  state agent_ref: Actor = nil
+  state collector:  Actor = nil
+  receive Process(payload: String) {
+    let label = self.agent_ref.chat("Classify: " + payload) ?? "unknown"
+    self.collector <- Done(payload: payload, label: to_string(label))
+  }
+}
+
+actor Collector {
+  state count: Int = 0
+  receive Done(payload: String, label: String) {
+    self.count += 1
+    println("[#" + to_string(self.count) + "] " + label + ": " + payload)
+  }
+  receive Count -> Int { self.count }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+fn drain_queue(target: Actor) effect [Redis] {
+  // BRPop blocks up to BlockTimeout (30s default in the provider) waiting
+  // for the next element. Returns "" on timeout — used here as the "queue
+  // is empty, stop" signal so the demo exits cleanly. A long-running
+  // worker would loop forever and never break.
+  mut empty_count = 0
+  while empty_count < 1 {
+    let payload = Redis.brpop("yoru:events")
+    match payload {
+      Err(e) => {
+        println("[redis error] " + to_string(e))
+        empty_count = 1
+      }
+      s => {
+        if s == "" {
+          println("[queue empty, exiting]")
+          empty_count = 1
+        } else {
+          println("[event] " + s)
+          target <- Process(payload: s)
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Topology + driver
+// ---------------------------------------------------------------------------
+
+let cls_agent = spawn ClassifierAgent()
+let collector = spawn Collector()
+let worker = spawn ClassifierWorker(agent_ref: cls_agent, collector: collector)
+
+println("[ready] consuming from Redis list 'yoru:events'")
+println("[ready] push events with: docker exec yoru-redis redis-cli RPUSH yoru:events \"some message\"")
+println("")
+
+drain_queue(worker)
+
+// Give the worker a moment to process the last in-flight event before exit.
+Time.sleep(2000)
+let total = collector.ask(Count)
+match total {
+  Err(e) => println("[stats] error: " + to_string(e))
+  Ok(n) => println("[stats] processed " + to_string(n) + " events")
+}

@@ -1,0 +1,16 @@
+// List operations benchmark — map/filter/reduce on 10k elements
+
+fn main() {
+  let data = range(10000)
+
+  // map: double each element
+  let doubled = map(data, fn(x: Int) -> Int { x * 2 })
+
+  // filter: keep evens
+  let evens = filter(doubled, fn(x: Int) -> Bool { x % 2 == 0 })
+
+  // reduce: sum all
+  let total = reduce(evens, 0, fn(acc: Int, x: Int) -> Int { acc + x })
+
+  println("total = " + to_string(total))
+}

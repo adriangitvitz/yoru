@@ -1,0 +1,16 @@
+fn make_multiplier(factor: Int) -> Function {
+  fn(x: Int) -> Int { x * factor }
+}
+
+fn main() {
+  let double = make_multiplier(2)
+  let triple = make_multiplier(3)
+
+  println("double(5) = " + to_string(double(5)))
+  println("double(10) = " + to_string(double(10)))
+  println("triple(5) = " + to_string(triple(5)))
+  println("triple(10) = " + to_string(triple(10)))
+
+  let add = fn(a: Int, b: Int) -> Int { a + b }
+  println("add(3, 4) = " + to_string(add(3, 4)))
+}

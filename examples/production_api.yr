@@ -1,0 +1,44 @@
+// Production API — auth + rate limiting + SSE streaming
+// All in Yoru. Zero external Go libraries.
+
+object User { id: String, email: String, role: String }
+object LoginInput { email: String, password: String }
+
+let JWT_SECRET = "change-me-in-production"
+
+fn find_user(email: String) {
+  let users = [
+    User { id: "u1", email: "admin@example.com", role: "admin" },
+    User { id: "u2", email: "user@example.com", role: "user" }
+  ]
+  let found = Option.None
+  for u in users {
+    if u.email == email { found = Option.Some(value: u) }
+  }
+  found
+}
+
+fn health(req: Request) -> Response effect [Time] {
+  ok(Status { status: "healthy", ts: Time.now_iso() })
+}
+
+fn login(req: Request, body: Object) -> Response effect [Log] {
+  Log.info_fields("login attempt", Fields { email: body.email })
+  match find_user(body.email) {
+    None => bad_request("invalid credentials")
+    Some(u) => ok(Token {
+      token: jwt_make(u.id, u.email, u.role, JWT_SECRET, 3600)
+    })
+  }
+}
+
+fn me(req: Request) -> Response {
+  ok(Info { message: "authenticated endpoint" })
+}
+
+service ProductionAPI {
+  GET  "/health"     -> health
+  POST "/auth/login" -> login
+  GET  "/me"         -> me
+  transport: .http(port: 8080)
+}

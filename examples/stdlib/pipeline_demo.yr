@@ -1,0 +1,31 @@
+// Pipeline with transforms and filtering
+pipeline Double {
+  source: List.of([1, 2, 3, 4, 5])
+  |> transform: fn(x: Int) -> Int { x * 2 }
+  |> sink: Collector.collect()
+}
+
+pipeline EvenOnly {
+  source: List.of([1, 2, 3, 4, 5, 6])
+  |> transform: fn(x: Int) {
+    if x % 2 == 0 { Option.Some(x) } else { Option.None }
+  }
+  |> sink: Collector.collect()
+}
+
+// --- Demo ---
+let doubled = Double.run()
+print("Double [1,2,3,4,5]: " + to_string(doubled))
+
+let evens = EvenOnly.run()
+print("EvenOnly [1..6]: " + to_string(evens))
+
+// Chained pipeline
+pipeline Chained {
+  source: List.of([1, 2, 3])
+  |> transform: fn(x: Int) -> Int { x + 10 }
+  |> transform: fn(x: Int) -> Int { x * 2 }
+  |> sink: Collector.collect()
+}
+let chained = Chained.run()
+print("Chained +10 then *2: " + to_string(chained))

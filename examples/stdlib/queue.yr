@@ -1,0 +1,36 @@
+// Actor-backed FIFO queue demonstrating iso ownership + actor isolation
+actor Queue {
+  state items: [Int] = []
+
+  receive Enqueue(item: Int) {
+    self.items = append(self.items, item)
+  }
+
+  receive Dequeue -> Int {
+    if len(self.items) == 0 { return -1 }
+    let first = self.items[0]
+    self.items = slice(self.items, 1)
+    first
+  }
+
+  receive Size -> Int {
+    len(self.items)
+  }
+}
+
+// --- Demo ---
+let q = spawn Queue()
+q <- Enqueue(item: 10)
+q <- Enqueue(item: 20)
+q <- Enqueue(item: 30)
+print("size after 3 enqueues: " + to_string(q.ask(Size) ?? -1))
+
+let first = q.ask(Dequeue) ?? -1
+let second = q.ask(Dequeue) ?? -1
+print("dequeue 1: " + to_string(first))
+print("dequeue 2: " + to_string(second))
+print("size after 2 dequeues: " + to_string(q.ask(Size) ?? -1))
+
+let third = q.ask(Dequeue) ?? -1
+print("dequeue 3: " + to_string(third))
+print("dequeue from empty: " + to_string(q.ask(Dequeue) ?? -1))

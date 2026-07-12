@@ -1,0 +1,95 @@
+// Human-in-the-Loop Approval Gates — declarative HITL (Session 31)
+//
+// The `approval { ... }` block on an agent declaration adds a gate
+// in front of selected tool calls. When the LLM tries to invoke a
+// gated tool, the runtime pauses, dispatches the request through the
+// configured channel (CLI / Yoru function / HTTP webhook), and either
+// runs the tool or feeds an "approval denied" error back to the LLM
+// so it can explain the denial in its response.
+//
+// Channels:
+//   .cli                       — interactive stdin/stderr prompt
+//   .program                   — Yoru function set via set_approval_handler
+//   .webhook("https://...")    — synchronous HTTP POST + decision in body
+//
+// Run with a real LLM:
+//   OPENROUTER_API_KEY=... yoru run examples/showcase/approval_refunder.yr
+
+// ---------------------------------------------------------------------------
+// Tool
+// ---------------------------------------------------------------------------
+
+tool IssueRefund {
+  description: "Issue a refund for an order"
+  input {
+    order_id: String,
+    amount: Int,
+  }
+  output: String
+  fn run(self, i: IssueRefund.Input) -> String {
+    "refunded " + i.order_id + " for " + to_string(i.amount)
+  }
+}
+
+tool LookupOrder {
+  description: "Look up an order by id"
+  input { order_id: String, }
+  output: String
+  fn run(self, i: LookupOrder.Input) -> String {
+    "order " + i.order_id + ": amount=750, status=fulfilled"
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Agent with approval gate
+//
+// Refunds above $500 require human approval. Lookups don't — the predicate
+// gates by amount, but `on_tools` already narrows to IssueRefund so
+// LookupOrder runs without consulting the channel.
+// ---------------------------------------------------------------------------
+
+agent Refunder {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Help users with refunds. Look up orders before refunding when relevant."
+  tools: [LookupOrder, IssueRefund]
+  config {
+    approval {
+      on_tools: [IssueRefund]
+      when: fn(args) => args.amount > 500
+      timeout: 1h
+      on_timeout: .deny
+      channel: .program
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Yoru-side resolver for the .program channel
+//
+// In production this would call out to a Slack bot, a custom internal
+// UI, an HTTP endpoint, etc. Here we just inspect the tool args and
+// auto-deny anything above $1000 to demonstrate the shape.
+// ---------------------------------------------------------------------------
+
+set_approval_handler(fn(req) => {
+  if req.tool == "IssueRefund" {
+    if req.args.amount > 1000 {
+      "deny"
+    } else {
+      "approve"
+    }
+  } else {
+    "deny"
+  }
+})
+
+// ---------------------------------------------------------------------------
+// Driver
+// ---------------------------------------------------------------------------
+
+let r = spawn Refunder()
+
+match r.chat("Look up order O-100 and refund it.") {
+  Ok(reply) => println("agent says: " + to_string(reply))
+  Err(e) => println("agent error: " + to_string(e.kind))
+}

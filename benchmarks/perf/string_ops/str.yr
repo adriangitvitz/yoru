@@ -1,0 +1,15 @@
+// String operations benchmark — join/split/replace/uppercase x10k iterations
+
+fn main() {
+  let words = ["hello", "world", "foo", "bar", "baz"]
+  mut i = 0
+  mut last = ""
+  while i < 10000 {
+    let joined = join(words, "-")
+    let parts = split(joined, "-")
+    let replaced = replace(joined, "foo", "qux")
+    last = uppercase(replaced)
+    i = i + 1
+  }
+  println("result = " + last)
+}

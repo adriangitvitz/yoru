@@ -1,0 +1,90 @@
+// Bytes Type
+// Demonstrates the Bytes value type: creation, encoding, slicing, indexing.
+
+fn main() {
+  println("=== Bytes Type ===")
+  println("")
+
+  // --- Construction ---
+  println("-- Construction --")
+
+  let from_str = Bytes.from("Hello, Yoru!")
+  println("Bytes.from(\"Hello, Yoru!\")")
+  println("  inspect    = " + to_string(from_str))
+  println("  to_string  = " + from_str.to_string())
+  println("  to_hex     = " + from_str.to_hex())
+  println("  len        = " + to_string(from_str.len()))
+  println("")
+
+  let from_hex = Bytes.from_hex("48656c6c6f")
+  println("Bytes.from_hex(\"48656c6c6f\")")
+  println("  to_string  = " + from_hex.to_string())
+  println("")
+
+  let zeroed = Bytes.new(8)
+  println("Bytes.new(8)")
+  println("  inspect    = " + to_string(zeroed))
+  println("  to_hex     = " + zeroed.to_hex())
+  println("")
+
+  // --- Slicing ---
+  println("-- Slicing --")
+
+  let data = Bytes.from("abcdefghij")
+  let first3 = data.slice(0, 3)
+  let mid = data.slice(3, 7)
+  let last3 = data.slice(7, 10)
+  println("data           = " + data.to_string())
+  println("slice(0, 3)    = " + first3.to_string())
+  println("slice(3, 7)    = " + mid.to_string())
+  println("slice(7, 10)   = " + last3.to_string())
+  println("")
+
+  // --- Index Access ---
+  println("-- Index Access (byte values) --")
+
+  let abc = Bytes.from("ABC")
+  println("Bytes.from(\"ABC\")")
+  println("  [0] = " + to_string(abc[0]) + " (A = 65)")
+  println("  [1] = " + to_string(abc[1]) + " (B = 66)")
+  println("  [2] = " + to_string(abc[2]) + " (C = 67)")
+  println("")
+
+  // --- Concatenation ---
+  println("-- Concatenation --")
+
+  let part1 = Bytes.from("Hello")
+  let part2 = Bytes.from(", ")
+  let part3 = Bytes.from("World!")
+  let full = part1 + part2 + part3
+  println("Hello + ,  + World!")
+  println("  result = " + full.to_string())
+  println("  hex    = " + full.to_hex())
+  println("")
+
+  // --- Equality ---
+  println("-- Equality --")
+
+  let a = Bytes.from("test")
+  let b = Bytes.from("test")
+  let c = Bytes.from("other")
+  println("same content equal?      " + to_string(a == b))
+  println("different content equal? " + to_string(a == c))
+  println("different not-equal?     " + to_string(a != c))
+  println("")
+
+  // --- Hex Round-Trip ---
+  println("-- Hex Round-Trip --")
+
+  let original = "Yoru Programming Language"
+  let encoded = Bytes.from(original)
+  let hex = encoded.to_hex()
+  let decoded = Bytes.from_hex(hex)
+  println("original  = " + original)
+  println("hex       = " + hex)
+  println("decoded   = " + decoded.to_string())
+  println("roundtrip = " + to_string(encoded == decoded))
+
+  println("")
+  println("=== DONE ===")
+}

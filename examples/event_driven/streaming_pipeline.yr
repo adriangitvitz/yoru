@@ -1,0 +1,106 @@
+// Pattern B: Streaming Pipeline (Chained Actor Stages)
+//
+// Shape:
+//
+//   Ingest ──→ Normalize ──→ Classify ──→ Score ──→ Sink
+//
+// Each stage is its own actor. Events flow stage-to-stage by fire-and-forget
+// messages. Backpressure is automatic: each mailbox is a bounded channel,
+// so a slow downstream stage will eventually block upstream sends.
+//
+// This is the "Kafka topology in one process" shape. Useful when you want
+// pipeline semantics (stages, ordering per actor, observable per-stage
+// counts) but do not need cross-host distribution.
+//
+// Run:
+//   yoru run examples/event_driven/streaming_pipeline.yr
+
+// ---------------------------------------------------------------------------
+// Stage actors
+// ---------------------------------------------------------------------------
+
+// Stage 1: Normalize — trims and lowercases the raw text.
+actor Normalize {
+  state next: Actor = nil
+  receive Raw(id: String, text: String) {
+    let cleaned = trim(lowercase(text))
+    self.next <- Normalized(id: id, text: cleaned)
+  }
+}
+
+// Stage 2: Classify — picks a coarse label using simple keyword rules.
+// In a real pipeline this is where you'd put an Agent; for this demo we
+// keep it pure-Yoru so the example runs without an LLM key.
+actor Classify {
+  state next: Actor = nil
+  receive Normalized(id: String, text: String) {
+    mut label = "other"
+    if contains(text, "buy") { label = "spam" }
+    if contains(text, "click") { label = "spam" }
+    if contains(text, "research") { label = "academic" }
+    if contains(text, "model") { label = "tech" }
+    if contains(text, "study") { label = "academic" }
+    self.next <- Classified(id: id, text: text, label: label)
+  }
+}
+
+// Stage 3: Score — assigns a priority based on label and length.
+actor Score {
+  state next: Actor = nil
+  receive Classified(id: String, text: String, label: String) {
+    mut score = 1
+    if label == "academic" { score = 5 }
+    if label == "tech" { score = 4 }
+    if label == "spam" { score = 0 }
+    if len(text) > 50 { score = score + 1 }
+    self.next <- Scored(id: id, label: label, score: score)
+  }
+}
+
+// Stage 4: Sink — observable terminus. In production this is a DB write,
+// an outbound webhook call, or another queue.
+actor Sink {
+  state count: Int = 0
+  state total_score: Int = 0
+  receive Scored(id: String, label: String, score: Int) {
+    self.count += 1
+    self.total_score = self.total_score + score
+    println("[terminus] id=" + id + " label=" + label + " score=" + to_string(score))
+  }
+  receive Stats -> Object {
+    SinkStats { count: self.count, total: self.total_score }
+  }
+}
+
+object SinkStats { count: Int, total: Int }
+
+// ---------------------------------------------------------------------------
+// Wire the topology: Sink at the end, then each stage points at the next.
+// ---------------------------------------------------------------------------
+
+let terminus = spawn Sink()
+let score = spawn Score(next: terminus)
+let classify = spawn Classify(next: score)
+let normalize = spawn Normalize(next: classify)
+
+// ---------------------------------------------------------------------------
+// Drive: inject a burst of events. Each call is fire-and-forget; the
+// pipeline absorbs them as fast as the slowest stage allows.
+// ---------------------------------------------------------------------------
+
+normalize <- Raw(id: "r1", text: "  New STUDY shows protein folding accuracy ")
+normalize <- Raw(id: "r2", text: "BUY CHEAP WATCHES CLICK HERE NOW")
+normalize <- Raw(id: "r3", text: "DeepMind releases new model for protein research")
+normalize <- Raw(id: "r4", text: "spam spam spam click click")
+normalize <- Raw(id: "r5", text: "A long-form analysis of recent ML research showing strong gains in benchmark performance")
+
+// Wait briefly for the pipeline to drain. Each stage is non-blocking so 200ms
+// is plenty for five short events.
+Time.sleep(500)
+
+println("")
+let stats = terminus.ask(Stats)
+match stats {
+  Err(e)  => println("[stats error] " + to_string(e))
+  Ok(s)   => println("[final] processed=" + to_string(s.count) + " total_score=" + to_string(s.total))
+}

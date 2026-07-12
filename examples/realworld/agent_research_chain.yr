@@ -1,0 +1,121 @@
+// Tier 4 Pass 3 — three-agent research pipeline across three vendors.
+//
+//   Agent A (Claude)         → extracts a structured research plan
+//   Agent B (Llama 3.2 1B)   → turns the plan into a structured outline
+//                              (1B is too small to follow strict JSON —
+//                               we expect agent_output_invalid here)
+//   Agent C (Llama 3.3 70B)  → renders the outline into prose
+//                              (should never run — runtime stops the chain
+//                               at B's validation failure)
+//
+// Each handoff goes through a typed `<AgentName>.Output` object, so a
+// downstream agent never sees malformed JSON from its upstream — the
+// runtime retries on bad output and surfaces `agent_output_invalid`
+// before the next stage even runs.
+//
+// Run:
+//   OPENROUTER_API_KEY=... go run ./cmd/yoru run examples/realworld/agent_research_chain.yr
+
+agent Researcher {
+  model:  "anthropic/claude-3.5-haiku"
+  system: "You scope research questions. Respond ONLY with valid JSON."
+  output {
+    topic:      String  @doc("crisp topic name")
+    audience:   String  @doc("who the brief is for")
+    angle:      String  @doc("the specific angle to focus on")
+    scope_note: String  @doc("what's in scope vs out of scope")
+  }
+}
+
+agent Outliner {
+  model:  "meta-llama/llama-3.2-1b-instruct"
+  system: "You turn a research plan into a 3-section outline."
+  output {
+    title:              String
+    thesis:             String
+    section_1_title:    String
+    section_1_takeaway: String
+    section_2_title:    String
+    section_2_takeaway: String
+    section_3_title:    String
+    section_3_takeaway: String
+  }
+  config {
+    retry_invalid_output: 1,
+  }
+}
+
+agent Writer {
+  model:  "meta-llama/llama-3.3-70b-instruct"
+  system: "You are a research writer. Given a structured outline, write a tight brief: one short paragraph per section, in plain prose. No headings, no bullet points, no preamble."
+}
+
+let researcher = spawn Researcher()
+let outliner   = spawn Outliner()
+let writer     = spawn Writer()
+
+let request = "How are small open-source AI projects sustaining themselves in 2026? Brief for an indie developer thinking about going full-time on one."
+
+// ---- Agent A: Claude
+println("=== Agent A (Claude) — Researcher ===")
+match researcher.chat(request) {
+  Err(e) => {
+    println("FAIL: " + e.kind)
+    forbidden()
+  }
+  Ok(plan) => {
+    println("  topic:      " + plan.topic)
+    println("  audience:   " + plan.audience)
+    println("  angle:      " + plan.angle)
+    println("  scope_note: " + plan.scope_note)
+    println("")
+
+    let plan_brief = "Research plan:\n" +
+      "- topic: " + plan.topic + "\n" +
+      "- audience: " + plan.audience + "\n" +
+      "- angle: " + plan.angle + "\n" +
+      "- scope: " + plan.scope_note + "\n\n" +
+      "Produce a 3-section outline."
+
+    // ---- Agent B: Llama 1B (expected to fail strict JSON)
+    println("=== Agent B (Llama 3.2 1B) — Outliner ===")
+    match outliner.chat(plan_brief) {
+      Err(e) => {
+        println("  Chain halted at B with kind: " + e.kind)
+        if e.kind == "agent_output_invalid" {
+          println("  ✓ runtime caught malformed JSON before Agent C ever ran")
+          println("  ✓ Agent C (Llama 3.3 70B) was never invoked — no garbage propagated")
+        } else {
+          println("  unexpected error: " + e.kind)
+        }
+      }
+      Ok(outline) => {
+        println("  title:  " + outline.title)
+        println("  thesis: " + outline.thesis)
+        println("  1. " + outline.section_1_title + " — " + outline.section_1_takeaway)
+        println("  2. " + outline.section_2_title + " — " + outline.section_2_takeaway)
+        println("  3. " + outline.section_3_title + " — " + outline.section_3_takeaway)
+        println("")
+
+        let outline_brief = "Title: " + outline.title + "\n" +
+          "Thesis: " + outline.thesis + "\n\n" +
+          "Section 1: " + outline.section_1_title + " — " + outline.section_1_takeaway + "\n" +
+          "Section 2: " + outline.section_2_title + " — " + outline.section_2_takeaway + "\n" +
+          "Section 3: " + outline.section_3_title + " — " + outline.section_3_takeaway + "\n\n" +
+          "Write the brief now."
+
+        // ---- Agent C: Llama
+        println("=== Agent C (Llama 3.3 70B) — Writer ===")
+        match writer.chat(outline_brief) {
+          Err(e) => {
+            println("FAIL: " + e.kind)
+            forbidden()
+          }
+          Ok(brief) => {
+            println(brief)
+          }
+        }
+      }
+    }
+  }
+}

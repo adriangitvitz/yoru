@@ -1,0 +1,12 @@
+import "./config"
+import "./handlers/auth"
+import "./handlers/orders"
+
+service AppAPI {
+  POST   "/auth/login"  -> handle_login
+  GET    "/orders"       -> handle_list_orders
+  GET    "/orders/:id"   -> handle_get_order
+  POST   "/orders"       -> handle_create_order
+  DELETE "/orders/:id"   -> handle_delete_order
+  transport: .http(port: 9090)
+}

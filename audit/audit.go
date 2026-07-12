@@ -1,0 +1,136 @@
+// Package audit implements the runtime decision trail: an append-only,
+// hash-chained, tamper-evident record of every governed action (governance
+// Item 4).
+//
+// Each entry records WHAT happened and under WHAT AUTHORITY — the tool
+// chosen, the tools available at that point, the effect performed, the
+// permission capability used or denied, and the human-approval outcome. It
+// deliberately records NOTHING about why the underlying model chose the
+// action: there is no field for prompt, reasoning, or model internals.
+// Model interpretability is out of scope by construction.
+package audit
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"sync"
+)
+
+// Decision is the gate outcome for a governed action.
+type Decision string
+
+const (
+	Allowed Decision = "allowed"
+	Denied  Decision = "denied"
+)
+
+// ApprovalOutcome is the result of a human-in-the-loop approval gate, when
+// one applied to the action.
+type ApprovalOutcome string
+
+const (
+	ApprovalApproved ApprovalOutcome = "approved"
+	ApprovalDenied   ApprovalOutcome = "denied"
+	ApprovalTimedOut ApprovalOutcome = "timed_out"
+)
+
+// Context is the factual scope an action ran in — under what authority and
+// state, NOT why. There is intentionally no prompt/reasoning/logits field.
+type Context struct {
+	Agent       string   `json:"agent,omitempty"`
+	GrantedCaps []string `json:"granted_capabilities,omitempty"`
+}
+
+// Entry is one governed action in the trail.
+type Entry struct {
+	Seq            int             `json:"seq"`
+	CorrelationID  string          `json:"correlation_id,omitempty"`
+	Tool           string          `json:"tool"`
+	AvailableTools []string        `json:"available_tools"`
+	Effects        []string        `json:"effects,omitempty"`
+	Capabilities   []string        `json:"required_capabilities,omitempty"`
+	Decision       Decision        `json:"decision"`
+	DeniedCap      string          `json:"denied_capability,omitempty"`
+	Approval       ApprovalOutcome `json:"approval,omitempty"`
+	Context        Context         `json:"context"`
+	PrevHash       string          `json:"prev_hash"`
+	Hash           string          `json:"hash"`
+}
+
+// Trail is an append-only, hash-chained sequence of entries. Safe for
+// concurrent use — agents run on separate goroutines and share one trail.
+type Trail struct {
+	mu            sync.Mutex
+	entries       []Entry
+	correlationID string
+}
+
+// New returns an empty trail stamped with a correlation id carried onto
+// every entry that does not set its own (e.g. an HTTP request id, or a
+// per-run id for CLI/MCP invocations that have no request context).
+func New(correlationID string) *Trail {
+	return &Trail{correlationID: correlationID}
+}
+
+// Append finalizes an entry (assigning seq, correlation id, prev hash, and
+// this entry's hash) and appends it. Returns the finalized entry.
+func (t *Trail) Append(e Entry) Entry {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e.Seq = len(t.entries)
+	if e.CorrelationID == "" {
+		e.CorrelationID = t.correlationID
+	}
+	if len(t.entries) > 0 {
+		e.PrevHash = t.entries[len(t.entries)-1].Hash
+	}
+	e.Hash = hashEntry(e)
+	t.entries = append(t.entries, e)
+	return e
+}
+
+// hashEntry computes the SHA-256 over the entry's canonical bytes (with the
+// Hash field itself excluded). Seq and PrevHash are part of the body, so the
+// hash commits to the entry's position and its predecessor — a chain.
+func hashEntry(e Entry) string {
+	e.Hash = ""
+	body, _ := json.Marshal(e)
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
+// Entries returns a copy of the trail.
+func (t *Trail) Entries() []Entry {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]Entry, len(t.entries))
+	copy(out, t.entries)
+	return out
+}
+
+// Len returns the number of entries.
+func (t *Trail) Len() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.entries)
+}
+
+// Verify recomputes the hash chain and reports whether it is intact: every
+// entry's seq, prev-hash link, and hash must match. Any post-hoc edit,
+// reorder, or drop breaks it.
+func (t *Trail) Verify() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	prev := ""
+	for i, e := range t.entries {
+		if e.Seq != i || e.PrevHash != prev {
+			return false
+		}
+		if e.Hash != hashEntry(e) {
+			return false
+		}
+		prev = e.Hash
+	}
+	return true
+}

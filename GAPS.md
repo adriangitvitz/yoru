@@ -1,0 +1,256 @@
+# Yoru Implementation Gaps
+
+Tracked from the 2026-05-24 documentation-vs-implementation audit. Each
+entry is a real divergence between what `docs/book/` describes and what
+the binary actually accepts or does. Items are grouped by intervention
+cost; check off as they land.
+
+**Tier 1 cleared on 2026-05-24** — all six parser/runtime ergonomic gaps
+landed in a single session, every fix written test-first.
+
+**Tier 2 cleared on 2026-05-24** — all five items fixed: immutable
+maps, agent-spawn dead refs, MCP-shape schema, typed JSON.decode, and
+symmetric `.ask` returning `Result`. The `.ask` change is the only
+breaking one — ~17 call sites in examples/tests were updated to use
+`?` / `??` / `match Ok(v) Err(e)`. The future direction (structured
+Result types, return-type inference) made the consistency win worth
+the migration.
+
+---
+
+## Tier 1 — small parser/runtime fixes (target: each under one session)
+
+These are the highest-leverage items: every one is currently papered
+over in the docs as "not supported today", and each fix removes a
+warning paragraph from the book.
+
+- [x] **`range(lo, hi)` two-arg form.** Builtin only accepts a single
+      `n`. Extend to `(lo, hi)` so `range(0, 5) == [0,1,2,3,4]` (and
+      keep `range(n) == [0..n-1]` working).
+      Test: `interpreter/interpreter_test.go::TestBuiltin_Range_TwoArg`.
+      Touches: `interpreter/interpreter.go:359` (range builtin).
+- [x] **`else if` chains.** Parser rejects `} else if x ... {` with
+      `expected next token to be LBRACE, got IF`. Allow `IF` directly
+      after `ELSE`, desugaring to a nested `else { if ... }`.
+      Test: `parser/parser_test.go::TestParser_IfElseIf_Chain`.
+      Touches: `parser/parser.go` (`parseIfExpression`).
+- [x] **Plain `impl Type { ... }` blocks.** Parser only accepts
+      `impl Protocol for Type`. Allow the `for` clause to be optional,
+      attaching methods directly to the named type.
+      Test: `parser/parser_test.go::TestParser_ImplBlock_NoProtocol`.
+      Touches: `parser/parser.go::parseImplDecl` (line 1757);
+      `interpreter/interpreter.go` impl resolution.
+- [x] **Object-style destructure patterns in `match`.** Currently
+      `Point { x, y } =>` errors with `expected FAT_ARROW, got LBRACE`.
+      Support `Type { field }` (binds field as variable) and
+      `Type { field: pattern }`.
+      Test: `parser/parser_test.go::TestParser_MatchPattern_ObjectDestructure`.
+      Touches: `parser/parser.go::parseMatchPattern` (line 626).
+- [x] **Bare `{ key: value, ... }` object literals as expressions.**
+      Currently only `TypeName { ... }` parses. Allow the bare form to
+      produce a generic `ObjectVal` (typed as `Object`), which already
+      exists as the runtime type for JSON-decoded values.
+      Test: `parser/parser_test.go::TestParser_BareObjectLiteral_Expression`
+      and `interpreter/interpreter_test.go::TestInterp_BareObjectLiteral_IsObjectVal`.
+      Touches: `parser/parser.go` prefix parser table; LBRACE handling.
+- [x] **`Map.of({...})` from a bare object literal.** Drops out for
+      free once bare object literals work — `Map.of(obj)` becomes a
+      one-arg form that copies the object's fields into a `MapVal`.
+      Test: `interpreter/interpreter_test.go::TestBuiltin_MapOf_ObjectArg`.
+      Touches: `interpreter/interpreter.go:1137` (`Map.of` builtin).
+
+---
+
+## Tier 2 — semantic asymmetries (design pass needed)
+
+Each of these violates the language's own framing and needs a decision
+on which side to converge.
+
+- [x] **`Map.set` / `Map.delete` mutate + return `nil`.**
+      Done — both now return a new `MapVal`. Examples (brainfuck,
+      pubsub_bus) updated to capture the result. Eliminates cross-actor
+      map corruption.
+- [x] **`.ask` asymmetric return shape.**
+      Done — `.ask` now always returns `Result[T, Error]`. Success is
+      `Ok(reply)`, timeout is `Err{kind: "ask_timeout"}`. If the
+      receive body itself returns a `Result`, it's passed through
+      without double-wrapping. Updated ~17 call sites across examples
+      and tests to use `?` / `??` / `match Ok(v) Err(e)` patterns.
+      Originally marked won't-fix; reversed after weighing the future
+      direction (structured Result types) and the consistency win with
+      the rest of the language.
+- [x] **`agent` `spawn` returns `Result.Err` not an ActorRef.**
+      Done — `spawn AgentName()` always returns an ActorRef. When no
+      LLM client is installed, the ref is a dead-config ref whose
+      `.chat()` returns `Result.Err{llm_not_configured}`. Single match
+      at the chat call site.
+- [x] **`JSON.decode` does not validate against the annotated type.**
+      Done — both the explicit two-arg form (`JSON.decode(body, "T")`)
+      and the let-annotation form (`let x: T = JSON.decode(body)`) now
+      validate required fields and re-tag the ObjectVal. Coercion
+      happens at the let-binding point; missing fields surface as
+      Result.Err{json_decode_failed} bound to the let name. Annotation
+      is passive — it doesn't overwrite an already-typed RHS.
+- [x] **`Tool.schema()` field casing differs from MCP wire.**
+      Done — `Tool.schema()` now emits `inputSchema` (camelCase, MCP
+      wire). Anthropic API path still uses `input_schema` internally via
+      `tool.ToolSchema.ToJSON()`; the user-visible Yoru form is MCP-
+      compatible so it can be passed through directly.
+
+---
+
+## Tier 3 — missing features (multi-session each)
+
+These are documented in `docs/SPECS.md` or in earlier doc drafts but
+have no runtime support.
+
+- [ ] **mTLS client identity exposure (Sprint 34 follow-up).** Servers
+      enforce `client_ca:` (RequireAndVerifyClientCert) but handlers
+      cannot read the verified client cert's CN/SAN — no
+      `req.context["client_cert"]`. Needed before cert-based authz
+      (route-level "only billing-service may call this") is possible.
+
+- [ ] **Pipeline partition slower than serial (Sprint 34 benchmark
+      finding).** `partition: 4` on a 10k-item pipeline with a cheap
+      transform runs ~8× SLOWER than `partition: 1` (21ms vs 2.5ms,
+      benchmarks/README.md baseline) — per-worker child-interpreter
+      setup swamps the parallelism. Either amortize child interpreters
+      across items, document a minimum-work threshold, or warn when
+      partitioning tiny workloads.
+
+- [x] **Silent arithmetic with non-numeric values (Sprint 34 benchmark
+      finding).** `total += e.ask(Ping)` where ask returns Result.Ok
+      compiled and ran, leaving total at 0 instead of erroring — the
+      mistake only surfaced because the benchmark asserted its result.
+      Done (Session 35): `addValues`/`subValues` (the `+=`/`-=` path) now
+      `panic("runtime error: cannot apply '+=' to X and Y")` on any
+      unsupported operand pair instead of returning the LHS unchanged.
+      Tests: `TestInterp_CompoundAssign_Int{Plus,Minus}NonNumeric_Panics`.
+
+- [ ] **Per-request Log scoping (Sprint 34 follow-up).** request_id is
+      available to handlers via `req.context.get("request_id")`, but
+      Log.info lines emitted inside a handler do not automatically carry
+      it — that requires per-request interpreter/provider scoping (the
+      Log provider is process-global). Until then, handlers pass the id
+      into Log fields explicitly.
+
+- [x] **`DB.transaction(fn)` accepting Yoru closures.**
+      Done — `DBProvider` now optionally holds an `*Interpreter`
+      (`WithInterp(interp)`); `stdlib.InstallAll` wires it. Transaction
+      handler accepts both `*BuiltinVal` (legacy) and `*FunctionVal`
+      (Yoru closures) via the exported `Interpreter.ApplyCallback`
+      helper. Symmetric Result shape: non-Result returns wrap as
+      `Result.Ok(v)`, `Result.Err(...)` propagates verbatim and rolls
+      back, Go-side panics roll back and surface as
+      `Result.Err{kind: "db_transaction_panic"}`.
+- [x] **Pipeline `on_error: .dead_letter_queue(...)`.**
+      Done — added a `LeadingDotExpression` AST node and prefix parser
+      for DOT. Evaluates to a tagged `Policy` ObjectVal
+      (`{tag, args, named}`) so runtimes can introspect without
+      type-directed enum dispatch. Composable: nested calls like
+      `backoff: .exponential(base: 1s, max: 60s)` parse cleanly.
+- [x] **Pipeline time-unit literals (`1s`, `60s`).**
+      Done — new `DURATION_LIT` lexer token with units `ns`/`us`/`ms`/`s`/`m`/`h`,
+      supporting both integer and float prefixes. Parser desugars to
+      `IntegerLiteral` carrying the canonical millisecond count, so
+      downstream code treats durations as plain `Int` ms — no new value
+      type, full arithmetic compatibility. `1seconds` still lexes safely
+      as `1` + `IDENT(seconds)`.
+- [x] **Pipeline `back_pressure: .bounded(capacity: N)`.**
+      Done — parser now recognises `back_pressure` as a contextual
+      pipeline stage and stores the policy via `LeadingDotExpression`.
+      Runtime captures the declaration but does not yet *enforce* the
+      capacity bound; the eager pipeline engine still materializes the
+      source up front.
+- [ ] **Pipeline `Bool`-as-filter convention.** Today a `Bool`-returning
+      transform passes the booleans downstream verbatim. Pick one of:
+      add a first-class `filter:` stage (cleanest), or special-case
+      `Bool` return in `applyTransform` (less type-honest).
+
+## Tier 4 — landed since the original audit
+
+- [x] **`.chat` returns `Result.Ok(text)`.** Symmetric with `.ask`. ~16 example/test sites updated.
+- [x] **`docs/USAGE.md` deprecated.** Now a 35-line pointer to the book. Single source of truth.
+- [x] **First-class `Tool` values.** Bare tool name resolves to `*ToolVal`. Method dispatch:
+      `.run(args)`, `.schema()`, `.name()`, `.description()`, `.input_schema()`, `.output_schema()`.
+      Tools can be passed as fn args, stored in lists/maps, looked up dynamically. Capability gating
+      still enforced through value references. Back-compat: `Foo.run(...)` syntax unchanged.
+- [x] **`output { ... }` block + structured validation + LLM-side schemas.**
+      Tools declare structured outputs alongside inputs. Runtime validates the `fn run` return
+      shape and re-tags as `<ToolName>.Output`. MCP `tools/list` emits `outputSchema` so the
+      LLM sees the full contract. Back-compat: `output: Type` continues working unchanged.
+      Distinct `InputSchema` / `OutputSchema` types in the schema layer (not a shared
+      `ObjectSchema`) so the two can evolve independently — inputs may grow `Examples`,
+      outputs may grow `Streaming`, without polluting each other.
+- [x] **Agent `output { ... }` + auto-retry.**
+      Agents accept the same `output { ... }` block as tools. The reasoning loop augments
+      the system prompt with a JSON-schema instruction, validates each terminal reply, and
+      retries with the validator's complaint as a corrective user message (defaults to 2
+      retries; `config { retry_invalid_output: N }` overrides). On success, `.chat` returns
+      `Result.Ok(<AgentName>.Output)` — a typed `ObjectVal` callers can field-access
+      directly. On exhausted retries, returns `Result.Err{kind: "agent_output_invalid"}`,
+      distinct from `agent_error`. Enables safe agent-to-agent handoffs where Agent B
+      declares the contract Agent A must satisfy.
+- [x] **Service middleware: parameterised + user-defined.**
+      Done — parser now captures `Name.method(args...)` into a new
+      `MiddlewareRef{Name, Method, Args}` AST node. Server dispatches
+      via a registry: built-ins (`Logger`, `CORS`, `CORS.allow_origin(s)`,
+      `Recover`, `RequestID`) plus anything registered via
+      `service.RegisterMiddleware(name, factory)`. User registrations
+      override built-ins. Args are evaluated against the interpreter
+      at server construction.
+- [x] **`req.context.get("...")`.**
+      Done — `Request` now carries a `context` `MapVal` field that
+      handlers read via `req.context.get("key")`. Middleware writes via
+      `service.SetRequestContext(r, key, value)` from Go (copy-on-write
+      so chained middleware don't see each other's mutations through
+      aliasing).
+- [x] **`Supervisor.new(...)`.**
+      Done — new `SupervisorVal` wraps `*Supervisor`. Constructor accepts
+      both actor and agent declaration names (lookup tries actors first,
+      then agents). Method dispatch for `.start()` / `.stop()` /
+      `.children()` / `.add_child(name)`. `supervise_agents` kept for
+      back-compat. Bonus: `.ask` on a stopped actor now returns
+      `Result.Err{kind: "actor_stopped"}` instead of panicking
+      (`safeMailboxSend` + `Done` arm in the ask select).
+- [x] **`auth: .jwt(secret: ...)` with parameters on `mcp` blocks.**
+      Done — parser now accepts `auth: .name(args...)` with both
+      positional and named args. Bare-label form (`auth: .api_key`)
+      keeps `MCPDecl.AuthArgs` nil for back-compat. The build target
+      consumes `AuthArgs` to wire the actual JWT verification.
+- [x] **`transport: .http(port:, host:)`.**
+      Done — transport parser now consumes named args in any order;
+      `port:` and `host:` are both recognised. `Server.ListenAndServe`
+      uses `host:port` (empty host = all interfaces, the historical
+      default). Tested with `host: "127.0.0.1"`.
+- [x] **JWT / RateLimit as middleware.**
+      Done — `JWT.verify(secret)` registers via `service.init()` and
+      stamps claims as a `MapVal` on `req.context["jwt_claims"]`.
+      `RateLimit.rps(n)` and `RateLimit.per_ip(n)` ship as pure-Go
+      token-bucket middleware. The legacy actor-bridge code in
+      `service/middleware.go` was removed (it had no users; the
+      resolver never dispatched to it). End-to-end smoke verified:
+      no token → 401, valid token → 200 with claims, per-IP burst
+      cap exact at the requested rps.
+
+---
+
+## Documentation that should be revisited once a tier is cleared
+
+- `docs/book/src/tour/control-flow.md` — drop the "else if not
+  supported" callout once Tier 1 is done.
+- `docs/book/src/tour/objects.md` / `protocols.md` — restore the plain
+  `impl Type { ... }` examples.
+- `docs/book/src/tour/enums-and-matching.md` — restore object-pattern
+  examples.
+- `docs/book/src/tour/collections.md` — `range(lo, hi)`, `Map.of({...})`
+  examples; revisit `Map.set` framing.
+- `docs/book/src/stdlib/db.md` — restore `DB.transaction` example
+  once Tier 3 fix lands.
+- `docs/book/src/pipelines/partitioning.md` — restore the
+  `dead_letter_queue` and `back_pressure` examples after Tier 3.
+- `docs/book/src/services/middleware.md` and
+  `docs/book/src/services/auth-and-rate-limits.md` — fold JWT/RateLimit
+  back into the middleware slot once Tier 3 lands.
+- `docs/book/src/agents/agents.md` — simplify the spawn-then-match
+  example once Tier 2 (`spawn` returns ActorRef) lands.

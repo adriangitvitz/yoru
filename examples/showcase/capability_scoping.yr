@@ -1,0 +1,51 @@
+// Capability Scoping — tools that only run when their capability is granted
+//
+// Tier H change: a tool declared with `capability: .name` is gated by the
+// interpreter. Outside a matching `with_capability("name", fn() => ...)` block,
+// `.run(...)` returns Result.Err{kind: "capability_denied"}.
+//
+// Use case: PHI/PII access in healthcare, admin operations in fintech,
+// privileged file writes — make the capability scope explicit at every call
+// site so audits and code review can trust the boundary.
+
+// Permission-capability grant (Session 35). An authority-only grant: it
+// authorizes no effect namespaces, it exists to gate the privileged tool
+// below. `with_capability("phi_read", ...)` grants it at runtime.
+capability phi_read {}
+
+tool ReadPatient {
+  description: "Read a patient record by MRN"
+  input {
+    mrn: String,
+  }
+  output: String
+  capability: .phi_read
+  fn run(self, i: ReadPatient.Input) -> String {
+    "patient record for " + i.mrn
+  }
+}
+
+tool LogSummary {
+  description: "Append a summary to the daily log"
+  input {
+    text: String,
+  }
+  output: String
+  fn run(self, i: LogSummary.Input) -> String {
+    "logged: " + i.text
+  }
+}
+
+// Without phi_read in scope, ReadPatient.run returns Result.Err.
+let denied = ReadPatient.run(mrn: "MRN-001")
+match denied {
+  Err(_) => println("denied without capability (good)")
+  ok => println("UNEXPECTED: tool ran without capability: " + to_string(ok))
+}
+
+// Inside the with_capability block, the tool runs normally.
+let result = with_capability("phi_read", fn() => ReadPatient.run(mrn: "MRN-001"))
+println("with capability: " + to_string(result))
+
+// LogSummary has no declared capability — always runs.
+println(LogSummary.run(text: "audit complete"))

@@ -1,0 +1,22 @@
+pipeline EvenSquares {
+  source: List.of([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  |> transform: fn(x: Int) -> Int { x * x }
+  |> transform: fn(x: Int) -> Option {
+    if x % 2 == 0 {
+      Option.Some(value: x)
+    } else {
+      Option.None
+    }
+  }
+  |> sink: Collector.collect()
+}
+
+fn main() {
+  let results = EvenSquares.run()
+  println("Even squares: " + to_string(len(results)))
+  mut sum = 0
+  for x in results {
+    sum += x
+  }
+  println("Sum: " + to_string(sum))
+}

@@ -1,0 +1,5 @@
+let app_name = "MyApp"
+let version = "1.0.0"
+let port = 9090
+let JWT_SECRET = "yoru-app-secret-change-in-production"
+let JWT_TTL = 3600

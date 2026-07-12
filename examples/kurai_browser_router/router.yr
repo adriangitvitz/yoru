@@ -1,0 +1,200 @@
+// kurai_browser_router — MCP server that fronts Kurai (search + extract)
+// and falls back to agentbrowser (WKWebView) for JS-rendered pages.
+//
+// Strategy:
+//   - WebSearch / NewsSearch     → always Kurai (server-side, fast, ranked)
+//   - ReadUrl                    → Kurai extract_content first; if empty
+//                                  / JS-shell, fall back to agentbrowser
+//   - SnapshotUrl                → always agentbrowser (gives ARIA tree
+//                                  with refs an LLM can act on)
+//
+// Env:
+//   KURAI_API_KEY         — Bearer token issued by `kurai gen-key`
+//   KURAI_BASE_URL        — defaults to http://localhost:8080
+//   AGENTBROWSER_BIN      — absolute path to the `agentbrowser` CLI
+//                           (defaults to /usr/local/bin/agentbrowser)
+//   AGENTBROWSER_WAIT_S   — seconds to wait after navigate before
+//                           snapshot (default "5")
+//
+// Build:
+//   ./yoru build --target mcp -o kurai-browser-router \
+//     examples/kurai_browser_router/router.yr
+//
+// Wire into Claude Code:
+//   claude mcp add --scope user --transport stdio kurai-browser \
+//     -- /absolute/path/to/kurai-browser-router
+
+// --- Config helpers ---------------------------------------------------------
+
+fn kurai_base() -> String {
+  let v = env("KURAI_BASE_URL")
+  match v {
+    "" => "http://localhost:8080"
+    s  => s
+  }
+}
+
+
+fn kurai_key() -> String {
+  env("KURAI_API_KEY")
+}
+
+fn agentbrowser_bin() -> String {
+  let v = env("AGENTBROWSER_BIN")
+  match v {
+    "" => "/usr/local/bin/agentbrowser"
+    s  => s
+  }
+}
+
+fn agentbrowser_wait() -> String {
+  let v = env("AGENTBROWSER_WAIT_S")
+  match v {
+    "" => "5"
+    s  => s
+  }
+}
+
+fn auth_headers() -> Map {
+  Map.of("Authorization", "Bearer " + kurai_key())
+}
+
+// --- agentbrowser shim ------------------------------------------------------
+//
+// Spawns `agentbrowser fetch <url>` which does navigate + snapshot in one
+// subprocess call (see Sources/agentbrowsercli/main.swift `runFetch`).
+// Returns "rendered text from the page" as a String, or an empty string
+// on any error so the caller can degrade gracefully.
+
+fn browser_fetch(url: String) -> String effect [Subprocess, JSON] {
+  let result = Subprocess.run(
+    agentbrowser_bin(),
+    ["fetch", url, "--wait", agentbrowser_wait()],
+    "",
+    30000
+  )
+  match result {
+    Err(e) => "[agentbrowser failed: " + to_string(e) + "]"
+    r => {
+      let parsed = JSON.decode(r.stdout)
+      let ok = JSON.get(parsed, "ok")
+      let page_text = JSON.get(parsed, "page_text")
+      let title = JSON.get(parsed, "title")
+      let resolved_url = JSON.get(parsed, "url")
+      // Compose a Markdown-shaped summary so it slots into the same LLM
+      // context that Kurai's content_markdown would have filled.
+      "# " + to_string(title) + "\n\n" +
+      "Source: " + to_string(resolved_url) + "\n\n" +
+      to_string(page_text)
+    }
+  }
+}
+
+// --- Empty-shell detection --------------------------------------------------
+//
+// Kurai is happy to return content_markdown even when trafilatura got an
+// empty SPA shell — there'll just be ~50 bytes of OG title and nothing
+// useful. We catch that here and trigger the fallback.
+
+fn is_empty_shell(text: String, word_count: Int) -> Bool {
+  if word_count < 200 { true }
+  else { false }
+}
+
+// --- Tools ------------------------------------------------------------------
+
+tool WebSearch {
+  description: "Search the web via Kurai (BM25 + RRF + MMR ranked). Returns a Markdown list of {title, url, snippet}."
+  input {
+    query: String,
+    limit: Int,
+  }
+  output: String
+  effect: [HTTP]
+  fn run(self, i: WebSearch.Input) -> String {
+    let url = kurai_base() + "/search?q=" + i.query + "&limit=" + to_string(i.limit)
+    let resp = HTTP.get(url, auth_headers())
+    match resp {
+      Err(_) => "kurai unreachable"
+      r => {
+        match r.status {
+          200 => r.body
+          401 => "kurai authentication failed — check KURAI_API_KEY"
+          code => "kurai returned status " + to_string(code)
+        }
+      }
+    }
+  }
+}
+
+tool ReadUrl {
+  description: "Extract clean Markdown content from a URL. Uses Kurai (server-side, fast). Falls back to agentbrowser (WKWebView) when the page is JS-rendered and Kurai returned an empty shell."
+  input {
+    url: String,
+  }
+  output: String
+  effect: [HTTP, Subprocess, JSON]
+  fn run(self, i: ReadUrl.Input) -> String {
+    let extract_url = kurai_base() + "/extract?url=" + i.url + "&format=markdown"
+    let resp = HTTP.get(extract_url, auth_headers())
+    match resp {
+      Err(_) => "[fallback] " + browser_fetch(i.url)
+      r => {
+        match r.status {
+          200 => {
+            let parsed = JSON.decode(r.body)
+            let result = JSON.get(parsed, "result")
+            let md = JSON.get(result, "content_markdown")
+            let wc = JSON.get(result, "word_count")
+            let wc_int = to_int(to_string(wc))
+            let md_str = to_string(md)
+            if is_empty_shell(md_str, wc_int) {
+              "[fallback: empty shell, " + to_string(wc) + " words from kurai] " + browser_fetch(i.url)
+            } else {
+              "[source: kurai, " + to_string(wc) + " words]\n\n" + md_str
+            }
+          }
+          code => "[fallback: kurai status " + to_string(code) + "] " + browser_fetch(i.url)
+        }
+      }
+    }
+  }
+}
+
+tool SnapshotUrl {
+  description: "Render a URL in WKWebView and return an ARIA accessibility tree with stable element refs (@e1, @e2...). Use this when you need to interact with a page or when ReadUrl returned an empty shell."
+  input {
+    url: String,
+  }
+  output: String
+  effect: [Subprocess, JSON]
+  fn run(self, i: SnapshotUrl.Input) -> String {
+    let result = Subprocess.run(
+      agentbrowser_bin(),
+      ["fetch", i.url, "--wait", agentbrowser_wait()],
+      "",
+      30000
+    )
+    match result {
+      Err(e) => "agentbrowser failed: " + to_string(e)
+      r => {
+        let parsed = JSON.decode(r.stdout)
+        let snapshot_text = JSON.get(parsed, "snapshot_text")
+        let title = JSON.get(parsed, "title")
+        let url = JSON.get(parsed, "url")
+        "URL: " + to_string(url) + "\n" +
+        "Title: " + to_string(title) + "\n\n" +
+        to_string(snapshot_text)
+      }
+    }
+  }
+}
+
+// --- MCP server -------------------------------------------------------------
+
+mcp KuraiBrowserRouter {
+  name: "kurai-browser-router"
+  version: "0.1.0"
+  tools: [WebSearch, ReadUrl, SnapshotUrl]
+  transport: .stdio
+}

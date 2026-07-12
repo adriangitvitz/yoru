@@ -1,0 +1,106 @@
+import "../config"
+import "../models/user"
+
+fn jwt_sign(claims: JWTClaims, secret: String) -> String {
+  let header = Crypto.base64url_encode(JSON.encode(Header { alg: "HS256", typ: "JWT" }))
+  let payload = Crypto.base64url_encode(JSON.encode(Payload {
+    sub:   claims.sub,
+    email: claims.email,
+    role:  claims.role,
+    exp:   claims.exp,
+    iat:   claims.iat,
+  }))
+  let signing_input = header + "." + payload
+  let sig = Crypto.base64url_encode(Crypto.hmac_sha256(secret, signing_input))
+  signing_input + "." + sig
+}
+
+fn jwt_verify(token: String, secret: String) -> Option {
+  let parts = split(token, ".")
+  if len(parts) != 3 { return Option.None }
+
+  let signing_input = parts[0] + "." + parts[1]
+  let expected_sig = Crypto.base64url_encode(Crypto.hmac_sha256(secret, signing_input))
+
+  if !Crypto.constant_time_eq(expected_sig, parts[2]) {
+    return Option.None
+  }
+
+  let payload_json = Crypto.base64url_decode(parts[1])
+  let claims = JSON.decode(payload_json)
+
+  if claims.exp < Time.now_unix() { return Option.None }
+
+  Option.Some(value: JWTClaims {
+    sub:   claims.sub,
+    email: claims.email,
+    role:  claims.role,
+    exp:   claims.exp,
+    iat:   claims.iat,
+  })
+}
+
+fn jwt_make(sub: String, email: String, role: String,
+            secret: String, ttl_seconds: Int) -> String {
+  let now = Time.now_unix()
+  jwt_sign(JWTClaims {
+    sub:   sub,
+    email: email,
+    role:  role,
+    exp:   Time.add(now, ttl_seconds),
+    iat:   now,
+  }, secret)
+}
+
+fn check_auth(req: Request, secret: String) -> Option {
+  let auth_header = req.headers.Authorization
+  if auth_header == nil { return Option.None }
+
+  let parts = split(auth_header, " ")
+  if len(parts) != 2 { return Option.None }
+  if parts[0] != "Bearer" { return Option.None }
+
+  jwt_verify(parts[1], secret)
+}
+
+fn find_user(email: String) -> Option {
+  let users = [
+    User { id: "u-1", email: "alice@example.com", name: "Alice", role: "user" },
+    User { id: "u-2", email: "admin@example.com", name: "Admin", role: "admin" }
+  ]
+  for u in users {
+    if u.email == email {
+      return Option.Some(value: u)
+    }
+  }
+  Option.None
+}
+
+fn login(email: String, password: String, secret: String, ttl: Int) -> Result {
+  let user_opt = find_user(email)
+  match user_opt {
+    Some(u) => {
+      if password == "password123" {
+        let token = jwt_make(u.id, u.email, u.role, secret, ttl)
+        Result.Ok(value: TokenResponse { token: token })
+      } else {
+        Result.Err(error: "invalid credentials")
+      }
+    },
+    None => Result.Err(error: "user not found"),
+  }
+}
+
+fn handle_login(req: Request, body: Object) -> Response {
+  let user_opt = find_user(body.email)
+  match user_opt {
+    None => bad_request("invalid credentials"),
+    Some(u) => {
+      if body.password != "password123" {
+        return bad_request("invalid credentials")
+      }
+      let token = jwt_make(u.id, u.email, u.role, JWT_SECRET, JWT_TTL)
+      ok(LoginResponse { token: token })
+    },
+  }
+}

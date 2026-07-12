@@ -1,0 +1,123 @@
+// Super Expression + Delegate Composition
+// Demonstrates delegate field forwarding, protocol/impl, and super keyword.
+
+protocol Describable {
+  fn describe(self) -> String
+}
+
+protocol Priceable {
+  fn price(self) -> Int
+}
+
+// Base: a generic product
+object Product {
+  name: String,
+  base_price: Int,
+}
+
+impl Describable for Product {
+  fn describe(self) -> String {
+    self.name + " ($" + to_string(self.base_price) + ")"
+  }
+}
+
+impl Priceable for Product {
+  fn price(self) -> Int {
+    self.base_price
+  }
+}
+
+// DiscountedProduct delegates to Product, overrides price
+object DiscountedProduct {
+  delegate product: Product,
+  discount_pct: Int,
+}
+
+impl Describable for DiscountedProduct {
+  fn describe(self) -> String {
+    super.describe() + " [" + to_string(self.discount_pct) + "% off]"
+  }
+}
+
+impl Priceable for DiscountedProduct {
+  fn price(self) -> Int {
+    let base = super.price()
+    base - (base * self.discount_pct / 100)
+  }
+}
+
+// BundleItem: wraps a discounted product with a quantity
+object BundleItem {
+  delegate item: DiscountedProduct,
+  quantity: Int,
+}
+
+impl Describable for BundleItem {
+  fn describe(self) -> String {
+    to_string(self.quantity) + "x " + super.describe()
+  }
+}
+
+impl Priceable for BundleItem {
+  fn price(self) -> Int {
+    super.price() * self.quantity
+  }
+}
+
+fn print_item(name: String, item_desc: String, item_price: Int) {
+  println("  " + name + ": " + item_desc)
+  println("    -> final price: $" + to_string(item_price))
+}
+
+fn main() {
+  println("=== Super + Delegate Composition ===")
+  println("")
+
+  // Base product
+  let laptop = Product { name: "Laptop", base_price: 1000 }
+  println("-- Base Product --")
+  print_item("laptop", laptop.describe(), laptop.price())
+  println("")
+
+  // Discounted product — delegates to Product
+  let sale_laptop = DiscountedProduct {
+    product: Product { name: "Laptop", base_price: 1000 },
+    discount_pct: 20,
+  }
+  println("-- Discounted Product (delegates to Product) --")
+  print_item("sale_laptop", sale_laptop.describe(), sale_laptop.price())
+  println("  sale_laptop.name = " + sale_laptop.name + " (forwarded via delegate)")
+  println("  sale_laptop.base_price = " + to_string(sale_laptop.base_price) + " (forwarded)")
+  println("  sale_laptop.discount_pct = " + to_string(sale_laptop.discount_pct) + " (own field)")
+  println("")
+
+  // Bundle item — delegates to DiscountedProduct
+  let bundle = BundleItem {
+    item: DiscountedProduct {
+      product: Product { name: "Mouse", base_price: 50 },
+      discount_pct: 10,
+    },
+    quantity: 3,
+  }
+  println("-- Bundle Item (delegates to DiscountedProduct) --")
+  print_item("bundle", bundle.describe(), bundle.price())
+  println("  bundle.quantity     = " + to_string(bundle.quantity) + " (own field)")
+  println("  bundle.discount_pct = " + to_string(bundle.discount_pct) + " (forwarded from delegate)")
+  println("  bundle.name         = " + bundle.name + " (2-level: BundleItem -> DiscountedProduct -> Product)")
+  println("  bundle.base_price   = " + to_string(bundle.base_price) + " (2-level forwarding)")
+  println("")
+
+  // Direct delegate access via super is transparent
+  let headphones = DiscountedProduct {
+    product: Product { name: "Headphones", base_price: 200 },
+    discount_pct: 50,
+  }
+  println("-- Price Calculation with super --")
+  println("  base price:    $" + to_string(headphones.base_price))
+  println("  discount:      " + to_string(headphones.discount_pct) + "%")
+  println("  final price:   $" + to_string(headphones.price()))
+  println("  (200 - 200*50/100 = 100)")
+
+  println("")
+  println("=== DONE ===")
+}

@@ -1,0 +1,42 @@
+// Tier 4 Pass 3 — force the `agent_output_invalid` error path live.
+//
+// Uses `meta-llama/llama-3.2-1b-instruct` (a 1B parameter model that
+// consistently fails strict JSON instructions, per Berkeley Function
+// Calling Leaderboard placement and community reports). With
+// retry_invalid_output: 1, the runtime gets 1 attempt + 1 retry = 2
+// total LLM calls. A 1B model rarely produces clean JSON on either,
+// so we expect Result.Err{kind: "agent_output_invalid"}.
+//
+// Run:
+//   OPENROUTER_API_KEY=... go run ./cmd/yoru run examples/realworld/agent_output_invalid_smoke.yr
+
+agent FlakyJsonAgent {
+  model:  "meta-llama/llama-3.2-1b-instruct"
+  system: "Classify the user message."
+  output {
+    category:   String  @doc("billing/support/sales/spam")
+    confidence: Float   @doc("0.0 to 1.0")
+    reasoning:  String  @doc("one sentence")
+  }
+  config {
+    retry_invalid_output: 1,
+  }
+}
+
+let a = spawn FlakyJsonAgent()
+
+match a.chat("Hey, I think my subscription billed twice last month, can someone take a look?") {
+  Err(e) => {
+    println("=== Got expected error path ===")
+    println("  kind:    " + e.kind)
+    if e.kind == "agent_output_invalid" {
+      println("  ✓ runtime correctly surfaced validation failure after retries exhausted")
+    }
+  }
+  Ok(r) => {
+    println("=== Model surprised us — produced valid JSON ===")
+    println("  category:   " + r.category)
+    println("  confidence: " + to_string(r.confidence))
+    println("  reasoning:  " + r.reasoning)
+  }
+}

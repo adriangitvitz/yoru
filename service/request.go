@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/adriangitvitz/yoru/interpreter"
 )
@@ -64,6 +65,24 @@ func GoRequestToYoru(r *http.Request) *interpreter.ObjectVal {
 			ctxEntries[k] = v
 			ctxOrder = append(ctxOrder, k)
 		}
+	}
+
+	// Expose the verified client-certificate identity (mTLS) so handlers can
+	// do cert-based authz — e.g. `req.context.get("client_cert_cn") ==
+	// "billing-service"`. Present only when the connection presented a client
+	// cert that the server VERIFIED (ClientAuth = RequireAndVerifyClientCert),
+	// so a handler can trust these values without re-checking the chain.
+	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
+		leaf := r.TLS.PeerCertificates[0]
+		setCtx := func(k, v string) {
+			if v == "" {
+				return
+			}
+			ctxEntries[k] = &interpreter.StringVal{V: v}
+			ctxOrder = append(ctxOrder, k)
+		}
+		setCtx("client_cert_cn", leaf.Subject.CommonName)
+		setCtx("client_cert_san", strings.Join(leaf.DNSNames, ","))
 	}
 
 	return &interpreter.ObjectVal{

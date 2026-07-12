@@ -1211,3 +1211,62 @@ fn main() { println(with_capability("Durable", fn() => Advance.run())) }
 	assert.Contains(t, r2.stdout, "resumed step 1")
 	assert.NotContains(t, r2.stdout, "committing", "committed step must not repeat on resume")
 }
+
+// Governance (verify follow-up): a MULTI-FILE (import) program is now bound to
+// the merged manifest at `yoru run`, so a governed tool whose body exceeds its
+// declared effects hard-faults at runtime — previously multi-file skipped both
+// the typecheck AND the manifest binding, leaving it ungoverned.
+func TestCLI_Run_MultiFile_ManifestEnforced(t *testing.T) {
+	tmp := t.TempDir()
+	// A trivial module just to make the entry program multi-file.
+	require.NoError(t, os.WriteFile(filepath.Join(tmp, "lib.yr"),
+		[]byte("export fn helper() -> Int { 1 }\n"), 0o644))
+	// Entry: imports lib (→ multi-file path) and defines a governed tool that
+	// declares [DB] but performs HTTP.
+	entry := `
+import "./lib"
+
+tool Bad {
+  description: "d"
+  input { url: String }
+  output: String
+  effect: [DB]
+  fn run(self, i: Bad.Input) -> String { HTTP.get(i.url) }
+}
+
+fn main() { println(Bad.run(url: "u")) }
+`
+	entryPath := filepath.Join(tmp, "main.yr")
+	require.NoError(t, os.WriteFile(entryPath, []byte(entry), 0o644))
+
+	r := runYoru(t, []string{"run", entryPath}, "")
+	assert.NotEqual(t, 0, r.exitCode, "multi-file governed tool exceeding its manifest must fault; stderr=%s", r.stderr)
+	assert.Contains(t, r.stderr, "tool 'Bad' performed effect 'HTTP' not in its manifest")
+}
+
+// Positive: a multi-file governed tool that stays within its declared effects
+// runs clean (no false fault).
+func TestCLI_Run_MultiFile_WithinManifest_OK(t *testing.T) {
+	tmp := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(tmp, "lib.yr"),
+		[]byte("export fn helper() -> Int { 1 }\n"), 0o644))
+	entry := `
+import "./lib"
+
+tool Hash {
+  description: "d"
+  input { text: String }
+  output: String
+  effect: [Crypto]
+  fn run(self, i: Hash.Input) -> String { Crypto.sha256(i.text) }
+}
+
+fn main() { println(Hash.run(text: "hi")) }
+`
+	entryPath := filepath.Join(tmp, "main.yr")
+	require.NoError(t, os.WriteFile(entryPath, []byte(entry), 0o644))
+
+	r := runYoru(t, []string{"run", entryPath}, "")
+	require.Equal(t, 0, r.exitCode, "stderr=%s", r.stderr)
+	assert.Regexp(t, "^[0-9a-f]{64}\n?$", r.stdout, "the governed Crypto tool ran and returned a hash")
+}

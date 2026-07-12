@@ -2,7 +2,7 @@
 
 ## Current Session: 35 (Governance runtime — Items 1 & 2: static effect + permission-capability governance)
 ## Current Component: complete-governance-runtime Items 1-5 COMPLETE + Item 6 core (durable execution) + Item 7 core (Python SDK effect-RPC-proxy) — the full governance spine is demonstrable; remaining are hardening tails (sandbox ISOLATION, TS SDK, actor auto-snapshot, trail replay, mcp/http templates, 2a docs, 2d mTLS)
-## Overall Health: 🟢 ALL PASSING, race-clean — 1170 tests (1092 → 1170: +26 Item 1, +9 Item 2, +10 Item 3, +11 Item 4, +8 Item 5, +9 Item 6, +3 Item 7 SDK, +2 verify-pass bypass fixes), 10 correctness-asserting benchmarks. A verify pass (4 adversarial reviewers) fixed 2 real runtime-enforcement bypasses (value-call tool frame; child-interp governance propagation)
+## Overall Health: 🟢 ALL PASSING, race-clean — 1178 tests (1092 → 1178: +26 Item 1, +9 Item 2, +10 Item 3, +11 Item 4, +8 Item 5, +9 Item 6, +3 Item 7 SDK, +2 verify-pass bypass fixes, +2 multi-file governance, +3 construct body frames, +1 mTLS client identity, +2 transitive containment), 10 correctness-asserting benchmarks. A verify pass (4 adversarial reviewers) fixed 2 real runtime-enforcement bypasses (value-call tool frame; child-interp governance propagation)
 
 ---
 

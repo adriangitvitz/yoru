@@ -104,11 +104,28 @@ on which side to converge.
 These are documented in `docs/SPECS.md` or in earlier doc drafts but
 have no runtime support.
 
-- [ ] **mTLS client identity exposure (Sprint 34 follow-up).** Servers
+> **Governance cross-reference (Session 35).** Three Tier-3 items below are
+> now tracked as remaining tails of the `complete-governance-runtime`
+> OpenSpec change (`openspec/changes/complete-governance-runtime/tasks.md`),
+> which folds them into the relevant governance items rather than
+> duplicating them: **mTLS client identity** supports cert-based perm-cap
+> authz (Item 2d); **per-request Log scoping** relates to the audit trail's
+> correlation id (Item 4 — the trail carries its own id; the Log-provider
+> scoping is what remains here); **partition overhead** is a durable-
+> execution concern (Item 6). This file remains the single source of truth
+> for the divergences; the change references it. (The Session-34 "silent
+> `Int += non-numeric`" item was closed this session — see Tier 3 below.)
+
+- [x] **mTLS client identity exposure (Sprint 34 follow-up).** Servers
       enforce `client_ca:` (RequireAndVerifyClientCert) but handlers
       cannot read the verified client cert's CN/SAN — no
       `req.context["client_cert"]`. Needed before cert-based authz
       (route-level "only billing-service may call this") is possible.
+      Done (Session 35): under mTLS the verified client cert's CN/SAN are
+      exposed via `req.context` (`client_cert_cn`/`client_cert_san`) in
+      `GoRequestToYoru`, read only when the chain was verified
+      (RequireAndVerifyClientCert). Test:
+      `TestService_HTTPS_MTLS_ClientCertIdentityInContext`.
 
 - [ ] **Pipeline partition slower than serial (Sprint 34 benchmark
       finding).** `partition: 4` on a 10k-item pipeline with a cheap

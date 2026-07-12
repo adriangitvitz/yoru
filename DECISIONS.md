@@ -2143,3 +2143,74 @@ common single-file path sound; the residuals are documented, not hidden.
 - Multiline string literals (deferred to Phase 1)
 - Numeric separators like 1_000_000 (deferred to Phase 1)
 - Hex/octal/binary literals (deferred to Phase 1)
+
+[Session35] cmd/yoru.run + interpreter.BuildManifest (multi-file governance):
+`yoru run` previously skipped BOTH the typecheck and `BindManifest` for
+imported (multi-file) programs, leaving multi-file governed code ungoverned at
+runtime — the exact surface the manifest exists for. New
+`interp.BuildManifest()` constructs the manifest from the interpreter's FULL
+merged declaration maps (entry + imported), and run.go binds it after
+ProcessImports+EvalProgram for the multi-file case (single-file still binds
+earlier via `FromProgram` so top-level tool calls stay enforced). Now a
+multi-file governed tool whose body exceeds its declared effects hard-faults at
+runtime (`TestCLI_Run_MultiFile_ManifestEnforced`); a within-manifest tool runs
+clean. REMAINING: multi-file STATIC typechecking — the checker is not
+import-aware (the original reason the check was skipped), so multi-file relies
+on the runtime backstop rather than compile-time detection; making the checker
+merge imported ASTs is a separate item.
+
+[Session35] docs close-out + construct body frames (governance):
+DOCS: new `docs/book/src/governance.md` — the canonical governance reference
+(the seven layers, the perm-cap vs ref-cap disambiguation table, manifest +
+audit-trail formats, and a precise "Threat model and honest boundaries"
+section stating what is NOT guaranteed: sandbox-not-isolated, tool-granularity
+enforcement, multi-file-static). Added to the book SUMMARY. Rewrote
+`capability-scoping.md` for the current model (declared grants, fail-closed
+`with_capability` — the old "capability names are arbitrary strings" was false
+post-Item-2). Added a ref-cap vs perm-cap naming note to `docs/SPECS.md §2.2`.
+Removed the DICOMweb vapor: the `DicomIngestion` pipeline + the §10 healthcare
+worked examples were generalized (no dicom/fhir/hl7/patient/clinical terms
+remain in SPECS). Reconciled GAPS.md (Int+= closed; mTLS/Log/partition carry a
+governance cross-reference; GAPS stays the SoT). mdbook builds clean.
+BODY FRAMES: closed the verify-pass residual where only tools invoked from a
+body were enforced, not the body's own direct effects. New
+`enterConstructFrame(kind, name, declared)` + `CallGovernedHandler` — the
+service layer (`server.go`) now runs handlers through it, so a handler's DIRECT
+effect exceeding the service's manifest hard-faults
+(`service 'S' performed effect 'X' not in its manifest`). `evalPipeline` pushes
+a pipeline frame so source/sink direct effects are bound too. Agents need no
+frame (no direct-effect body). Remaining: pipeline transform stages (child
+interpreters; static-checked, low value).
+
+[Session35] service.GoRequestToYoru (mTLS client identity — GAPS Tier 3 / 2d):
+under mTLS the verified client certificate's identity is now exposed to Yoru
+handlers via `req.context` — `client_cert_cn` (Subject CommonName) and
+`client_cert_san` (comma-joined DNSNames) — read from
+`r.TLS.PeerCertificates[0]` ONLY when the server verified the chain
+(ClientAuth = RequireAndVerifyClientCert), so a handler can trust the values
+without re-checking. This enables cert-based authz — e.g. a route that gates
+on `req.context.get("client_cert_cn") == "billing-service"`. Test:
+`TestService_HTTPS_MTLS_ClientCertIdentityInContext` (end-to-end with a client
+cert CN). Closes the last substantive open checkbox in the governance change.
+
+[Session35] interpreter.enforceEffectAllowed — TRANSITIVE CONTAINMENT (verify
+pass #2, senior code review found the P0). SUPERSEDES the earlier
+innermost-frame-only design ("a governed caller doesn't capture the callee's
+effects"): that let a governed construct escape its effect ceiling by
+delegating the effect to a tool (a service declaring only [DB] could perform
+HTTP by calling an HTTP tool — the tool's inner frame allowed it and the outer
+service ceiling was never consulted; confirmed by execution). Fixed:
+`enforceEffectAllowed` now iterates EVERY governed frame on the stack — the
+effect must be permitted by all of them (a nil/unrestricted frame imposes no
+ceiling but does not lift a governed caller's). So a construct's declared
+authority must cover the union of what it does directly plus what the tools it
+invokes do — which IS the "declared authority matches runtime behavior"
+guarantee. Regression: `TestInterp_Manifest_ToolDelegationBypass_Closed`
+(fault) + `..._WithinCeiling_OK` (legitimate delegation runs). Full suite +
+examples green under the stricter rule — no construct in the corpus
+transitively exceeded its ceiling. Also hardened `cloneForChild` to CLONE the
+`capabilityStack` slice (was aliasing the parent's backing array — latent
+concurrency fragility the reviewer flagged). Residual (MEDIUM, documented): a
+top-level tool call in a MULTI-FILE program runs before the post-import
+manifest bind (`run.go`); no shipped example uses that shape, and main/service
+tool calls (the common shape) run after the bind.

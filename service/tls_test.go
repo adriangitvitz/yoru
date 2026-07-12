@@ -293,3 +293,49 @@ func mustGet(t *testing.T, client *http.Client, url string) string {
 	t.Fatalf("GET %s never succeeded: %v", url, lastErr)
 	return ""
 }
+
+// GAPS Tier 3 / governance 2d: under mTLS the verified client certificate's
+// identity (CN, SANs) is exposed to handlers via req.context, so a handler can
+// do cert-based authz — e.g. "only billing-service may call this route".
+func TestService_HTTPS_MTLS_ClientCertIdentityInContext(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := testcert.NewCA("yoru-mtls-ca")
+	require.NoError(t, err)
+	cert, key, err := ca.IssueServer(dir, "server", "127.0.0.1")
+	require.NoError(t, err)
+	caPath, err := ca.WriteCert(dir)
+	require.NoError(t, err)
+	clientCert, clientKey, err := ca.IssueClient(dir, "client", "billing-service")
+	require.NoError(t, err)
+
+	src := fmt.Sprintf(`
+fn whoami(req: Request) -> String { req.context.get("client_cert_cn") ?? "no-cert" }
+
+service IdentityAPI {
+  GET "/" -> whoami
+  transport: .https(port: 8443, cert: %q, key: %q, client_ca: %q)
+}
+`, cert, key, caPath)
+	srv, err := NewServer(makeTLSDecl(t, src))
+	require.NoError(t, err)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer ln.Close()
+	go func() { _ = srv.Serve(ln) }()
+	base := "https://" + ln.Addr().String()
+
+	goodPair, err := tls.LoadX509KeyPair(clientCert, clientKey)
+	require.NoError(t, err)
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{
+			RootCAs:      ca.Pool(),
+			Certificates: []tls.Certificate{goodPair},
+		}},
+	}
+	waitListening(t, client, base)
+	body := mustGet(t, client, base+"/")
+	assert.Contains(t, body, "billing-service",
+		"the handler must see the verified client cert CN via req.context")
+}

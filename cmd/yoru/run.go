@@ -123,9 +123,10 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 
 	// Bind the governance manifest (Item 5): the runtime enforces that each
 	// governed construct performs only its declared effects — a divergence is
-	// a hard fault. Derived from the type-checked program for `yoru run`
-	// (built binaries load the signed sidecar instead). Skipped for
-	// multi-file programs whose single-file AST would be partial.
+	// a hard fault. SINGLE-FILE binds now (before EvalProgram) so even
+	// top-level tool calls are enforced. MULTI-FILE binds after
+	// ProcessImports + EvalProgram (below), from the full merged declaration
+	// set, since the entry file's AST alone is a partial view.
 	if !hasImports(prog) {
 		interp.BindManifest(manifest.FromProgram(prog))
 	}
@@ -143,6 +144,14 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 	}
 
 	_, _ = interp.EvalProgram(prog)
+
+	// Multi-file: now that every entry + imported declaration is collected,
+	// bind the merged manifest so handler/main tool calls that follow are
+	// governed. (A rare top-level tool call during EvalProgram runs before
+	// this bind; the common multi-file case — services + main — runs after.)
+	if hasImports(prog) {
+		interp.BindManifest(interp.BuildManifest())
+	}
 
 	// Start declared trigger goroutines (Session 30). Must happen after
 	// EvalProgram has collected declarations and before any emit fires

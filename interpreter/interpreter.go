@@ -375,21 +375,24 @@ func (interp *Interpreter) InstallApprovalIO(r io.Reader, w io.Writer) {
 // silently miss a construction site.
 func (interp *Interpreter) cloneForChild(env *Environment) *Interpreter {
 	return &Interpreter{
-		env:                env,
-		effectStack:        interp.effectStack,
-		runtimeEffects:     interp.runtimeEffects,
-		objectDecls:        interp.objectDecls,
-		enumDecls:          interp.enumDecls,
-		actorDecls:         interp.actorDecls,
-		pipelineDecls:      interp.pipelineDecls,
-		toolDecls:          interp.toolDecls,
-		capabilityDecls:    interp.capabilityDecls,
-		agentDecls:         interp.agentDecls,
-		mcpDecls:           interp.mcpDecls,
-		meshDecls:          interp.meshDecls,
-		serviceDecls:       interp.serviceDecls,
-		llmClient:          interp.llmClient,
-		capabilityStack:    interp.capabilityStack,
+		env:             env,
+		effectStack:     interp.effectStack,
+		runtimeEffects:  interp.runtimeEffects,
+		objectDecls:     interp.objectDecls,
+		enumDecls:       interp.enumDecls,
+		actorDecls:      interp.actorDecls,
+		pipelineDecls:   interp.pipelineDecls,
+		toolDecls:       interp.toolDecls,
+		capabilityDecls: interp.capabilityDecls,
+		agentDecls:      interp.agentDecls,
+		mcpDecls:        interp.mcpDecls,
+		meshDecls:       interp.meshDecls,
+		serviceDecls:    interp.serviceDecls,
+		llmClient:       interp.llmClient,
+		// Clone (not alias) the capability stack: a child may push grants via
+		// with_capability, and concurrent children must not share a backing
+		// array with the parent or each other.
+		capabilityStack:    append([]string(nil), interp.capabilityStack...),
 		auditTrail:         interp.auditTrail,
 		manifestEffects:    interp.manifestEffects,
 		manifestConstructs: interp.manifestConstructs,
@@ -1910,22 +1913,101 @@ func (interp *Interpreter) enterToolFrame(name string, decl *parser.ToolDecl) fu
 	return func() { interp.constructScope = interp.constructScope[:len(interp.constructScope)-1] }
 }
 
+// BuildManifest constructs the governance manifest from EVERY declaration the
+// interpreter has collected — including ones pulled in from imported files —
+// so a multi-file program binds a manifest covering the full merged surface,
+// not just the entry file's AST (which manifest.FromProgram alone would see).
+// Call after ProcessImports + EvalProgram so all decls are registered.
+func (interp *Interpreter) BuildManifest() *manifest.Manifest {
+	prog := &parser.Program{}
+	for _, d := range interp.toolDecls {
+		prog.Statements = append(prog.Statements, d)
+	}
+	for _, d := range interp.agentDecls {
+		prog.Statements = append(prog.Statements, d)
+	}
+	for _, d := range interp.pipelineDecls {
+		prog.Statements = append(prog.Statements, d)
+	}
+	for _, d := range interp.serviceDecls {
+		prog.Statements = append(prog.Statements, d)
+	}
+	for _, d := range interp.capabilityDecls {
+		prog.Statements = append(prog.Statements, d)
+	}
+	// FromProgram sorts constructs/grants deterministically, so the random map
+	// iteration order above does not affect the result.
+	return manifest.FromProgram(prog)
+}
+
+// enterConstructFrame pushes a manifest frame for a non-tool governed
+// construct (a service handler / pipeline stage) about to execute its body,
+// returning a pop function to defer. A construct that declares nothing is
+// ungoverned and gets no frame (so its direct effects run unrestricted, like
+// the checker's opt-in). When governed, the body's DIRECT effects are then
+// bounded to the construct's manifest entry — closing the gap where only
+// tools invoked from a body were enforced, not the body's own effects.
+func (interp *Interpreter) enterConstructFrame(kind, name string, declared []string) func() {
+	if !interp.enforceManifest || len(declared) == 0 {
+		return func() {}
+	}
+	interp.constructScope = append(interp.constructScope, constructFrame{
+		kind: kind, name: name, allowedEffects: interp.manifestEffects[name],
+	})
+	return func() { interp.constructScope = interp.constructScope[:len(interp.constructScope)-1] }
+}
+
+// CallGovernedHandler runs a service route handler on a child interpreter with
+// the service's construct frame pushed, so effects the handler performs
+// DIRECTLY (not only via a tool it invokes) are bound to the service's
+// manifest entry (governance Item 5). `declared` is the service's declared
+// effect set; an empty set means the service is ungoverned and the handler
+// runs unrestricted.
+func (interp *Interpreter) CallGovernedHandler(fn *FunctionVal, args map[string]Value, service string, declared []string) (Value, error) {
+	child := interp.cloneForChild(NewEnclosedEnvironment(fn.Env))
+	child.registerBuiltins()
+	defer child.enterConstructFrame("service", service, declared)()
+
+	for _, param := range fn.Params {
+		if val, ok := args[param.Name]; ok {
+			child.env.Set(param.Name, val)
+		}
+	}
+	result := child.evalBlock(fn.Body)
+	if rs, ok := result.(*ReturnSignal); ok {
+		return rs.Value, nil
+	}
+	return result, nil
+}
+
 // enforceEffectAllowed is the runtime binding hook (Item 5): consulted every
 // time an effect namespace is reached. Within a governed construct, an effect
 // not in that construct's manifest entry is a hard fault (fail closed) and is
 // recorded to the trail. Outside any governed construct — or inside an
 // unrestricted (ungoverned) frame — it is a no-op.
 func (interp *Interpreter) enforceEffectAllowed(effect string) {
-	if !interp.enforceManifest || len(interp.constructScope) == 0 {
+	if !interp.enforceManifest {
 		return
 	}
-	frame := interp.constructScope[len(interp.constructScope)-1]
-	if frame.allowedEffects == nil || frame.allowedEffects[effect] {
-		return
+	// TRANSITIVE CONTAINMENT: the effect must be permitted by EVERY governed
+	// frame on the stack, not just the innermost. Otherwise a construct with a
+	// narrow ceiling (e.g. a service declaring only [DB]) could perform any
+	// effect by delegating it to a tool, whose own inner frame would allow it —
+	// escaping the outer ceiling and making the "declared authority matches
+	// runtime behavior" guarantee false. An unrestricted (nil) frame — an
+	// ungoverned construct — imposes no ceiling of its own but does not lift a
+	// governed caller's ceiling above it.
+	for i := len(interp.constructScope) - 1; i >= 0; i-- {
+		frame := interp.constructScope[i]
+		if frame.allowedEffects == nil {
+			continue
+		}
+		if !frame.allowedEffects[effect] {
+			interp.recordManifestFault(frame.name, effect)
+			panic(fmt.Sprintf("runtime error: %s '%s' performed effect '%s' not in its manifest",
+				frame.kind, frame.name, effect))
+		}
 	}
-	interp.recordManifestFault(frame.name, effect)
-	panic(fmt.Sprintf("runtime error: %s '%s' performed effect '%s' not in its manifest",
-		frame.kind, frame.name, effect))
 }
 
 // recordManifestFault appends a hard-fault denial to the audit trail before
@@ -3778,6 +3860,12 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 	if !ok {
 		return &NilVal{}
 	}
+	// Manifest binding (Item 5): pin the pipeline as the current governed
+	// construct so its source/sink stage effects (run on this interpreter) are
+	// bound to its manifest entry. NOTE: transform stages run on child
+	// interpreters (callTransformFn) and are enforced statically but not yet
+	// via this frame — see the governance remaining-tail.
+	defer interp.enterConstructFrame("pipeline", name, decl.Effects)()
 
 	// Find the source, transforms, partition, and sink stages
 	var sourceExpr parser.Expression

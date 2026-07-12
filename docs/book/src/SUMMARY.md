@@ -47,6 +47,10 @@
 - [MCP servers](./agents/mcp-servers.md)
 - [Configuring the LLM client](./agents/llm-client.md)
 
+# Governance
+
+- [Governance runtime](./governance.md)
+
 # HTTP Services
 
 - [REST handlers](./services/rest-handlers.md)

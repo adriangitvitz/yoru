@@ -1,84 +1,96 @@
 # Capability scoping
 
-A tool can declare a **capability** — a named permission that must be in
-scope at call time. Calling the tool without the capability returns
-`Result.Err{kind: "capability_denied"}`.
+A **permission capability** is a named grant that a tool must hold at call
+time. Calling the tool without it returns
+`Result.Err{kind: "capability_denied"}`. This is how you safely expose
+privileged tools to agents: declare the grant, require it on the tool, then
+grant it only inside a handler that has authenticated the caller.
 
-This is how you safely expose dangerous tools to agents: declare the
-capability on the tool, then grant it only inside a request handler
-that has authenticated the caller.
+> Permission capabilities are distinct from the `iso`/`val`/`ref` **reference
+> capabilities**, which govern data-race safety, not permissions. See
+> [Governance runtime](../governance.md) for the full model.
 
-## Declaring a capability requirement
+## Declaring a grant and requiring it
+
+A capability is declared once as a top-level grant. The grant must authorize
+every effect the tools that hold it declare — so a tool that performs `DB`
+must hold a grant whose effect set includes `DB`:
 
 ```yoru
-tool ReadPatient {
-  description: "Read a patient record by MRN."
-  input { mrn: String }
+capability admin_write { effect: [DB] }
+
+tool ArchiveRecord {
+  description: "Archive a record to the persistent store."
+  input { id: String, data: String }
   output: String
-  capability: .phi_read
+  capability: [.admin_write]   // may also be a single `.admin_write`
   effect: [DB]
 
-  fn run(self, i: ReadPatient.Input) -> String effect [DB] {
-    DB.query_one("SELECT data FROM patients WHERE mrn = ?", [i.mrn])
+  fn run(self, i: ArchiveRecord.Input) -> String {
+    DB.execute("INSERT INTO archive (id, data) VALUES (?, ?)", [i.id, i.data])
   }
 }
 ```
 
-Calling `ReadPatient.run(mrn: "M-1")` from a context that does **not**
-hold the `phi_read` capability returns `Result.Err{kind: "capability_denied"}`.
+A grant may also be **authority-only** (`capability gate {}`) — it authorizes
+no effects and exists purely as a runtime gate for a tool that declares no
+effects of its own.
+
+Calling `ArchiveRecord.run(...)` from a context that does **not** hold
+`admin_write` returns `Result.Err{kind: "capability_denied"}`. A tool that
+declares multiple capabilities requires **all** of them to be granted.
 
 ## Granting a capability
 
 Use the `with_capability` builtin:
 
 ```yoru
-let record = with_capability("phi_read", fn() => ReadPatient.run(mrn: "M-1"))
+let ok = with_capability("admin_write", fn() => ArchiveRecord.run(id: "r-1", data: "…"))
 ```
 
-`with_capability` takes the capability name as a string and a
-zero-argument lambda. The capability is on the call stack only for the
-duration of the lambda's invocation. Nested `with_capability` calls
-preserve outer capabilities additively.
+`with_capability` takes the grant name as a string and a zero-argument lambda.
+The capability is on the call stack only for the duration of the lambda; nested
+calls preserve outer capabilities additively.
 
-## Why this design?
+The name **must be a declared grant** — `with_capability` fails closed on an
+undeclared name with `Result.Err{kind: "capability_undeclared"}`. This is
+deliberate: it prevents granting an ad-hoc string the static model never
+authorized.
 
-- **Auditability.** Every privileged call is visible in a `git grep
-  with_capability`.
-- **Composability.** You can write one agent that can do everything, and
-  expose it through different HTTP routes with different capability
-  envelopes:
+## Composability: one agent, different blast radius per route
 
-  ```yoru
-  // /public/* — no privileged tools
-  fn public_handler(req: Request) -> Response { my_agent.chat(req.body) }
+```yoru
+// /public/* — no privileged capability in scope
+fn public_handler(req: Request) -> Response { my_agent.chat(req.body) }
 
-  // /admin/* — same agent, with admin capability lit up
-  fn admin_handler(req: Request) -> Response {
-    with_capability("admin", fn() => my_agent.chat(req.body))
-  }
-  ```
+// /admin/* — same agent, admin capability lit up
+fn admin_handler(req: Request) -> Response {
+  with_capability("admin_write", fn() => my_agent.chat(req.body))
+}
+```
 
-  Identical agent declaration, different blast radius per route.
+Identical agent declaration, different blast radius per route. Because an LLM
+can call a tool at any moment during reasoning, the check happens at the call
+site, not at compile time.
 
-- **Runtime enforcement.** Because an LLM can choose to call a tool at
-  any moment during reasoning, the check has to happen at the call site,
-  not at compile time. `with_capability` makes that check.
+## What gets checked, and when
 
-## Capability names are strings
-
-Capability names are arbitrary strings — `"phi_read"`, `"admin"`,
-`"billing"`, whatever you like. The convention is `snake_case`. The
-runtime does not interpret them; it just compares them.
+- **Compile time.** A tool's declared effects must be a subset of what its
+  declared capabilities authorize; referencing an undeclared grant is a
+  compile error.
+- **Runtime.** The tool gate requires every declared capability to be granted;
+  `with_capability` refuses an undeclared name. Every allow/deny is recorded to
+  the [audit trail](../governance.md) when it is enabled.
 
 ## Failure mode
 
 ```yoru
-let result = ReadPatient.run(mrn: "M-1")    // no capability granted
+let result = ArchiveRecord.run(id: "r-1", data: "…")   // no capability granted
 match result {
   Err(e) if e.kind == "capability_denied" => "denied"
   r => "ok: " + to_string(r)
 }
 ```
 
-The error includes the capability name in `e.message`, so logs and
-error responses can point at the exact missing permission.
+The error includes the capability name in `e.message`, so logs and error
+responses can point at the exact missing permission.

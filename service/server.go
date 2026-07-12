@@ -305,8 +305,10 @@ func (s *Server) coreHandler() http.Handler {
 		// Add request object
 		args["req"] = reqObj
 
-		// Call the handler function
-		result, err := s.config.Interp.CallFunctionWithValues(fn, args)
+		// Call the handler function under the service's governance frame, so
+		// effects it performs directly are bound to the service's manifest
+		// entry (governance Item 5).
+		result, err := s.config.Interp.CallGovernedHandler(fn, args, s.config.Decl.Name, s.config.Decl.Effects)
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(500)

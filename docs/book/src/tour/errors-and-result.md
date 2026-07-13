@@ -2,7 +2,7 @@
 
 Yoru has no exceptions. Functions that can fail return `Result[T, E]`:
 
-```yoru
+```yoru,ignore
 enum Result[T, E] {
   Ok(value: T)
   Err(error: E)

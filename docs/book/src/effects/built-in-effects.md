@@ -18,6 +18,7 @@ declare but have no runtime provider yet.
 | `Subprocess` | Yes                                          | Subprocess invocation; see `stdlib/subprocess.go`.                                          |
 | `LLM`        | No (surfaced via `agent` declarations)       | An `agent`'s `.chat(...)` triggers the LLM call. No direct `LLM.complete(...)` builtin exists. |
 | `Metric`     | Yes                                          | `Metric.inc(name, labels?)`, `Metric.gauge_set(name, v, labels?)`, `Metric.observe(name, v, labels?)`, `Metric.expose()` — Prometheus text format; services auto-serve it at `GET /metrics`. |
+| `Checkpoint` | Yes                                          | `Checkpoint.save(path, value) -> Result[Nil]`, `Checkpoint.load(path) -> Result[Option[value]]` — durable execution; persists the serializable data subset (live handles fail loudly). See [Durable execution](#durable-execution). |
 | `Agent`, `Spawn`, `Stream`, `Clock` | No                   | Allow-listed effect labels. Use them to annotate functions even though no provider ships today. |
 
 Opt-in providers — auto-installed when their env var is present:
@@ -45,6 +46,40 @@ You **handle** an effect by either:
    ...` block (substitutes a provider scoped to the body), or
 2. Propagating the effect up to a context that has a provider (for the
    stdlib-installed effects, that is the top-level `yoru run`).
+
+## Durable execution
+
+`Checkpoint` is a governed effect that persists progress so a workflow can
+resume after a crash or restart:
+
+```yoru
+tool Resumable {
+  description: "Do step 1, checkpoint, then step 2."
+  input { path: String }
+  output: String
+  effect: [Checkpoint]
+  fn run(self, i: Resumable.Input) -> String {
+    match Checkpoint.load(i.path) {
+      Ok(state) => match state {
+        Some(s) => "resumed: " + to_string(s),
+        None => {
+          let _ = Checkpoint.save(i.path, "step-1-done")
+          "started"
+        }
+      },
+      Err(e) => "checkpoint error: " + e.kind
+    }
+  }
+}
+```
+
+Only the serializable **data** subset round-trips (primitives + list / map /
+object / enum / bytes); closures, channels, and actor references **fail
+loudly** rather than silently drop — a resumed workflow recovers its
+*behavior* from the unchanged source and its *data* from the checkpoint.
+Because it is an effect, checkpointing is effect-checked, capability-gated,
+and audited like any other. See
+[Governance runtime](../governance.md#durable-execution-layer-6).
 
 ## Custom providers from Go
 

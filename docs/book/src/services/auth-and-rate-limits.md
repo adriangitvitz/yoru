@@ -48,7 +48,7 @@ Use the response if you need RBAC: `if claims.get("role") != "admin"
 For signing, use the bundled `service/auth.yr` helpers from your Yoru
 handlers:
 
-```yoru
+```yoru,ignore
 fn login(req: Request, body: Object) -> Response effect [Crypto, JSON, Time, DB] {
   // ...verify password against DB...
   let token = jwt_make(user.id, user.email, user.role,
@@ -116,9 +116,13 @@ that derives the key however you like and uses the same
 
 JWT (or any context-stamping middleware) composes naturally with
 `with_capability`. Pull the role from `req.context`, grant the matching
-capability, hand off to a shared agent:
+capability, hand off to a shared agent. The `admin` grant is declared once
+as a top-level `capability` (authority-only here — it gates the privileged
+path without authorizing any stdlib effect of its own):
 
-```yoru
+```yoru,ignore
+capability admin {}
+
 fn admin_chat(req: Request, body: Object) -> Response {
   let claims = req.context.get("jwt_claims") ?? Map.new()
   let role   = to_string(claims.get("role") ?? "guest")

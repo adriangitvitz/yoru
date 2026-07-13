@@ -9,7 +9,7 @@ gives you a single mechanism to handle it.
 
 ## The signature tells the story
 
-```yoru
+```yoru,ignore
 fn enrich(record: ref Record) -> Result[Row, Error] effect [DB, HTTP, LLM]
 ```
 
@@ -50,7 +50,7 @@ never write `async` or `await`. A function that issues an HTTP call
 looks like a normal function; the runtime handles fibre suspension under
 the hood.
 
-```yoru
+```yoru,ignore
 fn fetch(url: String) -> String effect [HTTP] {
   let r = HTTP.get(url)    // non-blocking fibre suspend
   r.body

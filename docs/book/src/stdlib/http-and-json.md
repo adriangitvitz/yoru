@@ -10,7 +10,7 @@ let r2 = HTTP.post("https://example.com/users",
 
 Both return a `Result`. On success, the value is:
 
-```yoru
+```yoru,ignore
 Response {
   status: Int,
   headers: Map<String, String>,
@@ -38,7 +38,7 @@ before launching the interpreter (see `stdlib/http.go`).
 ### Common pattern
 
 ```yoru
-fn fetch_status(url: String) -> Int effect [HTTP] {
+fn fetch_status(url: String) -> Int effect [HTTP, Log] {
   let r = HTTP.get(url)
   match r {
     Err(e) => { Log.warn("http " + e.kind); -1 }

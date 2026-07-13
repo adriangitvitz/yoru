@@ -160,13 +160,11 @@ The session is **scoped to the block**: the tracker is pushed on
 entry, popped on exit (success or panic). Nested `with_session` blocks
 are independent — the inner one doesn't see the outer's records.
 
-```yoru
 | Function                              | What it does |
 |---------------------------------------|--------------|
 | `FS.with_session(fn() => ...)`        | Open a tracker scope. Returns the closure's value. |
 | `FS.write_tracked(path, content)`     | Atomic write that requires the path was read in this session and hasn't drifted. |
 | `FS.write_tracked_with(path, content, opts)` | Same with `backup` / `no_overwrite` options. |
-```
 
 ### Why this exists
 

@@ -59,7 +59,7 @@ authorized.
 
 ## Composability: one agent, different blast radius per route
 
-```yoru
+```yoru,ignore
 // /public/* — no privileged capability in scope
 fn public_handler(req: Request) -> Response { my_agent.chat(req.body) }
 

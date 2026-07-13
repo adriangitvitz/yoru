@@ -5,7 +5,7 @@
 Add `effect [...]` after the return type. The list may be empty (which
 documents that the function is pure with respect to tracked effects):
 
-```yoru
+```yoru,ignore
 fn pure_double(x: Int) -> Int effect [] { x * 2 }
 
 fn read_user(id: String) -> User effect [DB] {
@@ -35,7 +35,7 @@ effect Metrics {
 
 Business code uses it without knowing where metrics actually go:
 
-```yoru
+```yoru,ignore
 fn handle_order(o: Order) -> Void effect [Metrics, DB] {
   Metrics.count("orders.received", 1)
   DB.insert("orders", o)
@@ -76,17 +76,57 @@ the built-in ones. See [Built-in effects](./built-in-effects.md) for the
 full catalogue (`HTTP`, `DB`, `LLM`, `Log`, `JSON`, `Crypto`, `Time`, and
 the optional message-bus effects).
 
-## Capability scoping
+## Declaring effects on governed constructs
 
-Tools declare a capability and require callers to grant it:
+Functions are not the only thing that declares effects. `tool`, `agent`,
+`pipeline`, and `service` declarations each carry an `effect: [...]` clause,
+and the checker enforces `used ⊆ declared` on their bodies — a tool's `run`,
+each pipeline stage, each service route handler, and (for an agent) the union
+of the effects its tools require:
 
 ```yoru
-let r = with_capability("phi_read", fn() => ReadPatient.run(mrn: "M-1"))
+tool ReadRecord {
+  description: "Read a record by id."
+  input { id: String }
+  output: String
+  effect: [DB]
+  fn run(self, i: ReadRecord.Input) -> String { DB.query("SELECT ...", [i.id]) }
+}
+```
+
+Effect checking on these constructs is **opt-in by declaration**: a construct
+with no `effect:` clause is ungoverned (legacy) and skipped, so adding an
+`effect:` clause is what turns governance on. See the
+[Governance runtime](../governance.md#declaring-effects-layer-1) for how these
+declared sets flow into the signed manifest and the runtime fail-closed
+binding.
+
+## Capability scoping
+
+A tool can also require a **permission capability** — a named grant declared
+once and required at call time. The grant must authorize every effect the
+tool declares:
+
+```yoru
+capability db_read { effect: [DB] }
+
+tool ReadRecord {
+  description: "Read a record by id."
+  input { id: String }
+  output: String
+  capability: [.db_read]
+  effect: [DB]
+  fn run(self, i: ReadRecord.Input) -> String { DB.query("SELECT ...", [i.id]) }
+}
+
+let r = with_capability("db_read", fn() => ReadRecord.run(id: "r-1"))
 ```
 
 This is conceptually the same shape as effect handling — a region of code
 runs with a named capability on the stack — but it goes through the
 `with_capability` builtin rather than the `handle` keyword because the
 runtime needs to enforce it dynamically (a tool may be invoked by an LLM
-at runtime, not by a function call in source). See
+at runtime, not by a function call in source). The grant name **must** be a
+declared `capability`; an undeclared name fails closed with
+`capability_undeclared`. See
 [Capability scoping](../agents/capability-scoping.md).

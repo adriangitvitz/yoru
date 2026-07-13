@@ -35,15 +35,16 @@ let total   = reduce(nums, 0, fn(acc: Int, x: Int) => acc + x)
 ## Capturing the environment
 
 Lambdas capture surrounding bindings by reference. This is how the
-`with_capability` builtin works:
+`with_capability` builtin works (the `db_read` grant is declared elsewhere in
+the program with `capability db_read { effect: [DB] }`):
 
 ```yoru
-let mrn = "M-1"
-let read = fn() => ReadPatient.run(mrn: mrn)
-let record = with_capability("phi_read", read)
+let id = "r-1"
+let read = fn() => ReadRecord.run(id: id)
+let record = with_capability("db_read", read)
 ```
 
-`mrn` is in scope inside the lambda even after `with_capability` invokes
+`id` is in scope inside the lambda even after `with_capability` invokes
 it from a different stack frame.
 
 ## Closures and mutation

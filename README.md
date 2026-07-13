@@ -64,7 +64,7 @@ tool LookupTopic {
   description: "Look up a Wikipedia topic by canonical title."
   input { topic: String }
   output: String
-  effect: [HTTP]
+  effect: [HTTP, JSON]
   fn run(self, i: LookupTopic.Input) -> String {
     let resp = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.topic)
     match resp {
@@ -96,3 +96,37 @@ Run it with:
 ```sh
 OPENROUTER_API_KEY=sk-or-... ./yoru run agent.yr
 ```
+
+## Governance: what did the agent do, under what authority — provably
+
+Yoru's defensible angle is **decision-level audit and governance enforced by
+the substrate, provable by construction** — not a policy layer the agent is
+trusted to call. The effect and permission-capability *types* of a tool or
+agent are checked at compile time and bound to a runtime that cannot perform
+an undeclared effect or exercise an ungranted permission. It composes through
+one model across seven layers:
+
+- **Declare** — every governed `tool` / `agent` / `pipeline` / `service`
+  declares its `effect: [...]`; the checker enforces `used ⊆ declared`.
+- **Authorize** — `capability Name { effect: [...] }` grants; a tool's effects
+  must be a subset of what its declared capabilities authorize.
+- **Sign** — `yoru build` emits an Ed25519-signed `<binary>.manifest.json`.
+- **Record** — an append-only, hash-chained audit trail (`YORU_AUDIT`) of what
+  ran, from which available set, under which permission.
+- **Bind** — the runtime loads the manifest and **fails closed** on any
+  divergence; enforcement is transitive across the call stack.
+- **Endure** — the governed `Checkpoint` effect persists progress for resume.
+- **Adopt** — author tool bodies in Python via the SDK; their effects route
+  back through the same gate.
+
+It does **not** answer "why did the LLM pick tool A" — that is model
+interpretability, and it is out of scope. Full model, formats, and threat
+boundaries: **[`docs/book/src/governance.md`](docs/book/src/governance.md)**.
+
+## Documentation
+
+The practical language guide (mdBook) lives in `docs/book/`; build it with
+`cd docs/book && mdbook serve --open`. `docs/SPECS.md` holds the design
+rationale. New to the language? The `yoru-expert` Claude subagent
+(`.claude/agents/yoru-expert.md`) can teach the language and guide you
+through an implementation.

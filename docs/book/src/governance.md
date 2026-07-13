@@ -78,7 +78,9 @@ tool Fetch {
   output: String
   capability: [.WebRead]      // may also be a single `.WebRead`
   effect: [HTTP, JSON]
-  fn run(self, i: Fetch.Input) -> String { HTTP.get(i.url) }
+  fn run(self, i: Fetch.Input) -> String {
+    JSON.get(JSON.decode(HTTP.get(i.url)), "body")
+  }
 }
 ```
 

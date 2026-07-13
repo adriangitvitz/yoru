@@ -36,14 +36,14 @@ tool SearchOrders {
 
 Two forms:
 
-```yoru
+```yoru,ignore
 output: String                    // type expression — no validation, pass-through
 output: [OrderSummary]
 ```
 
 vs the **structured form**:
 
-```yoru
+```yoru,ignore
 output {
   orders:   [OrderSummary]   @doc("Matching orders, newest first")
   total:    Int              @doc("Total count, ignoring limit")
@@ -159,7 +159,7 @@ and isn't exposed to user code.)
 Defaults become the `default` in the schema. `@doc("...")` annotations
 become the `description` of a field.
 
-```yoru
+```yoru,ignore
 input {
   query: String @doc("Search query, max 200 chars"),
   limit: Int = 10 @doc("Max results, 1-100"),

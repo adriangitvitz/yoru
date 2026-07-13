@@ -12,7 +12,7 @@ tool LookupTopic {
   description: "Look up a Wikipedia topic by canonical title."
   input { topic: String }
   output: String
-  effect: [HTTP]
+  effect: [HTTP, JSON]
   fn run(self, i: LookupTopic.Input) -> String {
     let r = HTTP.get("https://en.wikipedia.org/api/rest_v1/page/summary/" + i.topic)
     match r {

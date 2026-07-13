@@ -30,11 +30,11 @@ Run with `yoru run` — the service auto-starts on port 8080.
 `:id` in the route path is passed as an extra positional argument to the
 handler:
 
-```yoru
+```yoru,ignore
 GET "/users/:user_id/orders/:order_id" -> get_specific_order
 ```
 
-```yoru
+```yoru,ignore
 fn get_specific_order(req: Request, user_id: String, order_id: String) -> Response { ... }
 ```
 
@@ -47,7 +47,7 @@ the `body` argument:
 ```yoru
 object CreateOrder { item: String }
 
-fn create_order(req: Request, body: Object) -> Response effect [Crypto] {
+fn create_order(req: Request, body: Object) -> Response effect [Crypto, JSON] {
   let item = JSON.get(body, "item")
   created(Order { id: Crypto.random_hex(8), item: to_string(item) })
 }
@@ -117,7 +117,7 @@ or handled.
 
 ## Transports
 
-```yoru
+```yoru,ignore
 transport: .http(port: 8080)
 transport: .http(port: 8080, host: "127.0.0.1")  // bind to loopback only
 transport: .http(host: "0.0.0.0", port: 9090)    // arg order doesn't matter
@@ -131,7 +131,7 @@ the listener.
 
 ### HTTPS
 
-```yoru
+```yoru,ignore
 transport: .https(port: 8443, cert: "server.pem", key: "server.key")
 transport: .https(port: 8443, cert: "server.pem", key: "server.key", host: "0.0.0.0")
 ```
@@ -156,7 +156,7 @@ works if you prefer terminating TLS in front — it is no longer required.
 
 ### Mutual TLS (mTLS)
 
-```yoru
+```yoru,ignore
 transport: .https(port: 8443, cert: "server.pem", key: "server.key",
                   client_ca: "clients-ca.pem")
 ```

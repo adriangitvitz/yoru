@@ -51,7 +51,7 @@ on success, `Result.Err{kind: ...}` on any failure (timeout, missing
 LLM client, model error, max-turns/budget exhaustion). Same symmetric
 shape as `.ask` on an actor; same three consumption idioms:
 
-```yoru
+```yoru,ignore
 // 1. `?` propagates Err up
 fn ask_briefly(agent, q: String) -> String {
   agent.chat(q)?

@@ -124,12 +124,13 @@ wiring an agent for the first time.
 A minted tool's `fn run` body runs through the same path as a
 statically declared one. That means:
 
-- **Capabilities still apply.** If the user wires the script with
+- **Capabilities still apply.** If the host declares a grant
+  (`capability destructive {}`) and wires the script with
   `with_capability("destructive", fn() => agent.chat(...))`, the agent
   can mint tools that declare `capability: .destructive`, but the
   enforcement check at call time still requires the capability to be
   on the runtime stack. The model cannot grant itself a capability —
-  the host code decides.
+  the host code declares the grant and decides where it is live.
 - **Effects still apply** at runtime (although the type checker doesn't
   re-run on dynamically registered tools, the body is evaluated through
   the same eval path, so a `FS.write` call still resolves through the

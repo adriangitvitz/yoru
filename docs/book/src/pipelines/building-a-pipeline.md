@@ -53,7 +53,7 @@ with the top-level `filter(xs, pred)` builtin.
 Each stage can be a `fn` literal or a reference to a named function or
 tool's `.run` method:
 
-```yoru
+```yoru,ignore
 fn parse_record(raw: String) -> Record { ... }
 fn enrich(rec: Record) -> EnrichedRecord effect [DB] { ... }
 

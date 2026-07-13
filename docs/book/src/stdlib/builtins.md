@@ -105,7 +105,9 @@ Everything else is a **method on the byte value**: `b.len()`,
 ## Capability and supervision
 
 `with_capability(name, fn() => ...)` — grant `name` for the duration of
-the lambda.
+the lambda. `name` must be a declared `capability name { ... }` grant; an
+undeclared name fails closed with `capability_undeclared`. See
+[Capability scoping](../agents/capability-scoping.md).
 
 `Supervisor.new(names, strategy, max_restarts, window_seconds)` —
 general-purpose supervision over actors and agents. Returns a

@@ -228,7 +228,14 @@ func propagateAsMeshErr(stage int, agentName string, errVal Value) Value {
 		return makeMeshErr(stage, agentName, "mesh_internal", "stage Err missing error field")
 	}
 	kind, _ := errObj.Fields["kind"].(*StringVal)
-	reason, _ := errObj.Fields["reason"].(*StringVal)
+	// The canonical Error shape carries the explanation in "message";
+	// read "reason" as a fallback for legacy shapes. (Found via the
+	// agent-to-agent debugging showcase: max_turns exhaustion propagated
+	// with an empty MeshError.reason because this read the wrong field.)
+	reason, _ := errObj.Fields["message"].(*StringVal)
+	if reason == nil || reason.V == "" {
+		reason, _ = errObj.Fields["reason"].(*StringVal)
+	}
 	kindStr := ""
 	reasonStr := ""
 	if kind != nil {

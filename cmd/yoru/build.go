@@ -70,23 +70,40 @@ func buildCmd(args []string) int {
 		return 2
 	}
 
-	// Type-check before building so the shipped binary is governed by the
-	// same static guarantees as `yoru run`/`yoru check` (governance Item 1d;
-	// build previously ran only the interpreter, leaving the whole governed
-	// surface unchecked in a compiled artifact). Skip when imports are
-	// present — the typechecker doesn't resolve cross-file names (same policy
-	// as run.go).
-	if !hasImports(prog) {
-		c := typechecker.NewChecker()
-		res := c.Check(prog)
-		if len(res.Errors) > 0 {
-			for _, e := range res.Errors {
-				msg := strings.TrimPrefix(e, "parse error: ")
-				fmt.Fprintf(os.Stderr, "%s: type error: %s\n", sourceFile, msg)
-			}
-			return 2
-		}
+// Type-check before building so the shipped binary is governed by the
+// same static guarantees as `yoru run` (governance Item 1d). Multi-file
+// programs are validated too (close-governance-bypasses): the
+// transitive import ASTs are collected and every file checked against
+// a shared prelude. (Embedding multi-file sources into templates
+// remains out of scope — validation only.)
+if hasImports(prog) {
+	interp0 := interpreter.NewInterpreter()
+	interp0.SetFileReader(&osFileReader{})
+	interp0.SetBaseDir(filepath.Dir(absPath(sourceFile)))
+	programs, cerr := interp0.CollectImportASTs(prog)
+	if cerr != nil {
+		fmt.Fprintf(os.Stderr, "%s: import error: %s\n", sourceFile, cerr)
+		return 2
 	}
+	res := typechecker.CheckMultiFile(programs)
+	if len(res.Errors) > 0 {
+		for _, e := range res.Errors {
+			msg := strings.TrimPrefix(e, "parse error: ")
+			fmt.Fprintf(os.Stderr, "%s: type error: %s\n", sourceFile, msg)
+		}
+		return 2
+	}
+} else {
+	c := typechecker.NewChecker()
+	res := c.Check(prog)
+	if len(res.Errors) > 0 {
+		for _, e := range res.Errors {
+			msg := strings.TrimPrefix(e, "parse error: ")
+			fmt.Fprintf(os.Stderr, "%s: type error: %s\n", sourceFile, msg)
+		}
+		return 2
+	}
+}
 
 	// Evaluate to collect declarations
 	interp := interpreter.NewInterpreter()

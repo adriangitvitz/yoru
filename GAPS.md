@@ -305,7 +305,7 @@ telemetry machine-readability; MCP inbound-frame logging; built binaries
 emitting audit trails; SDK error-kind fidelity across the subprocess
 boundary.
 
-## Tier 5 — tool output shape vs `match` (tracked, behavior frozen)
+## Tier 5 — tool output shape vs `match` (RESOLVED — see status at end)
 
 **Symptom (found in Session 36, deliberately NOT fixed to avoid breaking
 current behavior):**
@@ -369,3 +369,25 @@ the trap is assuming one shape and silently matching nothing.
    Whichever is chosen: update `docs/book/src/agents/tools.md` with the
    contract, add the exact-error tests, run the full example suite under
    the manifest binder.
+
+**RESOLUTION (landed):**
+
+- **Step 1 — no-match is loud:** `evalMatch` now panics
+  `runtime error: match expression matched no arm for <Type>` instead of
+  silently returning `NilVal` (interpreter.go). Guards that all fail count
+  as no-match. Wildcard/catch-all arms (`other =>`, `_ =>`) keep working.
+  Full suite + examples pass unchanged — nothing relied on the silent
+  fall-through. Tests: `interpreter/match_no_match_test.go`.
+- **Step 2 — contract verified, not changed:** the unified contract
+  "success is never wrapped, failure always is" ALREADY holds:
+  bare-type tools return raw values on success and `Result.Err` on
+  denial (checkToolCapability); block-form tools return the validated
+  `Tool.Output` object directly on success (validateToolOutput returns
+  `ov`, not a Result) and `Result.Err{tool_output_invalid}` on shape
+  mismatch. No `Ok(v)` matchers existed on tool results anywhere in
+  examples/ or tests/. The Session 36 "bug" was actually the silent
+  no-match hiding this correct contract — step 1 fixes the visibility.
+  The canonical caller pattern is now match-on-Err-only:
+  `match r { Err(e) => ..., v => ... }` (tests:
+  `interpreter/tool_contract_test.go`). Note: `yoru run` discards the
+  program's final value (pre-existing; `println` is how examples emit).

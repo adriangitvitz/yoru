@@ -2793,7 +2793,10 @@ func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 		interp.env = prev
 		return result
 	}
-	return &NilVal{}
+	// No arm matched — a silent NilVal here hides real contract bugs (the
+	// worst offender: matching a bare-type tool result against Result.Ok).
+	// Panic so the CLI renders a located diagnostic (GAPS Tier 5 step 1).
+	panic(fmt.Sprintf("runtime error: match expression matched no arm for %s", subject.Type()))
 }
 
 func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) (bool, map[string]Value) {

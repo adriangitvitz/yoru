@@ -1244,7 +1244,10 @@ fn main() { println(Bad.run(url: "u")) }
 
 	r := runYoru(t, []string{"run", entryPath}, "")
 	assert.NotEqual(t, 0, r.exitCode, "multi-file governed tool exceeding its manifest must fault; stderr=%s", r.stderr)
-	assert.Contains(t, r.stderr, "tool 'Bad' performed effect 'HTTP' not in its manifest")
+	// With multi-file static typechecking (close-governance-bypasses),
+	// the effect violation is now caught at CHECK time — earlier and with
+	// a better message than the old runtime manifest fault.
+	assert.Contains(t, r.stderr, "tool 'Bad' run: effect 'HTTP' used but not declared")
 }
 
 // Positive: a multi-file governed tool that stays within its declared effects

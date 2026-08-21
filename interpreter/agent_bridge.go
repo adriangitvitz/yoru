@@ -231,6 +231,16 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) *agent.Agen
 		OutputSchema:       outputSchema,
 		RetryInvalidOutput: decl.RetryInvalidOutput,
 		RefreshTools:       refresh,
+		OnToolEvent: func(kind, toolName string) {
+			switch kind {
+			case "tool_call":
+				interp.metricCounterInc("yoru_agent_tool_calls_total", "tool", toolName)
+			case "tool_denied":
+				interp.metricCounterInc("yoru_agent_tool_denials_total", "reason", "approval_denied")
+			case "tool_error":
+				interp.metricCounterInc("yoru_agent_tool_errors_total", "tool", toolName)
+			}
+		},
 	}
 	if decl.Approval != nil {
 		cfg.ApprovalGate = interp.buildApprovalGate(decl)
@@ -346,7 +356,7 @@ func (interp *Interpreter) recordApproval(agentName, toolName string, d agent.Ap
 	if !d.Allow {
 		decision = audit.Denied
 	}
-	interp.auditTrail.Append(audit.Entry{
+	interp.auditTrail.AppendAndFlush(audit.Entry{
 		Tool:     toolName,
 		Decision: decision,
 		Approval: outcome,
@@ -377,6 +387,7 @@ func (interp *Interpreter) getOrCreateBreaker(decl *parser.AgentDecl) *circuitBr
 		fallbackCached: decl.Circuit.FallbackCached,
 	}
 	b := newCircuitBreaker(cfg, interp.clock)
+	interp.installBreakerEmitter(b, decl.Name)
 	interp.circuitBreakers[decl] = b
 	return b
 }

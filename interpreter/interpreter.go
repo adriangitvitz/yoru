@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -116,6 +117,15 @@ type Interpreter struct {
 	approvalIOReader io.Reader
 	approvalIOWriter io.Writer
 	approvalCLIMu    *sync.Mutex
+	// curLine/curCol track the source position of the top-level statement
+	// currently being evaluated (0,0 when unknown). Set by EvalProgram's
+	// statement loop; read after a panic unwinds so the CLI can render
+	// file:line:col plus a source snippet. Guarded by curPosMu because
+	// child interpreters (service handlers, triggers) evaluate
+	// concurrently — though each instance is normally single-goroutine.
+	curPosMu *sync.Mutex
+	curLine  int
+	curCol   int
 }
 
 // MCPPublisher is the interface the interpreter sees for outbound MCP
@@ -227,6 +237,7 @@ func NewInterpreter() *Interpreter {
 		approvalIOReader: os.Stdin,
 		approvalIOWriter: os.Stderr,
 		approvalCLIMu:    &sync.Mutex{},
+		curPosMu:         &sync.Mutex{},
 	}
 	interp.registerBuiltins()
 	interp.registerBuiltinEnums()
@@ -293,6 +304,8 @@ func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error
 
 	var lastVal Value = &NilVal{}
 	for _, stmt := range prog.Statements {
+		line, col := nodeLineCol(stmt)
+		interp.setCurPosition(line, col)
 		val := interp.evalStatement(stmt)
 		if val != nil {
 			lastVal = val
@@ -300,6 +313,56 @@ func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error
 	}
 
 	return &EvalResult{LastValue: lastVal}, nil
+}
+
+// setCurPosition records the source position of the statement being
+// evaluated so a panic unwinding through EvalProgram can be located by the
+// CLI (LastPosition).
+func (interp *Interpreter) setCurPosition(line, col int) {
+	if interp.curPosMu == nil {
+		return
+	}
+	interp.curPosMu.Lock()
+	interp.curLine, interp.curCol = line, col
+	interp.curPosMu.Unlock()
+}
+
+// LastPosition returns the 1-based line:col of the most recently evaluated
+// top-level statement, and whether a position is known. Read after a panic
+// to locate the failure.
+func (interp *Interpreter) LastPosition() (line, col int, ok bool) {
+	if interp.curPosMu == nil {
+		return 0, 0, false
+	}
+	interp.curPosMu.Lock()
+	defer interp.curPosMu.Unlock()
+	if interp.curLine <= 0 {
+		return 0, 0, false
+	}
+	return interp.curLine, interp.curCol, true
+}
+
+// nodeLineCol extracts the token position from an AST node. Nodes store a
+// `Token lexer.Token` field (no shared base struct), so a small reflection
+// hop keeps this robust across all statement kinds; it runs once per
+// top-level statement, so the cost is negligible.
+func nodeLineCol(n parser.Node) (int, int) {
+	if n == nil {
+		return 0, 0
+	}
+	v := reflect.Indirect(reflect.ValueOf(n))
+	if v.Kind() != reflect.Struct {
+		return 0, 0
+	}
+	f := v.FieldByName("Token")
+	if !f.IsValid() || f.Type().Name() != "Token" {
+		return 0, 0
+	}
+	tok, ok := f.Interface().(lexer.Token)
+	if !ok {
+		return 0, 0
+	}
+	return tok.Line, tok.Col
 }
 
 // Reset clears the environment and re-registers builtins.
@@ -1814,8 +1877,11 @@ func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDec
 	}
 	// Enforcement and recording are one atomic outcome (Item 4): no denial
 	// without a trail entry, no entry without the matching enforcement.
+	if missing != "" {
+		interp.metricCounterInc("yoru_agent_tool_denials_total", "reason", "capability_denied")
+	}
 	if interp.auditTrail != nil {
-		interp.auditTrail.Append(interp.buildAuditEntry(name, decl, caps, missing))
+		interp.auditTrail.AppendAndFlush(interp.buildAuditEntry(name, decl, caps, missing))
 	}
 	if missing != "" {
 		return makeErrResult("capability_denied",
@@ -2024,7 +2090,7 @@ func (interp *Interpreter) recordManifestFault(construct, effect string) {
 	if effect != "" {
 		e.Effects = []string{effect}
 	}
-	interp.auditTrail.Append(e)
+	interp.auditTrail.AppendAndFlush(e)
 }
 
 // ApplyCallback is the exported alias for stdlib providers that need to
@@ -4085,6 +4151,7 @@ func (interp *Interpreter) evalToolRun(name string, callArgs []parser.CallArg) V
 	if denial := interp.checkToolCapability(name, decl); denial != nil {
 		return denial
 	}
+	interp.metricCounterInc("yoru_agent_tool_calls_total", "tool", name)
 
 	// Manifest binding (Item 5): pin this tool as the current governed
 	// construct so its body's effects are checked against its manifest entry.

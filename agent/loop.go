@@ -185,6 +185,9 @@ func (a *Agent) processToolCalls(content []ContentBlock) []ContentBlock {
 					if reason == "" {
 						reason = "approval denied"
 					}
+					if a.Config.OnToolEvent != nil {
+						a.Config.OnToolEvent("tool_denied", block.ToolName)
+					}
 					results = append(results, ContentBlock{
 						Type:         "tool_result",
 						ToolResultID: block.ToolUseID,
@@ -195,10 +198,16 @@ func (a *Agent) processToolCalls(content []ContentBlock) []ContentBlock {
 				}
 			}
 
+			if a.Config.OnToolEvent != nil {
+				a.Config.OnToolEvent("tool_call", block.ToolName)
+			}
 			result, err := a.Registry.Invoke(block.ToolName, json.RawMessage(block.Input))
 			if err != nil {
 				resultText = fmt.Sprintf("error: %s", err)
 				isError = true
+				if a.Config.OnToolEvent != nil {
+					a.Config.OnToolEvent("tool_error", block.ToolName)
+				}
 			} else {
 				resultText = result
 			}

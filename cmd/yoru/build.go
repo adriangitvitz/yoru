@@ -645,6 +645,14 @@ func main() {
 	interp := interpreter.NewInterpreter()
 	stdlib.InstallAll(interp, os.Stderr)
 
+	if v := os.Getenv("YORU_LLM_DEBUG"); v != "" {
+		sink, sinkErr := agent.WireDumpSinkFromEnv(v)
+		if sinkErr != nil {
+			fmt.Fprintf(os.Stderr, "YORU_LLM_DEBUG: %s\n", sinkErr)
+			os.Exit(1)
+		}
+		agent.SetWireDumpSink(sink)
+	}
 	if os.Getenv("OPENROUTER_API_KEY") != "" {
 		interp.SetLLMClient(agent.NewOpenRouterClient())
 	} else if os.Getenv("ANTHROPIC_API_KEY") != "" {

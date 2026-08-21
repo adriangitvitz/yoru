@@ -48,6 +48,7 @@ func (c *OpenRouterClient) Complete(req CompletionRequest) (CompletionResponse, 
 	if err != nil {
 		return CompletionResponse{}, fmt.Errorf("openrouter: encode request: %w", err)
 	}
+	DumpWire("request", body)
 
 	httpReq, err := http.NewRequest("POST", openRouterAPIURL, bytes.NewReader(body))
 	if err != nil {
@@ -72,6 +73,7 @@ func (c *OpenRouterClient) Complete(req CompletionRequest) (CompletionResponse, 
 	if err != nil {
 		return CompletionResponse{}, fmt.Errorf("openrouter: read response: %w", err)
 	}
+	DumpWire("response", respBody)
 
 	if resp.StatusCode != http.StatusOK {
 		return CompletionResponse{}, fmt.Errorf("openrouter: %d: %s", resp.StatusCode, string(respBody))

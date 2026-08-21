@@ -93,6 +93,11 @@ type AgentConfig struct {
 	// expected to block (with its own timeout) when waiting on a human
 	// channel; ChatTimeout is bypassed for the wait portion.
 	ApprovalGate func(req ApprovalRequest) ApprovalDecision
+	// OnToolEvent, when non-nil, fires per agent-loop event: kind is one
+	// of "tool_call" (tool invoked), "tool_denied" (approval denied),
+	// "tool_error" (invocation failed), "approval" (decision recorded).
+	// Must be non-blocking — it runs on the agent's turn goroutine.
+	OnToolEvent func(kind, toolName string)
 }
 
 // OutputSchema describes the structured response shape an agent must

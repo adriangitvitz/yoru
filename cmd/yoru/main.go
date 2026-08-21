@@ -45,6 +45,13 @@ func main() {
 		} else {
 			code = buildCmd(os.Args[2:])
 		}
+	case "audit":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "usage: yoru audit <verify|show> <trail-file>")
+			code = 1
+		} else {
+			code = auditCmd(os.Args[2:])
+		}
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
 		printUsage()
@@ -60,6 +67,7 @@ commands:
   run <file.yr>     Run a Yoru program
   check <file.yr>   Type-check a Yoru program
   build             Build a target (--target mcp|http)
+  audit             Inspect a governance trail (audit verify|show <file>)
   repl              Start interactive REPL
   fmt <file.yr>     Format a Yoru source file
   version           Print version information`)

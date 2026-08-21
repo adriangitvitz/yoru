@@ -35,6 +35,7 @@ func (c *AnthropicClient) Complete(req CompletionRequest) (CompletionResponse, e
 	if err != nil {
 		return CompletionResponse{}, fmt.Errorf("anthropic API error: %w", err)
 	}
+	DumpWire("request", body)
 
 	httpReq, err := http.NewRequest("POST", anthropicAPIURL, bytes.NewReader(body))
 	if err != nil {
@@ -54,6 +55,7 @@ func (c *AnthropicClient) Complete(req CompletionRequest) (CompletionResponse, e
 	if err != nil {
 		return CompletionResponse{}, fmt.Errorf("anthropic API error: reading response: %w", err)
 	}
+	DumpWire("response", respBody)
 
 	if resp.StatusCode != http.StatusOK {
 		return CompletionResponse{}, parseAPIError(resp.StatusCode, respBody)

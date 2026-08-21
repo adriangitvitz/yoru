@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -32,6 +33,9 @@ func auditVerifyCmd(path string) int {
 	broken, err := audit.VerifyFile(path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "audit verify: %s\n", err)
+		if os.IsNotExist(errors.Unwrap(err)) || os.IsNotExist(err) {
+			fmt.Fprintf(os.Stderr, "hint: the trail is written only when the run sets YORU_AUDIT and YORU_AUDIT_FILE — see docs/book/src/agents/debugging.md\n")
+		}
 		return 1
 	}
 	entries, loadErr := audit.LoadTrailFile(path)

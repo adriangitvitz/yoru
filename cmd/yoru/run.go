@@ -121,8 +121,28 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		return 2
 	}
 
-	// Type-check (skip when imports present — typechecker doesn't know cross-file names)
-	if !hasImports(prog) {
+// Type-check. Single-file: check directly. Multi-file: collect the
+// transitive import ASTs (parse-only) and check every file against a
+// prelude of exported declarations — BEFORE anything evaluates
+// (close-governance-bypasses).
+	if hasImports(prog) {
+		interp0 := interpreter.NewInterpreter()
+		interp0.SetFileReader(&osFileReader{})
+		interp0.SetBaseDir(filepath.Dir(absPath(filename)))
+		programs, cerr := interp0.CollectImportASTs(prog)
+		if cerr != nil {
+			fmt.Fprintf(os.Stderr, "%s: import error: %s\n", filename, cerr)
+			return 2
+		}
+		res := typechecker.CheckMultiFile(programs)
+		if len(res.Errors) > 0 {
+			for _, e := range res.Errors {
+				msg := strings.TrimPrefix(e, "parse error: ")
+				fmt.Fprintf(os.Stderr, "%s: type error: %s\n", filename, msg)
+			}
+			return 2
+		}
+	} else {
 		c := typechecker.NewChecker()
 		res := c.Check(prog)
 		if len(res.Errors) > 0 {

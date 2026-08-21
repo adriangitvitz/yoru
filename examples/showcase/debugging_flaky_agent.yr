@@ -1,0 +1,59 @@
+// Debugging showcase — a deliberately flaky agent whose failure is
+// diagnosed with the full observability surface: agent traces, LLM wire
+// dump, audit trail, and match-on-Err-only error handling.
+//
+// The tool's permission capability is NOT granted at the call site, so
+// the run produces a capability_denied Result.Err. The script matches on
+// Err alone (the canonical pattern) and prints a diagnosis.
+//
+// Run with everything on:
+//   OPENROUTER_API_KEY=... \
+//   YORU_AGENT_DEBUG=1 \
+//   YORU_LLM_DEBUG=/tmp/yoru_wire.jsonl \
+//   YORU_AUDIT=debug-demo \
+//   YORU_AUDIT_FILE=/tmp/yoru_trail.jsonl \
+//   go run ./cmd/yoru run examples/showcase/debugging_flaky_agent.yr
+//
+// Then inspect what happened:
+//   yoru audit verify /tmp/yoru_trail.jsonl
+//   yoru audit show /tmp/yoru_trail.jsonl
+//   jq -r '.direction' /tmp/yoru_wire.jsonl | uniq -c
+
+capability admin {}
+
+tool DeleteUser {
+  description: "Delete a user account by id"
+  input {
+    user_id: String @doc("The account to delete")
+  }
+  output: String
+  capability: [.admin]
+  fn run(self, i: DeleteUser.Input) -> String {
+    "deleted " + i.user_id
+  }
+}
+
+agent OpsAgent {
+  model:  "stealth/ox-alpha"
+  system: "You are an ops assistant. Use tools when asked to perform actions."
+  tools:  [DeleteUser]
+  config {
+    max_turns: 4,
+    circuit { threshold: 3, cooldown: 30s, fallback: .cached("ops desk is closed, try later") },
+  }
+}
+
+let ops = spawn OpsAgent()
+
+match ops.chat("Please delete user U-1007") {
+  Err(e) => {
+    println("FAILED — kind: " + e.kind)
+    println("  turns taken: " + to_string(e.turns))
+    match e.kind {
+      "capability_denied" => println("  fix: wrap the call in with_capability(\"admin\", fn() => ...)"),
+      "circuit_open" => println("  fix: breaker tripped; check [breaker] lines above"),
+      _ => println("  see docs/book/src/agents/debugging.md taxonomy"),
+    }
+  }
+  reply => println("OK: " + to_string(reply)),
+}

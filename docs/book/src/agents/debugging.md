@@ -132,6 +132,14 @@ retryability column.
 | `mesh_bad_args` | mesh | no | `<Mesh>.run` called with wrong arguments. |
 | `mesh_internal` | mesh | yes | Unclassified stage failure; retryable. |
 
+## A runnable showcase
+
+`examples/showcase/debugging_flaky_agent.yr` is a self-contained demo of
+everything on this page: an agent whose tool call is capability-denied,
+run with all debug knobs on, matching on `Err` and printing a
+kind-specific fix. Its header comment contains the exact command lines —
+run it, then `yoru audit verify/show` and `jq` the wire dump.
+
 ## A worked debugging session
 
 Symptom: an agent returns `Result.Err` and you don't know why.

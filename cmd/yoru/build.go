@@ -320,6 +320,9 @@ func escapeBackticks(s string) string {
 }
 
 func generateAndBuild(tmplStr string, data any, tmpPrefix, output, label string) int {
+	// Every generated binary gets the shared audit-trail snippet
+	// (close-governance-bypasses, D5): one constant, all three targets.
+	tmplStr = tmplStr + auditTemplateSnippet
 	yoruModPath := findYoruModPath()
 	if yoruModPath == "" {
 		fmt.Fprintln(os.Stderr, "error: cannot locate yoru module root")
@@ -484,6 +487,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/adriangitvitz/yoru/audit"
 	"github.com/adriangitvitz/yoru/interpreter"
 	"github.com/adriangitvitz/yoru/mcp"
 	"github.com/adriangitvitz/yoru/stdlib"
@@ -495,6 +499,13 @@ const yoruSource = ` + "`" + `{{.Source}}` + "`" + `
 func main() {
 	interp := interpreter.NewInterpreter()
 	stdlib.InstallAll(interp, os.Stderr)
+
+	trail, trailCleanup := setupAuditTrail(interp, "mcp")
+	defer trailCleanup()
+	if trail != nil {
+		interp.SetAuditTrail(trail)
+	}
+
 	_, err := interp.EvalSourceInto(yoruSource)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -557,6 +568,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/adriangitvitz/yoru/audit"
 	"github.com/adriangitvitz/yoru/interpreter"
 	"github.com/adriangitvitz/yoru/parser"
 	"github.com/adriangitvitz/yoru/service"
@@ -579,6 +591,13 @@ func main() {
 
 	interp := interpreter.NewInterpreter()
 	stdlib.InstallAll(interp, os.Stderr)
+
+	trail, trailCleanup := setupAuditTrail(interp, "http")
+	defer trailCleanup()
+	if trail != nil {
+		interp.SetAuditTrail(trail)
+	}
+
 	_, err := interp.EvalProgram(prog)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -621,6 +640,7 @@ import (
 	"os"
 
 	"github.com/adriangitvitz/yoru/agent"
+	"github.com/adriangitvitz/yoru/audit"
 	"github.com/adriangitvitz/yoru/interpreter"
 	"github.com/adriangitvitz/yoru/manifest"
 	"github.com/adriangitvitz/yoru/parser"
@@ -644,6 +664,12 @@ func main() {
 
 	interp := interpreter.NewInterpreter()
 	stdlib.InstallAll(interp, os.Stderr)
+
+	trail, trailCleanup := setupAuditTrail(interp, "cli")
+	defer trailCleanup()
+	if trail != nil {
+		interp.SetAuditTrail(trail)
+	}
 
 	if v := os.Getenv("YORU_LLM_DEBUG"); v != "" {
 		sink, sinkErr := agent.WireDumpSinkFromEnv(v)

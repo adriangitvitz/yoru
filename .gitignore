@@ -10,3 +10,4 @@
 # Local tool state
 .crush/
 .claude/settings.local.json
+yoru_flaky_trail.jsonl

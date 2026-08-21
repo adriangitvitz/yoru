@@ -203,9 +203,16 @@ The guarantee is precise, and so are its limits:
   direct-effect body. The one remaining gap is **pipeline *transform*
   stages**, which run on child interpreters and are checked statically but not
   yet runtime-frame-enforced.)
-- **Multi-file programs** are bound to the merged manifest at runtime (a
-  divergence hard-faults), but are not yet *statically* type-checked across
-  files — the runtime binding is their line of defense.
+- **Multi-file programs are statically checked.** Since the
+  close-governance-bypasses change, `yoru run` collects every transitive
+  import's AST and typechecks all files before any statement executes —
+  effect violations in imported tools are caught at check time (exit 2),
+  with the runtime manifest binding as backstop. One documented
+  limitation: calls through import **aliases** (`B.foo(...)`) resolve at
+  runtime, so an effect reached *only* through an alias-qualified call is
+  runtime-checked rather than statically caught — the manifest binding
+  still hard-faults it, but after evaluation has begun. Unqualified
+  cross-file references (the common case) are fully static.
 
 ## Out of scope
 

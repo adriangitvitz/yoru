@@ -1,0 +1,1 @@
+{"seq":0,"correlation_id":"debug-demo","ts":"2026-08-21T08:10:24.869032Z","tool":"DeleteUser","available_tools":["DeleteUser"],"required_capabilities":["admin"],"decision":"denied","denied_capability":"admin","context":{},"prev_hash":"","hash":"f8336e8af3793fa75f1fd3a6b7a5258b3a74b2f58c8c5a441be7b6539456d186"}

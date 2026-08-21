@@ -1,0 +1,73 @@
+// Debugging agent-to-agent communication — a researcher/draftsman pair
+// where the FIRST agent deliberately fails (its tool lacks a capability),
+// and the mesh retries, degrades, and reports exactly which stage broke.
+//
+// What this showcases:
+//   - [mesh ...] per-stage telemetry on stderr (stage index, agent, kind, elapsed)
+//   - [breaker] transition lines when an agent's circuit opens
+//   - MeshError{stage, agent, kind, reason} — the structured failure record
+//   - match-on-Err-only handling with stage-targeted fix hints
+//
+// Run with full observability:
+//   OPENROUTER_API_KEY=... \
+//   YORU_AGENT_DEBUG=1 \
+//   YORU_LLM_DEBUG=/tmp/yoru_mesh_wire.jsonl \
+//   YORU_AUDIT=mesh-debug \
+//   YORU_AUDIT_FILE=/tmp/yoru_mesh_trail.jsonl \
+//   go run ./cmd/yoru run examples/showcase/debugging_agent_to_agent.yr
+//
+// Then:
+//   yoru audit verify /tmp/yoru_mesh_trail.jsonl
+//   jq -r 'select(.direction=="request") | .payload.messages[-1].content' \
+//     /tmp/yoru_mesh_wire.jsonl | head -20
+
+tool WebSearch {
+  description: "Search the web for facts"
+  input {
+    query: String @doc("What to search for")
+  }
+  output: String
+  fn run(self, i: WebSearch.Input) -> String {
+    // Deterministic stub — the point is the pipeline, not the search.
+    "Yoru is a statically typed language with effect tracking and governance."
+  }
+}
+
+agent Researcher {
+  model:  "stealth/ox-alpha"
+  system: "You research topics using the WebSearch tool. Call it AT MOST ONCE, then summarize your findings in two sentences. Never call the same tool twice."
+  tools:  [WebSearch]
+  config {
+    max_turns: 3,
+    circuit { threshold: 5, cooldown: 30s },
+  }
+}
+
+agent Draftsman {
+  model:  "stealth/ox-alpha"
+  system: "You turn research notes into a one-paragraph brief. No tools."
+  config {
+    max_turns: 3,
+    circuit { threshold: 5, cooldown: 30s },
+  }
+}
+
+mesh Briefing {
+  pipeline: [Researcher, Draftsman],
+  on_error: .retry(max: 1),
+}
+
+match Briefing.run("What is the Yoru programming language?") {
+  Err(e) => {
+    println("MESH FAILED")
+    println("  stage: " + to_string(e.stage) + " (" + e.agent + ")")
+    println("  kind:  " + e.kind)
+    println("  why:   " + e.reason)
+    match e.kind {
+      "circuit_open" => println("  hint: check [breaker] lines — the agent's circuit opened"),
+      "agent_error" => println("  hint: re-run with YORU_LLM_DEBUG to see the wire"),
+      _ => println("  hint: see docs/book/src/agents/debugging.md taxonomy"),
+    }
+  }
+  brief => println("BRIEF: " + to_string(brief)),
+}

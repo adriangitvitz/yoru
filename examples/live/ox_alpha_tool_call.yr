@@ -1,0 +1,37 @@
+// Live smoke: tool-calling round-trip against OpenRouter "stealth/ox-alpha".
+//
+// Run:
+//   OPENROUTER_API_KEY=... YORU_AGENT_DEBUG=1 \
+//     go run ./cmd/yoru run examples/live/ox_alpha_tool_call.yr
+
+tool GetWeather {
+  description: "Get current weather for a city"
+  input {
+    city: String @doc("City name")
+  }
+  output: String
+  fn run(self, i: GetWeather.Input) -> String {
+    // Deterministic stub — we only care that the LLM emits a valid tool_use
+    return "sunny, 22C"
+  }
+}
+
+agent Assistant {
+  model:  "stealth/ox-alpha"
+  system: "You are a weather assistant. Use the GetWeather tool to answer weather questions. After getting the tool result, answer in one short sentence."
+  capability: [.weather]
+  config {
+    max_turns: 6,
+  }
+}
+
+capability WeatherGrant { effect: [] }
+
+let a = spawn Assistant()
+match a.chat("What's the weather in Tokyo right now?") {
+  Err(e) => {
+    println("FAIL: " + e.kind + " — " + e.message)
+    forbidden()
+  }
+  Ok(reply) => println("OK: " + reply)
+}

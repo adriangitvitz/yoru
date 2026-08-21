@@ -295,12 +295,31 @@ func MakeOkResult(v Value) *EnumVal {
 // runtime failures (div-by-zero, actor timeout, OOB index) as Yoru values that
 // the ? and ?? operators can handle.
 func makeErrResult(kind, message string) *EnumVal {
+	return makeErrResultWithFields(kind, message)
+}
+
+// errField is one optional context field attached to an Error object
+// (agent-observability, D5): e.g. turns, attempt, tool. Additive — the
+// canonical kind/message pair is always present.
+type errField struct {
+	Name  string
+	Value Value
+}
+
+// makeErrResultWithFields constructs a Result.Err whose Error object
+// carries kind + message plus any extra context fields.
+func makeErrResultWithFields(kind, message string, fields ...errField) *EnumVal {
 	errObj := &ObjectVal{
 		TypeName: "Error",
 		Fields: map[string]Value{
 			"kind":    &StringVal{V: kind},
 			"message": &StringVal{V: message},
 		},
+	}
+	for _, f := range fields {
+		if f.Name != "" {
+			errObj.Fields[f.Name] = f.Value
+		}
 	}
 	return &EnumVal{
 		TypeName: "Result",

@@ -80,7 +80,7 @@ func (b *EffectBroker) record(effect string, decision audit.Decision) {
 	if b.interp.auditTrail == nil {
 		return
 	}
-	b.interp.auditTrail.Append(audit.Entry{
+	b.interp.auditTrail.AppendAndFlush(audit.Entry{
 		Tool:     b.construct,
 		Decision: decision,
 		Effects:  []string{effect},

@@ -16,6 +16,12 @@ import (
 type circuitBreaker struct {
 	cfg   breakerCfg
 	clock Clock
+	// name identifies the breaker in transition events (the agent name).
+	name string
+	// onTransition is invoked (from the breaker goroutine) on every state
+	// change: name, from, to. Nil-safe — nil means no events. Must never
+	// block or panic; the interpreter installs a stderr+metric emitter.
+	onTransition func(name, from, to string)
 
 	acquireCh chan breakerAcquire
 	releaseCh chan breakerRelease
@@ -90,6 +96,28 @@ func newCircuitBreaker(cfg breakerCfg, clock Clock) *circuitBreaker {
 	return b
 }
 
+// transition fires the onTransition hook. Called only from the breaker
+// goroutine; the hook itself must be non-blocking (the interpreter's
+// emitter does a select/default on the metric channel).
+func (b *circuitBreaker) transition(from, to breakerState) {
+	if b.onTransition == nil {
+		return
+	}
+	b.onTransition(b.name, from.String(), to.String())
+}
+
+func (s breakerState) String() string {
+	switch s {
+	case csClosed:
+		return "closed"
+	case csOpen:
+		return "open"
+	case csProbeInFlight:
+		return "probe_in_flight"
+	}
+	return "unknown"
+}
+
 func (b *circuitBreaker) run() {
 	state := csClosed
 	failures := 0
@@ -109,9 +137,15 @@ func (b *circuitBreaker) run() {
 	applyRelease := func(rel breakerRelease) {
 		if rel.isProbe {
 			if rel.success {
+				if state != csClosed {
+					b.transition(state, csClosed)
+				}
 				state = csClosed
 				failures = 0
 			} else {
+				if state != csOpen {
+					b.transition(state, csOpen)
+				}
 				state = csOpen
 				openedAt = b.clock.Now()
 			}
@@ -123,6 +157,9 @@ func (b *circuitBreaker) run() {
 		}
 		failures++
 		if failures >= b.cfg.threshold {
+			if state != csOpen {
+				b.transition(state, csOpen)
+			}
 			state = csOpen
 			openedAt = b.clock.Now()
 		}
@@ -160,6 +197,7 @@ func (b *circuitBreaker) run() {
 			// FakeClock.Advance() is enough to drive transitions in tests.
 			if state == csOpen && b.clock.Now().Sub(openedAt) >= b.cfg.cooldown {
 				// Move directly to probe_in_flight by handing out a probe.
+				b.transition(state, csProbeInFlight)
 				state = csProbeInFlight
 				acq.reply <- breakerDecision{kind: bdProceed, isProbe: true}
 				continue
@@ -175,6 +213,9 @@ func (b *circuitBreaker) run() {
 			applyRelease(rel)
 
 		case r := <-b.resetCh:
+			if state != csClosed {
+				b.transition(state, csClosed)
+			}
 			state = csClosed
 			failures = 0
 			openedAt = time.Time{}

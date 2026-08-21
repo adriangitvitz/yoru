@@ -46,20 +46,60 @@ func auditChainStatus(trail *audit.Trail) string {
 	return "BROKEN"
 }
 
+// reportRuntimePanic renders a runtime panic. With a known interpreter
+// position it prints file:line:col, the offending line, and one line of
+// context above; without one it degrades to the historical `file: value`
+// form. Never panics itself.
+func reportRuntimePanic(filename, src string, interp *interpreter.Interpreter, r any) {
+	if interp == nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", filename, r)
+		return
+	}
+	line, col, ok := interp.LastPosition()
+	if !ok || line <= 0 {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", filename, r)
+		return
+	}
+
+	fmt.Fprintf(os.Stderr, "%s:%d:%d: %v\n", filename, line, col, r)
+
+	lines := strings.Split(src, "\n")
+	if line > len(lines) {
+		return
+	}
+	const gutter = "    "
+	if line-1 >= 1 {
+		fmt.Fprintf(os.Stderr, "%s%d | %s\n", gutter, line-1, lines[line-2])
+	}
+	fmt.Fprintf(os.Stderr, "  > %d | %s\n", line, lines[line-1])
+}
+
 // installLLMClient picks an LLMClient based on env vars and installs it on
 // the interpreter so `spawn AgentName()` / agent_ref.chat(...) can drive a
 // real LLM. Precedence: OPENROUTER_API_KEY first (multi-provider gateway),
 // then ANTHROPIC_API_KEY (direct). If neither is set, agents still spawn
 // but chat returns Result.Err{kind: "llm_not_configured"}.
-func installLLMClient(interp *interpreter.Interpreter) {
+//
+// YORU_LLM_DEBUG enables the wire dump: "stderr" or a file path. An
+// unopenable path fails loudly at startup — never a silent fallback.
+func installLLMClient(interp *interpreter.Interpreter) (exitCode int) {
+	if v := os.Getenv("YORU_LLM_DEBUG"); v != "" {
+		sink, err := agent.WireDumpSinkFromEnv(v)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "yoru: YORU_LLM_DEBUG: %s\n", err)
+			return 1
+		}
+		agent.SetWireDumpSink(sink)
+	}
 	if os.Getenv("OPENROUTER_API_KEY") != "" {
 		interp.SetLLMClient(agent.NewOpenRouterClient())
-		return
+		return 0
 	}
 	if os.Getenv("ANTHROPIC_API_KEY") != "" {
 		interp.SetLLMClient(agent.NewAnthropicClient())
-		return
+		return 0
 	}
+	return 0
 }
 
 func runCmd(filename string, scriptArgs []string) (exitCode int) {
@@ -94,18 +134,23 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		}
 	}
 
-	// Catch runtime panics
+	// Catch runtime panics. When the interpreter knows the source position
+	// of the failing statement, render file:line:col plus a source snippet;
+	// otherwise fall back to the plain `file: value` form.
+	var interp *interpreter.Interpreter
 	defer func() {
 		if r := recover(); r != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v\n", filename, r)
+			reportRuntimePanic(filename, src, interp, r)
 			exitCode = 3
 		}
 	}()
 
 	// Evaluate
-	interp := interpreter.NewInterpreter()
+	interp = interpreter.NewInterpreter()
 	stdlib.InstallAll(interp, os.Stderr)
-	installLLMClient(interp)
+	if code := installLLMClient(interp); code != 0 {
+		return code
+	}
 	interp.SetScriptArgs(scriptArgs)
 
 	// Governance audit trail (Item 4). Opt-in via YORU_AUDIT — records every
@@ -117,8 +162,24 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 			corr = "cli"
 		}
 		trail := audit.New(corr)
+		// Stream entries to YORU_AUDIT_FILE (JSONL + fsync per entry) so a
+		// crashed run keeps its trail; the exit-time writer below only
+		// handles the stderr-summary path and legacy verification.
+		if path := os.Getenv("YORU_AUDIT_FILE"); path != "" {
+			f, err := os.Create(path)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "yoru: YORU_AUDIT_FILE: %s\n", err)
+				return 1
+			}
+			trail.WithSink(f)
+			defer func() {
+				_ = f.Sync()
+				_ = f.Close()
+			}()
+		} else {
+			defer writeAuditTrail(trail)
+		}
 		interp.SetAuditTrail(trail)
-		defer writeAuditTrail(trail)
 	}
 
 	// Bind the governance manifest (Item 5): the runtime enforces that each

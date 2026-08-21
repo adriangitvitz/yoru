@@ -1108,8 +1108,11 @@ let ok = with_capability("phi_read", fn() => ReadPHI.run(mrn: "M-2"))
 
 	data, err := os.ReadFile(auditPath)
 	require.NoError(t, err)
-	var entries []audit.Entry
-	require.NoError(t, json.Unmarshal(data, &entries))
+	// The trail file is JSONL (one entry per line, streamed + fsynced per
+	// entry so a crashed run keeps its trail). ParseTrail accepts both the
+	// JSONL and the legacy JSON-array format.
+	entries, err := audit.ParseTrail(data)
+	require.NoError(t, err)
 
 	require.Len(t, entries, 2)
 	assert.Equal(t, "ReadPHI", entries[0].Tool)

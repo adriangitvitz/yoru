@@ -271,3 +271,101 @@ have no runtime support.
   back into the middleware slot once Tier 3 lands.
 - `docs/book/src/agents/agents.md` — simplify the spawn-then-match
   example once Tier 2 (`spawn` returns ActorRef) lands.
+
+## Agent observability — closed by the `agent-observability` change
+
+The 2026-08 gap review identified agent-debugging shortfalls; the
+following are CLOSED (see `openspec/changes/agent-observability/`):
+
+- [x] **No LLM wire visibility.** `YORU_LLM_DEBUG=<file|stderr>` dumps
+  every request/response body as JSONL from both LLM clients
+  (`agent/wire.go`).
+- [x] **Runtime errors carry no position.** Panics render
+  `file:line:col` plus a source snippet (`interpreter.LastPosition`,
+  `cmd/yoru/reportRuntimePanic`).
+- [x] **Audit trail exit-only and unverifiable.** Entries stream to
+  `YORU_AUDIT_FILE` as fsynced JSONL (crash-safe), carry RFC 3339 `ts`,
+  and `yoru audit verify|show` inspects persisted trails (`audit/file.go`).
+- [x] **Circuit breaker is a black box.** Transitions emit
+  `[breaker] <agent> from→to` on stderr and
+  `yoru_agent_breaker_trips_total` on the Metric provider
+  (`interpreter/circuit_breaker.go` `onTransition`).
+- [x] **No agent metrics.** `yoru_agent_tool_calls_total{tool}`,
+  `yoru_agent_tool_denials_total{reason}`, `yoru_agent_tool_errors_total{tool}`,
+  `yoru_agent_breaker_trips_total{agent}` surface on `/metrics`.
+- [x] **Error payloads are two strings.** Agent-loop errors carry a
+  `turns` field; the error-kind taxonomy is a code-level registry
+  (`interpreter/errorkinds.go`) mirrored in the book's debugging chapter.
+- [x] **No debugging docs.** `docs/book/src/agents/debugging.md` documents
+  the full env-var surface, `yoru audit`, counters, and the taxonomy.
+
+Still open (agent-adjacent, tracked above or in DECISIONS.md):
+pending-approval registry; REPL introspection (`:env`/`:type`); mesh
+telemetry machine-readability; MCP inbound-frame logging; built binaries
+emitting audit trails; SDK error-kind fidelity across the subprocess
+boundary.
+
+## Tier 5 — tool output shape vs `match` (tracked, behavior frozen)
+
+**Symptom (found in Session 36, deliberately NOT fixed to avoid breaking
+current behavior):**
+
+```yoru
+tool T {
+  output: Int                       // bare-type form
+  fn run(self, i: T.Input) -> Int { i.n + 1 }
+}
+let r = T.run(n: 5)
+match r {
+  Result.Ok(v) => ...,   // NEVER matches — r is the raw Int, not Result
+  Result.Err(e) => ...,  // never matches either
+}
+```
+
+The match falls through silently and evaluates to `NilVal` (exit 0, no
+output). Mechanism:
+
+1. `parser.go:~1629` — `output: Type` populates only `decl.OutputType`;
+   `decl.Outputs` stays empty (only the `output { ... }` block fills it).
+2. `interpreter.go` `validateToolOutput` — `len(Outputs) == 0` → the run
+   body's value passes through unwrapped. So bare-type tools return the
+   raw value; block-form tools return `Result.Ok/Err`.
+3. `evalMatch` → `matchPattern` destructure case requires `*EnumVal`; an
+   `IntVal` subject matches no arm and `evalMatch` ends with
+   `return &NilVal{}` — no diagnostic.
+
+**Contract split:** bare-type tools are documented pass-through (their
+results are used directly as values all over `examples/` — `println(
+LogSummary.run(...))`, `total += r`, etc.), while block-form tools and
+capability denials always produce `Result`. Both shapes are legitimate;
+the trap is assuming one shape and silently matching nothing.
+
+**Planned fix (two steps, in order, test-first per CLAUDE.md):**
+
+1. **Make no-match loud, not silent (safe, do first).** `evalMatch`
+   panics with `runtime error: match expression matched no arm for
+   <Type>` (exact string asserted in a new test) instead of returning
+   `NilVal`. This converts every silent-fall-through bug — this one
+   included — into an immediate, located diagnostic (positions from
+   Session 36 render it with file:line:col). Risk: programs that today
+   rely on fall-through-as-nil will now panic; audit examples/ and
+   tests/ first (`grep -rn "match " examples/`) to confirm none do.
+   The capability-scoping example's catch-all arm (`ok => ...`) is the
+   pattern to keep working.
+2. **Unify the tool-result contract (design decision needed).** Two
+   options:
+   - **A (recommended):** keep bare-type pass-through, and make
+     `output { ... }` tools ALSO return the validated object directly
+     on success (denials still `Result.Err`) — i.e. success is never
+     wrapped, failure always is. Then `match` on `Err(e)` alone is the
+     pattern, mirroring `?`/`??`. Requires migrating the few sites that
+     match `Ok(v)` on block-form tool results (grep examples/ — the
+     agent `.chat()` surface is unaffected; it always returns Result).
+   - **B:** wrap bare-type outputs in `Result.Ok` at
+     `validateToolOutput`. Symmetric but breaks every direct-value use
+     (`total += r` becomes `total += r` → panic on Int += Result), so
+     it touches far more call sites. Rejected unless A proves worse.
+
+   Whichever is chosen: update `docs/book/src/agents/tools.md` with the
+   contract, add the exact-error tests, run the full example suite under
+   the manifest binder.

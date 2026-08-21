@@ -204,11 +204,21 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 
 	// Bind the governance manifest (Item 5): the runtime enforces that each
 	// governed construct performs only its declared effects — a divergence is
-	// a hard fault. SINGLE-FILE binds now (before EvalProgram) so even
-	// top-level tool calls are enforced. MULTI-FILE binds after
-	// ProcessImports + EvalProgram (below), from the full merged declaration
-	// set, since the entry file's AST alone is a partial view.
-	if !hasImports(prog) {
+	// a hard fault. Bound BEFORE anything evaluates in BOTH modes:
+	// single-file from the entry AST; multi-file from all transitive import
+	// ASTs (close-governance-bypasses) so top-level tool calls in imports
+	// are governed too.
+	if hasImports(prog) {
+		interp0 := interpreter.NewInterpreter()
+		interp0.SetFileReader(&osFileReader{})
+		interp0.SetBaseDir(filepath.Dir(absPath(filename)))
+		programs, merr := interp0.CollectImportASTs(prog)
+		if merr != nil {
+			fmt.Fprintf(os.Stderr, "%s: import error: %s\n", filename, merr)
+			return 2
+		}
+		interp.BindManifest(manifest.FromPrograms(programs))
+	} else {
 		interp.BindManifest(manifest.FromProgram(prog))
 	}
 
@@ -225,14 +235,6 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 	}
 
 	_, _ = interp.EvalProgram(prog)
-
-	// Multi-file: now that every entry + imported declaration is collected,
-	// bind the merged manifest so handler/main tool calls that follow are
-	// governed. (A rare top-level tool call during EvalProgram runs before
-	// this bind; the common multi-file case — services + main — runs after.)
-	if hasImports(prog) {
-		interp.BindManifest(interp.BuildManifest())
-	}
 
 	// Start declared trigger goroutines (Session 30). Must happen after
 	// EvalProgram has collected declarations and before any emit fires

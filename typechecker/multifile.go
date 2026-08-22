@@ -32,9 +32,13 @@ func CheckMultiFile(programs []*parser.Program) *CheckResult {
 	for _, prog := range programs {
 		c := NewChecker()
 		// Seed this file's scope with the prelude's global types/fns so
-		// cross-file references resolve, then collect the file's own
-		// declarations (overriding the prelude for same-named locals).
-		c.inheritPrelude(prelude)
+		// cross-file references resolve. The file's own collectDeclarations
+		// then overlays (or re-declares) its own names — a re-declaration
+		// of a name that exists only in the prelude is the file seeing its
+		// OWN declaration echoed back, not a collision, so duplicates are
+		// silently accepted here (cross-file true collisions remain legal:
+		// separate modules).
+		c.inheritPrelude(prelude, true)
 		c.collectDeclarations(prog)
 		c.checkBodies(prog)
 		result.Errors = append(result.Errors, c.errors...)
@@ -43,11 +47,19 @@ func CheckMultiFile(programs []*parser.Program) *CheckResult {
 }
 
 // inheritPrelude copies another checker's collected global state into c
-// as a starting scope. The file's own collectDeclarations then overlays
-// (or re-declares) its own names.
-func (c *Checker) inheritPrelude(prelude *Checker) {
+// as a starting scope. With allowShadow=true, names the file re-declares
+// simply overwrite the prelude entry instead of colliding.
+func (c *Checker) inheritPrelude(prelude *Checker, allowShadow bool) {
 	for name, t := range prelude.globalTypes {
 		c.globalTypes[name] = t
+	}
+	if allowShadow {
+		// Names owned by the prelude may be re-declared by the file (it is
+		// seeing its own declaration echoed back through the shared
+		// prelude) without triggering "already declared".
+		for name := range prelude.globalTypes {
+			c.preludeOwned[name] = true
+		}
 	}
 	for name, fn := range prelude.globalFns {
 		c.globalFns[name] = fn

@@ -1,7 +1,7 @@
 import "../config"
 import "../models/user"
 
-fn jwt_sign(claims: JWTClaims, secret: String) -> String {
+fn jwt_sign(claims: JWTClaims, secret: String) -> String effect [Crypto, JSON] {
   let header = Crypto.base64url_encode(JSON.encode(Header { alg: "HS256", typ: "JWT" }))
   let payload = Crypto.base64url_encode(JSON.encode(Payload {
     sub:   claims.sub,
@@ -15,7 +15,7 @@ fn jwt_sign(claims: JWTClaims, secret: String) -> String {
   signing_input + "." + sig
 }
 
-fn jwt_verify(token: String, secret: String) -> Option {
+fn jwt_verify(token: String, secret: String) -> Option effect [Crypto, JSON, Time] {
   let parts = split(token, ".")
   if len(parts) != 3 { return Option.None }
 
@@ -41,7 +41,7 @@ fn jwt_verify(token: String, secret: String) -> Option {
 }
 
 fn jwt_make(sub: String, email: String, role: String,
-            secret: String, ttl_seconds: Int) -> String {
+            secret: String, ttl_seconds: Int) -> String effect [Crypto, JSON, Time] {
   let now = Time.now_unix()
   jwt_sign(JWTClaims {
     sub:   sub,
@@ -52,7 +52,7 @@ fn jwt_make(sub: String, email: String, role: String,
   }, secret)
 }
 
-fn check_auth(req: Request, secret: String) -> Option {
+fn check_auth(req: Request, secret: String) -> Option effect [Crypto, JSON, Time] {
   let auth_header = req.headers.Authorization
   if auth_header == nil { return Option.None }
 
@@ -76,7 +76,7 @@ fn find_user(email: String) -> Option {
   Option.None
 }
 
-fn login(email: String, password: String, secret: String, ttl: Int) -> Result {
+fn login(email: String, password: String, secret: String, ttl: Int) -> Result effect [Crypto, JSON, Time] {
   let user_opt = find_user(email)
   match user_opt {
     Some(u) => {
@@ -91,7 +91,7 @@ fn login(email: String, password: String, secret: String, ttl: Int) -> Result {
   }
 }
 
-fn handle_login(req: Request, body: Object) -> Response {
+fn handle_login(req: Request, body: Object) -> Response effect [Crypto, JSON, Time] {
   let user_opt = find_user(body.email)
   match user_opt {
     None => bad_request("invalid credentials"),

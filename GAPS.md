@@ -305,6 +305,35 @@ telemetry machine-readability; MCP inbound-frame logging; built binaries
 emitting audit trails; SDK error-kind fidelity across the subprocess
 boundary.
 
+## Governance bypasses — CLOSED by the `close-governance-bypasses` change
+
+The two must-have bypasses from the 2026-08 gap review are closed:
+
+- [x] **Multi-file programs skipped static typechecking, and their manifest
+  bound only after evaluation** (top-level tool calls in imports ran
+  ungoverned). Now: a parse-only import walk (`CollectImportASTs`) feeds
+  `typechecker.CheckMultiFile` (per-file checking against a shared prelude,
+  duplicate-tolerant for diamond imports) BEFORE any statement executes;
+  the manifest binds pre-eval via `manifest.FromPrograms`; and a
+  post-eval divergence check (`interpreter.CheckManifestDivergence`)
+  panics if the runtime declaration set disagrees with the statically-
+  bound one. Documented limitation: alias-qualified cross-file calls
+  (`B.foo`) are runtime-checked, not statically caught.
+- [x] **Built binaries emitted no audit trail.** All three targets
+  (mcp/http/cli) now honor YORU_AUDIT/YORU_AUDIT_FILE identically to
+  `yoru run` via one shared template snippet; parity test asserts
+  equivalent trails.
+
+Three pre-existing typechecker false positives were surfaced by running
+the real multi-file check over examples/app and fixed: unresolvable
+callee return types and Enum.Variant field access on unmodeled enums
+were treated as void (breaking tail returns), and for-in tails never
+propagated their body's return type.
+
+Remaining (nice-to-have): per-request Log scoping (global field map
+still interleaves concurrent requests); pending-approval registry;
+yoru test runner; LSP.
+
 ## Tier 5 — tool output shape vs `match` (RESOLVED — see status at end)
 
 **Symptom (found in Session 36, deliberately NOT fixed to avoid breaking

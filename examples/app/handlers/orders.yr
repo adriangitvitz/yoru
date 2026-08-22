@@ -50,7 +50,7 @@ fn delete_order(claims: JWTClaims, id: String) -> Result {
   Result.Ok(value: "deleted " + id)
 }
 
-fn handle_list_orders(req: Request) -> Response {
+fn handle_list_orders(req: Request) -> Response effect [Crypto, JSON, Time] {
   let auth = check_auth(req, JWT_SECRET)
   match auth {
     None => unauthorized("missing or invalid token"),
@@ -66,7 +66,7 @@ fn handle_list_orders(req: Request) -> Response {
   }
 }
 
-fn handle_get_order(req: Request, id: String) -> Response {
+fn handle_get_order(req: Request, id: String) -> Response effect [Crypto, JSON, Time] {
   let auth = check_auth(req, JWT_SECRET)
   match auth {
     None => unauthorized("missing or invalid token"),
@@ -87,7 +87,7 @@ fn handle_get_order(req: Request, id: String) -> Response {
   }
 }
 
-fn handle_create_order(req: Request, body: Object) -> Response {
+fn handle_create_order(req: Request, body: Object) -> Response effect [Crypto, JSON, Time] {
   let auth = check_auth(req, JWT_SECRET)
   match auth {
     None => unauthorized("missing or invalid token"),
@@ -104,7 +104,7 @@ fn handle_create_order(req: Request, body: Object) -> Response {
   }
 }
 
-fn handle_delete_order(req: Request, id: String) -> Response {
+fn handle_delete_order(req: Request, id: String) -> Response effect [Crypto, JSON, Time] {
   let auth = check_auth(req, JWT_SECRET)
   match auth {
     None => unauthorized("missing or invalid token"),

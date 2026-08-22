@@ -86,6 +86,10 @@ type Checker struct {
 	knownFnEffects     map[string][]string               // fn name -> declared effects
 	globalTools        map[string]*parser.ToolDecl       // tool name -> decl (for agent effect propagation)
 	globalCapabilities map[string]*parser.CapabilityDecl // perm-cap grant name -> decl (effects it authorizes)
+	// preludeOwned marks type names inherited from the multi-file prelude
+	// (CheckMultiFile): the file re-declaring its own echoed name is not a
+	// collision. Empty in single-file checks.
+	preludeOwned map[string]bool
 	bodyHasReturn      bool
 
 	// Known effect namespaces — per-Checker so concurrent type checks
@@ -124,6 +128,7 @@ func NewChecker() *Checker {
 		knownFnEffects:     make(map[string][]string),
 		globalTools:        make(map[string]*parser.ToolDecl),
 		globalCapabilities: make(map[string]*parser.CapabilityDecl),
+		preludeOwned:       make(map[string]bool),
 		usedEffects:        make(map[string]bool),
 		handledEffects:     make(map[string]bool),
 		knownEffects:       defaultKnownEffects(),
@@ -238,7 +243,7 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 }
 
 func (c *Checker) collectObjectDecl(decl *parser.ObjectDecl) {
-	if _, exists := c.globalTypes[decl.Name]; exists {
+	if _, exists := c.globalTypes[decl.Name]; exists && !c.preludeOwned[decl.Name] {
 		c.addError(fmt.Sprintf("type '%s' already declared", decl.Name))
 		return
 	}
@@ -247,7 +252,7 @@ func (c *Checker) collectObjectDecl(decl *parser.ObjectDecl) {
 }
 
 func (c *Checker) collectEnumDecl(decl *parser.EnumDecl) {
-	if _, exists := c.globalTypes[decl.Name]; exists {
+	if _, exists := c.globalTypes[decl.Name]; exists && !c.preludeOwned[decl.Name] {
 		c.addError(fmt.Sprintf("type '%s' already declared", decl.Name))
 		return
 	}
@@ -268,7 +273,7 @@ func (c *Checker) collectFnDecl(decl *parser.FnDecl) {
 }
 
 func (c *Checker) collectActorDecl(decl *parser.ActorDecl) {
-	if _, exists := c.globalTypes[decl.Name]; exists {
+	if _, exists := c.globalTypes[decl.Name]; exists && !c.preludeOwned[decl.Name] {
 		c.addError(fmt.Sprintf("type '%s' already declared", decl.Name))
 		return
 	}
@@ -889,9 +894,17 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		if e.Variable != "_" {
 			c.scope.define(e.Variable, &Binding{Type: TypeUnknown, Capability: "ref", Mutable: true})
 		}
-		c.checkBlock(e.Body)
+		bodyType := c.checkBlock(e.Body)
 		c.popScope()
-		return TypeVoid
+		// A for-loop as a fn's tail expression yields the loop body's type
+		// when the body can return (e.g. `for ... { if c { return Some } }`
+		// followed by a fall-through None). Returning Void here made such
+		// fns fail "may not return a value" — a pre-existing bug surfaced
+		// by multi-file typechecking of examples/app.
+		if bodyType != nil && bodyType != TypeVoid {
+			return bodyType
+		}
+		return TypeUnknown
 	case *parser.WhileExpression:
 		c.inferExprType(e.Condition)
 		c.pushScope()
@@ -971,7 +984,11 @@ func (c *Checker) inferFnCall(fnName string) Type {
 		if ft.ReturnType != nil {
 			return ft.ReturnType
 		}
-		return TypeVoid
+		// Unresolvable return type (e.g. an enum the checker doesn't model,
+		// like Option/Result): unknown, NOT void — treating it as void made
+		// tail calls to such fns fail "must return X but body may not return
+		// a value" in multi-file checks.
+		return TypeUnknown
 	}
 	// Could be a type constructor or external function — return unknown
 	return TypeUnknown
@@ -989,7 +1006,15 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression) Type {
 
 func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 	leftType := c.inferExprType(expr.Left)
-	if leftType == nil {
+	if leftType == nil || leftType == TypeVoid {
+		// `Enum.Variant` on an enum the checker doesn't model (Option,
+		// Result, user enums declared in another file): the variant value's
+		// type is unknown, not void. Returning void here made tail
+		// expressions like a bare `Option.None` fail "may not return a
+		// value" — a pre-existing bug surfaced by multi-file typechecking.
+		if ident, ok := expr.Left.(*parser.Identifier); ok && len(ident.Value) > 0 && ident.Value[0] >= 'A' && ident.Value[0] <= 'Z' {
+			return TypeUnknown
+		}
 		return TypeVoid
 	}
 
@@ -1015,6 +1040,16 @@ func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 		if st, exists := actor.States[expr.Field]; exists {
 			return st
 		}
+	}
+
+	// `Enum.Variant` where the enum isn't modeled by the checker (Option,
+	// Result, or an enum declared in another multi-file module): the left
+	// side inferred as Unknown. The variant value's type is unknown, not
+	// void — returning void made bare tails like `Option.None` fail
+	// "may not return a value" (pre-existing, surfaced by multi-file
+	// typechecking).
+	if _, unknown := leftType.(*UnknownType); unknown {
+		return TypeUnknown
 	}
 
 	return TypeVoid

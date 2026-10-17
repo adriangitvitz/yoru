@@ -58,3 +58,32 @@ func TestCLI_AuditTrail_Parity_RunVsBinary(t *testing.T) {
 	assert.Equal(t, -1, audit.VerifyEntries(runEntries))
 	assert.Equal(t, -1, audit.VerifyEntries(binEntries))
 }
+
+func TestCLI_AuditTrail_RunsShareOneChain(t *testing.T) {
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "app.yr")
+	require.NoError(t, os.WriteFile(src, []byte(auditDenialSrc), 0o644))
+	trail := filepath.Join(tmp, "trail.jsonl")
+	run := func(corr string) ([]byte, error) {
+		cmd := exec.Command(yoruBin, "run", src)
+		cmd.Env = append(os.Environ(), "YORU_AUDIT="+corr, "YORU_AUDIT_FILE="+trail)
+		return cmd.CombinedOutput()
+	}
+	_, _ = run("first")
+	_, _ = run("second")
+	data, err := os.ReadFile(trail)
+	require.NoError(t, err)
+	entries, err := audit.ParseTrail(data)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	assert.Equal(t, -1, audit.VerifyEntries(entries))
+	assert.Equal(t, "first", entries[0].CorrelationID)
+	assert.Equal(t, "second", entries[1].CorrelationID)
+
+	tampered := []byte(string(data[:len(data)-2]) + "X\n")
+	require.NoError(t, os.WriteFile(trail, tampered, 0o644))
+	out, err := run("third")
+	require.Error(t, err, "a broken trail must stop the run: %s", out)
+	after, _ := os.ReadFile(trail)
+	assert.Equal(t, tampered, after, "a refused run must not write")
+}

@@ -149,12 +149,12 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		}
 		trail := audit.New(corr)
 		if path := os.Getenv("YORU_AUDIT_FILE"); path != "" {
-			f, err := os.Create(path)
+			t, f, err := audit.OpenFile(path, corr)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "yoru: YORU_AUDIT_FILE: %s\n", err)
 				return 1
 			}
-			trail.WithSink(f)
+			trail = t
 			defer func() {
 				_ = f.Sync()
 				_ = f.Close()

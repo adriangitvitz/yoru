@@ -1,11 +1,5 @@
 package stdlib
 
-// SQLite DBDriver (Sprint 34, T2) backed by modernc.org/sqlite — pure Go,
-// no CGO, so `yoru build` cross-compilation keeps working.
-//
-// Passes the same conformance suite as MemoryDriver (db_conformance_test.go).
-// All failures map onto the *DBError taxonomy in db_error.go.
-
 import (
 	"database/sql"
 	"errors"
@@ -17,27 +11,15 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// memDBCounter gives each :memory: driver instance a unique shared in-memory
-// database (vfs=memdb), so the connection pool sees one database instead of
-// one private memory DB per connection.
 var memDBCounter atomic.Int64
 
-// SQLiteDriver wraps database/sql + modernc.org/sqlite as a DBDriver.
 type SQLiteDriver struct {
 	db *sql.DB
 }
 
-// NewSQLiteDriver opens (or creates) a SQLite database. path is a filesystem
-// path, or ":memory:" for a process-private in-memory database.
-//
-// File databases run in WAL mode with a 5s busy timeout — the right defaults
-// for a service with concurrent actors.
 func NewSQLiteDriver(path string) (*SQLiteDriver, error) {
 	var dsn string
 	if path == ":memory:" {
-		// memdb VFS shares one in-memory DB across the pool's connections;
-		// busy_timeout still applies so concurrent writers wait for the
-		// lock instead of failing immediately with SQLITE_BUSY.
 		dsn = fmt.Sprintf("file:/yoru-memdb-%d?vfs=memdb&_pragma=busy_timeout(5000)", memDBCounter.Add(1))
 	} else {
 		dsn = "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
@@ -45,15 +27,11 @@ func NewSQLiteDriver(path string) (*SQLiteDriver, error) {
 	return newSQLiteDriverDSN(dsn)
 }
 
-// newSQLiteDriverDSN opens a driver from a raw DSN. Split out so tests can
-// control pragmas (e.g. busy_timeout(0) to force SQLITE_BUSY).
 func newSQLiteDriverDSN(dsn string) (*SQLiteDriver, error) {
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, dbErr(DBErrOpenFailed, "sqlite: "+err.Error())
 	}
-	// sql.Open is lazy; Ping forces the file open so a bad path fails at
-	// construction, not on first query.
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		return nil, dbErr(DBErrOpenFailed, "sqlite: "+err.Error())
@@ -91,10 +69,6 @@ func (d *SQLiteDriver) Close() error {
 	}
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Transaction
-// ---------------------------------------------------------------------------
 
 type sqliteTx struct {
 	mu   sync.Mutex
@@ -153,12 +127,6 @@ func (t *sqliteTx) Rollback() error {
 	return nil
 }
 
-// ---------------------------------------------------------------------------
-// Shared query/exec plumbing
-// ---------------------------------------------------------------------------
-
-// sqliteQuery runs a SELECT through any *sql.DB / *sql.Tx Query func and
-// scans rows into the driver-neutral []map[string]any shape.
 func sqliteQuery(queryFn func(string, ...any) (*sql.Rows, error), query string, args []any) ([]map[string]any, error) {
 	conv, expected, countable := convertSQLitePlaceholders(query)
 	if countable && expected != len(args) {
@@ -176,8 +144,6 @@ func sqliteQuery(queryFn func(string, ...any) (*sql.Rows, error), query string, 
 	return out, nil
 }
 
-// scanRows drains *sql.Rows into the driver-neutral []map[string]any shape.
-// Shared by every database/sql-backed driver (SQLite, Postgres).
 func scanRows(rows *sql.Rows) ([]map[string]any, error) {
 	defer rows.Close()
 	cols, err := rows.Columns()
@@ -206,7 +172,6 @@ func scanRows(rows *sql.Rows) ([]map[string]any, error) {
 	return out, nil
 }
 
-// sqliteExec runs a statement through any *sql.DB / *sql.Tx Exec func.
 func sqliteExec(execFn func(string, ...any) (sql.Result, error), query string, args []any) (int64, error) {
 	conv, expected, countable := convertSQLitePlaceholders(query)
 	if countable && expected != len(args) {
@@ -224,8 +189,6 @@ func sqliteExec(execFn func(string, ...any) (sql.Result, error), query string, a
 	return affected, nil
 }
 
-// sqliteErr maps Go/SQLite errors onto the DBError taxonomy, falling back
-// to the operation's default kind.
 func sqliteErr(defaultKind string, err error) *DBError {
 	msg := err.Error()
 	switch {
@@ -241,10 +204,6 @@ func sqliteErr(defaultKind string, err error) *DBError {
 	return dbErr(defaultKind, "sqlite: "+msg)
 }
 
-// convertSQLitePlaceholders rewrites Postgres-style $N placeholders to
-// SQLite ?N form (string-literal aware) and reports the expected parameter
-// count. countable is false when the statement mixes numbered and bare ?
-// placeholders — those are left for the engine to validate.
 func convertSQLitePlaceholders(query string) (converted string, expected int, countable bool) {
 	var b strings.Builder
 	b.Grow(len(query))

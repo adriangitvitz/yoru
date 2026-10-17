@@ -9,10 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Test helpers
-// ---------------------------------------------------------------------------
-
 func requireNoErrors(t *testing.T, p *Parser) {
 	t.Helper()
 	if len(p.Errors()) > 0 {
@@ -33,7 +29,6 @@ func parseProgramNoErrors(t *testing.T, input string) *Program {
 	return prog
 }
 
-// findFnDecl finds the top-level FnDecl named `name` in prog.
 func findFnDecl(t *testing.T, prog *Program, name string) *FnDecl {
 	t.Helper()
 	for _, s := range prog.Statements {
@@ -45,7 +40,6 @@ func findFnDecl(t *testing.T, prog *Program, name string) *FnDecl {
 	return nil
 }
 
-// findMatchInBlock returns the first MatchExpression inside the block body.
 func findMatchInBlock(t *testing.T, block *BlockExpression) *MatchExpression {
 	t.Helper()
 	for _, s := range block.Statements {
@@ -58,10 +52,6 @@ func findMatchInBlock(t *testing.T, block *BlockExpression) *MatchExpression {
 	t.Fatalf("no MatchExpression in block")
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Group 1: Object Declarations (Tests 1–6)
-// ---------------------------------------------------------------------------
 
 func TestParser_ObjectDecl_SingleField(t *testing.T) {
 	input := `object Point { x: Int }`
@@ -122,10 +112,6 @@ func TestParser_ObjectDecl_Empty(t *testing.T) {
 	assert.Len(t, obj.Fields, 0)
 }
 
-// ---------------------------------------------------------------------------
-// Group 2: Enum Declarations (Tests 7–11)
-// ---------------------------------------------------------------------------
-
 func TestParser_EnumDecl_SimpleVariants(t *testing.T) {
 	input := `enum Color { Red, Green, Blue }`
 	prog := parseProgramNoErrors(t, input)
@@ -184,10 +170,6 @@ func TestParser_EnumDecl_Empty(t *testing.T) {
 	assert.Len(t, en.Variants, 0)
 }
 
-// ---------------------------------------------------------------------------
-// Group 3: Let/Mut Statements (Tests 12–16)
-// ---------------------------------------------------------------------------
-
 func TestParser_LetStatement_WithType(t *testing.T) {
 	input := `let x: Int = 42`
 	prog := parseProgramNoErrors(t, input)
@@ -237,10 +219,6 @@ func TestParser_LetStatement_GenericType(t *testing.T) {
 	assert.Equal(t, "items", ls.Name)
 	assert.Equal(t, "List[String]", ls.TypeExpr)
 }
-
-// ---------------------------------------------------------------------------
-// Group 4: Function Declarations (Tests 17–23)
-// ---------------------------------------------------------------------------
 
 func TestParser_FnDecl_Simple(t *testing.T) {
 	input := `fn add(a: Int, b: Int) -> Int { a + b }`
@@ -312,10 +290,6 @@ func TestParser_FnDecl_GenericReturnType(t *testing.T) {
 	assert.Equal(t, "Result[T, Error]", fn.ReturnType)
 }
 
-// ---------------------------------------------------------------------------
-// Group 5: Expressions — Literals and Operators (Tests 24–27)
-// ---------------------------------------------------------------------------
-
 func TestParser_Expression_IntegerLiteral(t *testing.T) {
 	input := `42`
 	prog := parseProgramNoErrors(t, input)
@@ -332,11 +306,9 @@ func TestParser_Expression_InfixArithmetic(t *testing.T) {
 	infix, ok := stmt.Expression.(*InfixExpression)
 	require.True(t, ok)
 	assert.Equal(t, "+", infix.Operator)
-	// Left: 1
 	left, ok := infix.Left.(*IntegerLiteral)
 	require.True(t, ok)
 	assert.Equal(t, int64(1), left.Value)
-	// Right: 2 * 3  (higher precedence binds tighter)
 	right, ok := infix.Right.(*InfixExpression)
 	require.True(t, ok)
 	assert.Equal(t, "*", right.Operator)
@@ -368,10 +340,6 @@ func TestParser_Expression_BooleanComparison(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "!=", right.Operator)
 }
-
-// ---------------------------------------------------------------------------
-// Group 6: Field Access, Calls, Methods, Lists (Tests 28–33)
-// ---------------------------------------------------------------------------
 
 func TestParser_Expression_FieldAccess(t *testing.T) {
 	input := `user.email`
@@ -459,10 +427,6 @@ func TestParser_Expression_ListLiteral_TrailingComma_Multiline(t *testing.T) {
 	require.Len(t, list.Elements, 3)
 }
 
-// ---------------------------------------------------------------------------
-// Group 7: If and Block Expressions (Tests 34–37)
-// ---------------------------------------------------------------------------
-
 func TestParser_Expression_IfElse(t *testing.T) {
 	input := `if x > 0 { x } else { -x }`
 	prog := parseProgramNoErrors(t, input)
@@ -532,15 +496,10 @@ func TestParser_IfElseIf_DoubleChain(t *testing.T) {
 	level2Stmt := level1.Alternative.Statements[0].(*ExpressionStatement)
 	level2 := level2Stmt.Expression.(*IfExpression)
 	require.NotNil(t, level2.Alternative, "tail else should be present at level 2")
-	// Level 2's Alternative is the final `else { 4 }` block, not a chain.
 	require.Len(t, level2.Alternative.Statements, 1)
 	_, isIf := level2.Alternative.Statements[0].(*ExpressionStatement).Expression.(*IfExpression)
 	assert.False(t, isIf, "final else should be a plain block, not another if")
 }
-
-// ---------------------------------------------------------------------------
-// Duration literals + leading-dot enum shorthand (Tier 3 GAPS.md)
-// ---------------------------------------------------------------------------
 
 func TestParser_DurationLiteral_Seconds_BecomesMillisInt(t *testing.T) {
 	prog := parseProgramNoErrors(t, `let t = 60s`)
@@ -575,7 +534,6 @@ func TestParser_DurationLiteral_FloatSeconds(t *testing.T) {
 }
 
 func TestParser_LeadingDot_BareName(t *testing.T) {
-	// `.api_key` as a value — currently used in `auth: .api_key` etc.
 	prog := parseProgramNoErrors(t, `let p = .dead_letter`)
 	let := prog.Statements[0].(*LetStatement)
 	ld, ok := let.Value.(*LeadingDotExpression)
@@ -604,13 +562,11 @@ func TestParser_LeadingDot_Call_NamedArgs(t *testing.T) {
 }
 
 func TestParser_LeadingDot_Call_NestedAndDuration(t *testing.T) {
-	// The motivating real-world shape from the pipeline DSL.
 	src := `let p = .dead_letter_queue(topic: "x", max_retries: 3, backoff: .exponential(base: 1s, max: 60s))`
 	prog := parseProgramNoErrors(t, src)
 	ld := prog.Statements[0].(*LetStatement).Value.(*LeadingDotExpression)
 	assert.Equal(t, "dead_letter_queue", ld.Name)
 	require.Len(t, ld.Args, 3)
-	// backoff arg is itself a LeadingDotExpression with duration args.
 	backoff, ok := ld.Args[2].Value.(*LeadingDotExpression)
 	require.True(t, ok, "backoff value should be LeadingDotExpression, got %T", ld.Args[2].Value)
 	assert.Equal(t, "exponential", backoff.Name)
@@ -620,7 +576,6 @@ func TestParser_LeadingDot_Call_NestedAndDuration(t *testing.T) {
 }
 
 func TestParser_LeadingDot_InPipelineOnError(t *testing.T) {
-	// Full pipeline with on_error using the leading-dot enum shorthand.
 	src := `
 pipeline P {
   source: [1, 2, 3]
@@ -630,7 +585,6 @@ pipeline P {
 }`
 	prog := parseProgramNoErrors(t, src)
 	pl := prog.Statements[0].(*PipelineDecl)
-	// Locate the on_error stage.
 	var onErr *PipelineStage
 	for i := range pl.Stages {
 		if pl.Stages[i].Kind == "on_error" {
@@ -672,7 +626,6 @@ func TestParser_BareObjectLiteral_AsArg(t *testing.T) {
 }
 
 func TestParser_BareObjectLiteral_EmptyStaysBlock(t *testing.T) {
-	// `{}` with no fields is still a block — preserves existing semantics.
 	input := `let v = {}`
 	prog := parseProgramNoErrors(t, input)
 	let := prog.Statements[0].(*LetStatement)
@@ -681,7 +634,6 @@ func TestParser_BareObjectLiteral_EmptyStaysBlock(t *testing.T) {
 }
 
 func TestParser_BlockExpression_StillWorks(t *testing.T) {
-	// A block with a real statement should not be confused with an object literal.
 	input := `let v = { let x = 1; x + 1 }`
 	prog := parseProgramNoErrors(t, input)
 	let := prog.Statements[0].(*LetStatement)
@@ -699,7 +651,6 @@ fn classify(p: Point) -> String {
 }
 `
 	prog := parseProgramNoErrors(t, input)
-	// Walk to the match arm pattern
 	fnDecl := findFnDecl(t, prog, "classify")
 	matchExpr := findMatchInBlock(t, fnDecl.Body)
 	require.Len(t, matchExpr.Arms, 1)
@@ -786,10 +737,6 @@ func TestParser_IfElseIf_NoTrailingElse(t *testing.T) {
 	assert.Nil(t, chained.Alternative, "chained if without else should have nil Alternative")
 }
 
-// ---------------------------------------------------------------------------
-// Group 8: Match Expressions (Tests 38–42)
-// ---------------------------------------------------------------------------
-
 func TestParser_Match_SimplePatterns(t *testing.T) {
 	input := `match color {
 		Red => "red",
@@ -849,10 +796,6 @@ func TestParser_Match_StringPattern(t *testing.T) {
 	assert.Equal(t, "literal", m.Arms[0].Pattern.Kind)
 	assert.Equal(t, "quit", m.Arms[0].Pattern.Value)
 }
-
-// ---------------------------------------------------------------------------
-// Group 9: Actor Declarations (Tests 43–48)
-// ---------------------------------------------------------------------------
 
 func TestParser_ActorDecl_Simple(t *testing.T) {
 	input := `actor Counter {
@@ -944,10 +887,6 @@ func TestParser_ActorDecl_StateWithDefault(t *testing.T) {
 	assert.Equal(t, 0.0, def.Value)
 }
 
-// ---------------------------------------------------------------------------
-// Group 10: Effects, Send, Handle (Tests 49–52)
-// ---------------------------------------------------------------------------
-
 func TestParser_FnDecl_SingleEffect(t *testing.T) {
 	input := `fn save(u: User) -> Bool effect [DB] { DB.insert(u) }`
 	prog := parseProgramNoErrors(t, input)
@@ -990,10 +929,6 @@ func TestParser_QuestionOperator(t *testing.T) {
 	require.True(t, ok)
 	_ = call
 }
-
-// ---------------------------------------------------------------------------
-// Group 11: Pipeline DSL (Tests 53–57)
-// ---------------------------------------------------------------------------
 
 func TestParser_PipelineDecl_Simple(t *testing.T) {
 	input := `pipeline Double {
@@ -1061,10 +996,6 @@ func TestParser_PipelineDecl_SourceOnly(t *testing.T) {
 	require.Len(t, pipe.Stages, 1)
 	assert.Equal(t, "source", pipe.Stages[0].Kind)
 }
-
-// ---------------------------------------------------------------------------
-// Group 12: Tool Declarations (Tests 58–61)
-// ---------------------------------------------------------------------------
 
 func TestParser_ToolDecl_Full(t *testing.T) {
 	input := `tool SearchOrders {
@@ -1139,10 +1070,6 @@ func TestParser_ToolDecl_MultipleEffects(t *testing.T) {
 	assert.Equal(t, "HTTP", tool.Effects[1])
 }
 
-// ---------------------------------------------------------------------------
-// Group 13: Full Program (Test 62)
-// ---------------------------------------------------------------------------
-
 func TestParser_FullProgram_MultipleDeclarations(t *testing.T) {
 	input := `
 object User {
@@ -1170,10 +1097,6 @@ let admin = User { id: "1", email: "admin@test.com" }
 	assert.True(t, ok)
 }
 
-// ---------------------------------------------------------------------------
-// Group 12: For-In Expression (Test 63)
-// ---------------------------------------------------------------------------
-
 func TestParser_ForInExpression(t *testing.T) {
 	input := `for x in [1, 2, 3] { x }`
 	prog := parseProgramNoErrors(t, input)
@@ -1188,18 +1111,12 @@ func TestParser_ForInExpression(t *testing.T) {
 	assert.NotNil(t, forIn.Iterable)
 	assert.NotNil(t, forIn.Body)
 
-	// Iterable is a list literal
 	list, ok := forIn.Iterable.(*ListLiteral)
 	require.True(t, ok)
 	assert.Len(t, list.Elements, 3)
 
-	// Body has one statement
 	assert.Len(t, forIn.Body.Statements, 1)
 }
-
-// ---------------------------------------------------------------------------
-// SERVICE DECLARATION (Test 63)
-// ---------------------------------------------------------------------------
 
 func TestParser_ServiceDecl_FullWithRoutes(t *testing.T) {
 	input := `service OrderAPI {
@@ -1235,10 +1152,6 @@ func TestParser_ServiceDecl_FullWithRoutes(t *testing.T) {
 	assert.Equal(t, "delete_order", sd.Routes[3].Handler)
 }
 
-// ---------------------------------------------------------------------------
-// Import statement
-// ---------------------------------------------------------------------------
-
 func TestParser_ImportStatement_SimplePath(t *testing.T) {
 	prog := parseProgramNoErrors(t, `import "./lib"`)
 	require.Len(t, prog.Statements, 1)
@@ -1273,10 +1186,6 @@ func TestParser_ImportStatement_SelectiveFrom(t *testing.T) {
 	assert.Equal(t, "add", imp.Names[0])
 	assert.Equal(t, "sub", imp.Names[1])
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 15: Service prefix + tool capability (Tests 70-73)
-// ---------------------------------------------------------------------------
 
 func TestParser_ServiceDecl_WithPrefix(t *testing.T) {
 	input := `service UserAPI {
@@ -1346,10 +1255,6 @@ func TestParser_MCPDecl_WithAuth(t *testing.T) {
 	require.True(t, ok, "expected MCPDecl, got %T", prog.Statements[0])
 	assert.Equal(t, "api_key", mcp.Auth)
 }
-
-// =============================================================================
-// Group 16: Delegate keyword parsing (tests 74-75)
-// =============================================================================
 
 func TestParser_ObjectDecl_WithDelegate(t *testing.T) {
 	input := `object Admin {
@@ -1424,7 +1329,6 @@ func TestParser_ServiceDecl_MixInlineAndExternalHandlers(t *testing.T) {
 }
 
 func TestParser_MCPDecl_AuthBareLabel_StillWorks(t *testing.T) {
-	// Back-compat: bare `.api_key` keeps AuthArgs nil.
 	input := `mcp Srv {
 	name: "s"
 	version: "1.0"
@@ -1483,7 +1387,6 @@ func TestParser_ServiceDecl_TransportHost(t *testing.T) {
 }
 
 func TestParser_ServiceDecl_TransportHostOnly(t *testing.T) {
-	// host before port is also accepted — arg order shouldn't matter.
 	input := `service API {
 	GET "/" -> root
 	transport: .http(host: "0.0.0.0", port: 9090)
@@ -1495,8 +1398,6 @@ func TestParser_ServiceDecl_TransportHostOnly(t *testing.T) {
 }
 
 func TestParser_ServiceDecl_TransportPortOnly_HostDefaultsEmpty(t *testing.T) {
-	// Back-compat: existing .http(port:) form continues to work and Host
-	// stays empty (= bind all interfaces).
 	input := `service API {
 	GET "/" -> root
 	transport: .http(port: 8080)
@@ -1625,7 +1526,6 @@ func TestParser_ServiceDecl_ParameterisedMiddleware(t *testing.T) {
 	svc := prog.Statements[0].(*ServiceDecl)
 	require.Len(t, svc.Middlewares, 3)
 
-	// CORS.allow_origin("*")
 	assert.Equal(t, "CORS", svc.Middlewares[0].Name)
 	assert.Equal(t, "allow_origin", svc.Middlewares[0].Method)
 	require.Len(t, svc.Middlewares[0].Args, 1)
@@ -1633,7 +1533,6 @@ func TestParser_ServiceDecl_ParameterisedMiddleware(t *testing.T) {
 	require.True(t, ok, "first arg should be StringLiteral, got %T", svc.Middlewares[0].Args[0])
 	assert.Equal(t, "*", strLit.Value)
 
-	// RateLimit.rps(100)
 	assert.Equal(t, "RateLimit", svc.Middlewares[1].Name)
 	assert.Equal(t, "rps", svc.Middlewares[1].Method)
 	require.Len(t, svc.Middlewares[1].Args, 1)
@@ -1641,7 +1540,6 @@ func TestParser_ServiceDecl_ParameterisedMiddleware(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, int64(100), intLit.Value)
 
-	// Bare Logger
 	assert.Equal(t, "Logger", svc.Middlewares[2].Name)
 	assert.Equal(t, "", svc.Middlewares[2].Method)
 	assert.Empty(t, svc.Middlewares[2].Args)
@@ -1661,10 +1559,6 @@ func TestParser_ServiceDecl_MiddlewareWithListArg(t *testing.T) {
 	require.True(t, ok, "arg should be ListLiteral, got %T", svc.Middlewares[0].Args[0])
 	require.Len(t, list.Elements, 2)
 }
-
-// ---------------------------------------------------------------------------
-// Lambda Shorthand: fn(x) => expr
-// ---------------------------------------------------------------------------
 
 func TestParser_LambdaShorthand_SingleParam(t *testing.T) {
 	input := `fn(x: Int) => x * 2`
@@ -1713,7 +1607,6 @@ func TestParser_LambdaShorthand_Nested(t *testing.T) {
 	es := prog.Statements[0].(*ExpressionStatement)
 	outer := es.Expression.(*LambdaExpression)
 	require.Len(t, outer.Params, 1)
-	// Inner lambda is the body's expression
 	innerES := outer.Body.Statements[0].(*ExpressionStatement)
 	inner, ok := innerES.Expression.(*LambdaExpression)
 	require.True(t, ok, "expected nested LambdaExpression")
@@ -1739,10 +1632,6 @@ func TestParser_LambdaShorthand_BlockBodyStillWorks(t *testing.T) {
 	require.Len(t, le.Body.Statements, 1)
 }
 
-// ---------------------------------------------------------------------------
-// Spread Expression in List Literal
-// ---------------------------------------------------------------------------
-
 func TestParser_SpreadExpression_InList(t *testing.T) {
 	input := `[1, 2, ...other]`
 	prog := parseProgramNoErrors(t, input)
@@ -1766,10 +1655,6 @@ func TestParser_SpreadExpression_AloneInList(t *testing.T) {
 	_, ok := ll.Elements[0].(*SpreadExpression)
 	require.True(t, ok, "expected SpreadExpression")
 }
-
-// ---------------------------------------------------------------------------
-// Let Destructure
-// ---------------------------------------------------------------------------
 
 func TestParser_LetDestructure_BasicList(t *testing.T) {
 	input := `let [a, b, c] = list`
@@ -1804,10 +1689,6 @@ func TestParser_LetDestructure_RestOnly(t *testing.T) {
 	assert.Equal(t, 0, ld.Pattern.RestIdx)
 }
 
-// ---------------------------------------------------------------------------
-// Export Statement
-// ---------------------------------------------------------------------------
-
 func TestParser_ExportStatement_Fn(t *testing.T) {
 	input := `export fn add(a: Int, b: Int) -> Int { a + b }`
 	prog := parseProgramNoErrors(t, input)
@@ -1834,10 +1715,6 @@ func TestParser_ExportStatement_Let(t *testing.T) {
 	require.True(t, ok, "expected LetStatement inside export")
 	assert.Equal(t, "x", ls.Name)
 }
-
-// ---------------------------------------------------------------------------
-// Super Expression
-// ---------------------------------------------------------------------------
 
 func TestParser_SuperExpression_Bare(t *testing.T) {
 	input := `super`
@@ -1871,10 +1748,6 @@ func TestParser_SuperExpression_MethodCall(t *testing.T) {
 	assert.Equal(t, "greet", fa.Field)
 }
 
-// ---------------------------------------------------------------------------
-// While Expression
-// ---------------------------------------------------------------------------
-
 func TestParser_WhileExpression_Simple(t *testing.T) {
 	input := `while x > 0 { x }`
 	prog := parseProgramNoErrors(t, input)
@@ -1895,7 +1768,6 @@ func TestParser_WhileExpression_ComplexCondition(t *testing.T) {
 	es := prog.Statements[0].(*ExpressionStatement)
 	we, ok := es.Expression.(*WhileExpression)
 	require.True(t, ok, "expected WhileExpression")
-	// Condition should be an InfixExpression with && operator
 	infix, ok := we.Condition.(*InfixExpression)
 	require.True(t, ok, "expected InfixExpression as condition")
 	assert.Equal(t, "&&", infix.Operator)
@@ -1908,10 +1780,6 @@ func TestParser_WhileExpression_MissingBrace(t *testing.T) {
 	p.ParseProgram()
 	assert.NotEmpty(t, p.Errors(), "expected parse error for missing brace")
 }
-
-// ---------------------------------------------------------------------------
-// AgentDecl circuit { ... } block — Session 29
-// ---------------------------------------------------------------------------
 
 func findAgentDecl(t *testing.T, prog *Program, name string) *AgentDecl {
 	t.Helper()
@@ -2141,10 +2009,6 @@ agent Researcher {
 	assert.NotEmpty(t, p.Errors(), "expected parse error for string fallback")
 }
 
-// ---------------------------------------------------------------------------
-// Session 30 — MCP notifications + trigger + emit
-// ---------------------------------------------------------------------------
-
 func findMCPDecl(t *testing.T, prog *Program, name string) *MCPDecl {
 	t.Helper()
 	for _, s := range prog.Statements {
@@ -2253,14 +2117,6 @@ trigger OnEvent {
 	assert.NotEmpty(t, p.Errors(), "unknown key in trigger should be a parse error")
 }
 
-// ---------------------------------------------------------------------------
-// Session 31 — Agent approval { ... } block
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Session 32 — Mesh declaration
-// ---------------------------------------------------------------------------
-
 func findMeshDecl(t *testing.T, prog *Program, name string) *MeshDecl {
 	t.Helper()
 	for _, s := range prog.Statements {
@@ -2329,8 +2185,6 @@ func TestParser_MeshDecl_EmptyPipeline_Errors(t *testing.T) {
 }
 
 func TestParser_MeshDecl_OversizePipeline_Errors(t *testing.T) {
-	// 17 stages — exceeds the 16-stage soft cap that protects against
-	// typo'd commas exploding into massive spawn cascades.
 	input := `mesh M { pipeline: [A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17] }`
 	l := lexer.New(input)
 	p := New(l)
@@ -2543,8 +2397,6 @@ agent Researcher {
 	assert.NotEmpty(t, p.Errors(), "expected parse error for unknown key")
 }
 
-// --- Session 35: governance declaration grammar (Item 1a / 2a) ---
-
 func TestParser_AgentDecl_EffectClause(t *testing.T) {
 	input := `agent Refunder {
 		model: "claude-sonnet-5"
@@ -2747,8 +2599,6 @@ func TestParser_AgentDecl_QualifiedImportedToolReference(t *testing.T) {
 }
 
 func TestParser_CapabilityAsIdentifier_StillParses(t *testing.T) {
-	// `capability` is contextual, not reserved: a variable named
-	// `capability` must not be swallowed by the grant dispatch.
 	input := `let capability = 5`
 	prog := parseProgramNoErrors(t, input)
 	require.Len(t, prog.Statements, 1)

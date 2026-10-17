@@ -8,10 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Agent metric counters surface on /metrics (agent-observability, D4):
-// a service-hosted program that performs capability-denied tool calls
-// exposes yoru_agent_tool_denials_total through the auto endpoint.
-
 func TestMetricsEndpoint_ExposesAgentDenialCounters(t *testing.T) {
 	ts, _ := metricsTestServer(t, `
 capability gated {}

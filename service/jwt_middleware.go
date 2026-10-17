@@ -14,22 +14,6 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// JWTMiddleware verifies the Authorization Bearer token against the given
-// HMAC-SHA256 secret. On success it stamps the claims as an ObjectVal onto
-// req.context under "jwt_claims" and lets the request through. On any
-// failure (missing header, malformed token, bad signature, expired exp) it
-// short-circuits with 401 Unauthorized.
-//
-// Token format is the one produced by service/auth.yr's jwt_sign:
-//
-//	header  = base64url(JSON.encode({"alg":"HS256","typ":"JWT"}))
-//	payload = base64url(JSON.encode(claims))
-//	sig     = base64url(hex(HMAC-SHA256(secret, header + "." + payload)))
-//
-// The signature is base64url(*hex*), not base64url(raw bytes) — that
-// matches what jwt_sign emits in Yoru land. Internal-only quirk; if you
-// need RFC 7519-compatible tokens, sign them with an external library and
-// adapt the verifier.
 func JWTMiddleware(secret string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,13 +41,8 @@ func writeUnauthorized(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
 }
 
-// verifyJWT returns the decoded claims as an ObjectVal on success.
-// All failure paths return (nil, false); the caller maps that to 401 and
-// must not leak which check failed (avoids token-shape oracle attacks).
 func verifyJWT(token, secret string) (*interpreter.ObjectVal, bool) {
 	if secret == "" {
-		// Fail closed when the middleware was registered without a secret —
-		// safer than accidentally accepting every request.
 		return nil, false
 	}
 	parts := strings.Split(token, ".")
@@ -72,8 +51,6 @@ func verifyJWT(token, secret string) (*interpreter.ObjectVal, bool) {
 	}
 	signingInput := parts[0] + "." + parts[1]
 
-	// Recompute the expected sig the same way auth.yr does:
-	// base64url(hex(HMAC-SHA256(secret, signingInput))).
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(signingInput))
 	expectedSig := base64.RawURLEncoding.EncodeToString(
@@ -92,7 +69,6 @@ func verifyJWT(token, secret string) (*interpreter.ObjectVal, bool) {
 		return nil, false
 	}
 
-	// exp is mandatory and must be in the future. Missing exp → fail closed.
 	expRaw, ok := raw["exp"]
 	if !ok {
 		return nil, false
@@ -110,11 +86,6 @@ func verifyJWT(token, secret string) (*interpreter.ObjectVal, bool) {
 		return nil, false
 	}
 
-	// Surface claims as a MapVal so handlers can read them dynamically with
-	// `claims.get("sub")` — same shape every other req.context value uses.
-	// We return an ObjectVal here only inside `verifyJWT` for the unit test
-	// helper's benefit; the caller (JWTMiddleware) re-wraps as a MapVal
-	// before stamping onto req.context.
 	fields := make(map[string]interpreter.Value, len(raw))
 	for k, v := range raw {
 		fields[k] = jsonClaimValue(v)
@@ -125,10 +96,6 @@ func verifyJWT(token, secret string) (*interpreter.ObjectVal, bool) {
 	}, true
 }
 
-// claimsToMap converts the ObjectVal returned by verifyJWT into a MapVal
-// suitable for stamping onto req.context. Keeping the two shapes apart
-// means verifyJWT stays usable for in-process Go callers that want the
-// typed object, while handlers get the dynamic .get(k) interface.
 func claimsToMap(claims *interpreter.ObjectVal) *interpreter.MapVal {
 	entries := make(map[string]interpreter.Value, len(claims.Fields))
 	var order []string
@@ -164,7 +131,6 @@ func init() {
 				secret = s
 			}
 		}
-		// `JWT` bare or `JWT.verify` without args → fail-closed middleware.
 		return JWTMiddleware(secret)
 	})
 }

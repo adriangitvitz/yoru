@@ -1,29 +1,4 @@
-// Pattern A: Webhook Ingress
-//
-// Shape:
-//   POST /events  ──→  Coordinator actor  ──→  WorkerActor (wraps Agent)  ──→  Collector
-//
-// Inbound HTTP requests are accepted in O(1) (just enqueue a message),
-// then processed asynchronously in the background. The endpoint returns
-// 202 Accepted immediately. Callers can poll a separate /status endpoint
-// to see how many events have completed.
-//
-// In production this is the shape you put behind GitHub webhooks, Stripe
-// webhooks, Slack events, etc. The webhook source expects a fast ACK; the
-// real work happens after the response is sent.
-//
-// Run:
-//   OPENROUTER_API_KEY=... yoru run examples/event_driven/webhook_ingress.yr
-//
-// Then:
-//   curl -X POST http://127.0.0.1:8091/events \
-//        -H 'content-type: application/json' \
-//        -d '{"id":"e1","text":"DeepMind releases new protein model"}'
-//   curl http://127.0.0.1:8091/status
 
-// ---------------------------------------------------------------------------
-// Agent + worker
-// ---------------------------------------------------------------------------
 
 agent ClassifierAgent {
   model: "anthropic/claude-sonnet-4.5"
@@ -59,12 +34,6 @@ actor Collector {
 object Status { count: Int, last_id: String, last_label: String }
 object Accepted { accepted: String }
 
-// ---------------------------------------------------------------------------
-// Topology — actors bound to global names so handlers can reach them.
-// We use mutable bindings so the typechecker accepts the forward references
-// in the handler bodies; runtime assigns the real values before the HTTP
-// server starts.
-// ---------------------------------------------------------------------------
 
 mut collector: Actor = nil
 mut worker:    Actor = nil
@@ -72,20 +41,13 @@ mut worker:    Actor = nil
 collector = spawn Collector()
 worker = spawn ClassifierWorker(agent_ref: spawn ClassifierAgent(), collector: collector)
 
-// ---------------------------------------------------------------------------
-// HTTP handlers
-// ---------------------------------------------------------------------------
 
 fn ingest(req: Request, body: Object) -> Response {
-  // Fire and forget: enqueue the event, return 202 immediately. The
-  // worker mailbox processes it in the background.
   worker <- Process(event_id: body.id, text: body.text)
   ok(Accepted { accepted: body.id })
 }
 
 fn status(req: Request) -> Response {
-  // collector.ask returns Result.Ok(stats) on success; propagate via match
-  // so the handler returns a tidy JSON object either way.
   match collector.ask(Stats) {
     Err(e)  => internal_error("stats unavailable: " + to_string(e))
     Ok(s)   => ok(s)

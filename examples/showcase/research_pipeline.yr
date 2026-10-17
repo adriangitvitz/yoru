@@ -1,45 +1,7 @@
-// Multi-Agent Research Pipeline — composing Sessions 29-32 end-to-end
-//
-// Exercises every reliability primitive Yoru added this phase:
-//
-//   1. mesh ResearchPipeline { pipeline: [Searcher, Summarizer, FactChecker] }
-//        — Session 32. Three-stage agent pipeline; each stage's typed
-//          Output auto-JSON-serializes as the next stage's prompt.
-//
-//   2. agent Searcher { config { circuit { ... }, approval { ... } } }
-//        — Session 29 + 31. Searcher has a circuit breaker that falls
-//          back to a cached string, AND an approval gate on the
-//          DeepResearch tool when called with depth >= 4.
-//
-//   3. agent Summarizer { config { circuit { fallback: BudgetSummarizer } } }
-//        — Session 29. Summarizer falls back to a cheaper Haiku agent
-//          on repeated failure. The mesh auto-unwraps the Degraded
-//          envelope so FactChecker never sees it.
-//
-//   4. trigger ResearchFinding + mcp { notifications: [...] }
-//        — Session 30. The service handler emits intermediate events.
-//          Running as a service (this file's primary mode) the
-//          in-process trigger handler logs them. Building with
-//          --target mcp would also push them as JSON-RPC frames.
-//
-// Run as service:
-//   OPENROUTER_API_KEY=... yoru run examples/showcase/research_pipeline.yr
-//   curl -s -X POST http://127.0.0.1:8088/research \
-//        -H 'content-type: application/json' \
-//        -d '{"question":"What is Mozart famous for?"}'
 
-// ---------------------------------------------------------------------------
-// Governance (Session 35, Item 1a/2a) — a permission-capability grant binds
-// a name to the effect set it authorizes; agents below declare `effect:` and
-// reference this grant via `capability:`. The typechecker verifies each
-// governed agent's tool effects stay within its declared set.
-// ---------------------------------------------------------------------------
 
 capability WebResearch { effect: [HTTP, JSON] }
 
-// ---------------------------------------------------------------------------
-// Tools
-// ---------------------------------------------------------------------------
 
 tool WikiSearch {
   description: "Look up a topic on Wikipedia and return a factual summary. Pass the canonical English title (e.g. 'Mozart', 'Tokyo', 'Photosynthesis')."
@@ -86,7 +48,7 @@ tool FxRate {
 tool DefineTool {
   description: "Add a new Yoru tool to your toolkit. Provide a Yoru `tool { ... }` declaration as a String. After this call returns the new tool is available on subsequent turns. Returns the list of tool names that were registered."
   input {
-    source: String @doc("A Yoru `tool { ... }` declaration. Use FS / Path / Crypto / HTTP providers in the fn run body — no `effect [...]` annotation needed."),
+    source: String @doc("A Yoru `tool { ... }` declaration. Use FS / Path / Crypto / HTTP providers in the fn run body, and declare `effect: [...]` listing every provider namespace the body calls (e.g. `effect: [FS, Path]`)."),
   }
   output: [String]
   effect: []
@@ -104,17 +66,12 @@ tool DeepResearch {
   output: String
   effect: []
   fn run(self, i: DeepResearch.Input) -> String {
-    // Stand-in for a real paid research API (Perplexity / Tavily / Exa).
-    // Returns a deterministic synthesis so the demo is reproducible.
     "[deep-research depth=" + to_string(i.depth) + "] " +
     "Synthesized cross-source finding for: " + i.query +
     ". (Stand-in payload — would call paid API in production.)"
   }
 }
 
-// ---------------------------------------------------------------------------
-// Agents
-// ---------------------------------------------------------------------------
 
 agent Searcher {
   model: "anthropic/claude-sonnet-4.5"
@@ -185,24 +142,12 @@ agent FactChecker {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Mesh — declarative 3-stage pipeline
-// ---------------------------------------------------------------------------
 
 mesh ResearchPipeline {
   pipeline: [Searcher, Summarizer, FactChecker]
   on_error: .retry(max: 1)
 }
 
-// ---------------------------------------------------------------------------
-// Triggers + cross-wired MCP notifications
-//
-// Same name in `trigger` and in `mcp { notifications: [...] }` means a
-// single `emit` fires BOTH the in-process handler AND a JSON-RPC
-// notification frame — but the publisher is only wired when the file
-// is compiled with `yoru build --target mcp`. Under `yoru run`, the
-// trigger handler still runs; mcp_notify is a no-op.
-// ---------------------------------------------------------------------------
 
 trigger ResearchFinding {
   payload: { question: String, stage: String, content: String }
@@ -229,12 +174,6 @@ mcp ResearchServer {
   ]
 }
 
-// ---------------------------------------------------------------------------
-// Approval handler — .program channel for Searcher's gate
-//
-// depth=4 → approve (lets the demo run end-to-end if the LLM picks 4)
-// depth>=5 → deny (LLM sees the denial and reasons about it)
-// ---------------------------------------------------------------------------
 
 set_approval_handler(fn(req) => {
   println("[approval] tool=" + req.tool + " depth=" + to_string(req.args.depth))
@@ -249,9 +188,6 @@ set_approval_handler(fn(req) => {
   }
 })
 
-// ---------------------------------------------------------------------------
-// HTTP handler + service
-// ---------------------------------------------------------------------------
 
 object ResearchResponse { status: String, message: String }
 
@@ -280,9 +216,6 @@ service ResearchAPI {
   transport: .http(port: 8088)
 }
 
-// ---------------------------------------------------------------------------
-// Seed a local file so the agent has something concrete to mint a file-reader for.
-// ---------------------------------------------------------------------------
 
 match FS.write("/tmp/research_seed.txt", "Research focus: Photosynthesis.\nSpecific area of interest: how chloroplasts capture light energy.\nReturn-trip note: include the chemical equation for the light-dependent reactions.\n") {
   Err(e) => println("[seed] write failed: " + to_string(e))

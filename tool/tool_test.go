@@ -9,9 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Step B: YoruTypeToJSONSchema — Tests 1-8
-// ---------------------------------------------------------------------------
 
 func TestSchema_IntType(t *testing.T) {
 	ps := YoruTypeToJSONSchema("Int")
@@ -57,9 +54,6 @@ func TestSchema_UnknownTypeDefaultsToString(t *testing.T) {
 	assert.Equal(t, "string", ps.Type, "unknown types default to string")
 }
 
-// ---------------------------------------------------------------------------
-// Step C: FromAST — Tests 9-15
-// ---------------------------------------------------------------------------
 
 func TestSchema_BasicToolFromAST(t *testing.T) {
 	decl := makeToolDecl("SearchOrders", "Search orders by email",
@@ -169,9 +163,6 @@ func TestSchema_MultipleToolsToAnthropicFormat(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Step D: Registry + Invocation — Tests 16-21
-// ---------------------------------------------------------------------------
 
 func TestRegistry_InvokeValidArgs(t *testing.T) {
 	reg := NewRegistry()
@@ -266,7 +257,6 @@ func TestRegistry_InvokeWrongArgTypeError(t *testing.T) {
 		return fmt.Sprintf("%d", args.N*args.N), nil
 	})
 
-	// Pass a string where int is expected — JSON unmarshal will fail
 	_, err := reg.Invoke("Square", json.RawMessage(`{"n":"abc"}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "type mismatch")
@@ -287,9 +277,6 @@ func TestRegistry_DuplicateToolNameError(t *testing.T) {
 	assert.Contains(t, err.Error(), "already registered")
 }
 
-// ---------------------------------------------------------------------------
-// Test helpers
-// ---------------------------------------------------------------------------
 
 type testField struct {
 	Name          string
@@ -299,8 +286,6 @@ type testField struct {
 	DocAnnotation string
 }
 
-// toolDeclForTest is a minimal replica of parser.ToolDecl to avoid circular import.
-// FromAST accepts this via the ToolDeclLike interface.
 type toolDeclForTest struct {
 	name        string
 	description string
@@ -355,9 +340,6 @@ func makeToolDeclWithAnnotation(name, desc string, fields []testField, output st
 	return &toolDeclForTest{name: name, description: desc, inputs: inputs, outputType: output}
 }
 
-// ---------------------------------------------------------------------------
-// Step E: Object + enum lowering via TypeResolver — Tests 22+
-// ---------------------------------------------------------------------------
 
 func TestSchema_ObjectType_NestedProperties(t *testing.T) {
 	r := newTestResolver()
@@ -531,9 +513,6 @@ func TestSchema_ToolJSONOutput_IncludesNestedSchema(t *testing.T) {
 	assert.NotNil(t, resultProps["tier"])
 }
 
-// ---------------------------------------------------------------------------
-// Resolver test helpers
-// ---------------------------------------------------------------------------
 
 type testVariant struct {
 	Name   string

@@ -8,13 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Fuzzy.find_replace: 4-level progressive matcher inspired by Codex
-// CLI's seek_sequence (and llm_tools' fuzzy crate). Levels:
-//   exact → trim_trailing → trim_all → unicode_normalized
-// Levels 3+ also preserve the original line's indentation when
-// splicing in the replacement, so an LLM emitting "// new" with no
-// leading whitespace still slots into a `    // new` slot.
-
 func fuzzyResult(t *testing.T, v interpreter.Value) (string, string, int64) {
 	t.Helper()
 	obj, ok := v.(*interpreter.ObjectVal)
@@ -51,9 +44,6 @@ func TestFuzzy_TrimTrailingWhitespace(t *testing.T) {
 }
 
 func TestFuzzy_TrimAll_PreservesOriginalIndent(t *testing.T) {
-	// Haystack line has 4-space leading indent; the LLM's needle does not.
-	// Match should succeed at trim_all AND the replacement should land at
-	// the original indent.
 	res := callMethod(t, &FuzzyProvider{}, "find_replace",
 		&interpreter.StringVal{V: "fn main() {\n    println(\"old\")\n}\n"},
 		&interpreter.StringVal{V: "println(\"old\")"},
@@ -66,7 +56,6 @@ func TestFuzzy_TrimAll_PreservesOriginalIndent(t *testing.T) {
 }
 
 func TestFuzzy_UnicodeNormalized_SmartQuotes(t *testing.T) {
-	// File has straight quotes; needle has smart quotes.
 	res := callMethod(t, &FuzzyProvider{}, "find_replace",
 		&interpreter.StringVal{V: "let s = \"hi\"\n"},
 		&interpreter.StringVal{V: "let s = “hi”"},
@@ -110,7 +99,6 @@ func TestFuzzy_MultiLineNeedle(t *testing.T) {
 }
 
 func TestFuzzy_CountLimits_Replacements(t *testing.T) {
-	// Three occurrences of "x"; count=2 must leave the third intact.
 	res := callMethod(t, &FuzzyProvider{}, "find_replace",
 		&interpreter.StringVal{V: "x\ny\nx\nz\nx\n"},
 		&interpreter.StringVal{V: "x"},

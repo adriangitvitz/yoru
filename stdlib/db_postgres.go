@@ -1,9 +1,5 @@
 package stdlib
 
-// Postgres DBDriver (Sprint 34, T3) backed by pgx/v5 through database/sql.
-// Passes the same conformance suite as MemoryDriver and SQLite; all
-// failures map onto the *DBError taxonomy in db_error.go via SQLSTATE.
-
 import (
 	"context"
 	"database/sql"
@@ -22,21 +18,15 @@ const (
 	pgDefaultOpTimeout = 30 * time.Second
 )
 
-// PostgresDriver wraps database/sql + pgx as a DBDriver.
 type PostgresDriver struct {
 	db        *sql.DB
 	opTimeout time.Duration
 }
 
-// NewPostgresDriver connects to a Postgres URL
-// (postgres://user:pass@host:port/db?sslmode=...). Construction pings the
-// server so a bad URL fails here, not on first query.
 func NewPostgresDriver(url string) (*PostgresDriver, error) {
 	return newPostgresDriverConfig(url, pgDefaultMaxConns, pgDefaultOpTimeout)
 }
 
-// newPostgresDriverConfig exposes pool size and per-operation timeout for
-// tests (e.g. forcing pool exhaustion deterministically).
 func newPostgresDriverConfig(url string, maxConns int, opTimeout time.Duration) (*PostgresDriver, error) {
 	db, err := sql.Open("pgx", url)
 	if err != nil {
@@ -63,11 +53,6 @@ func (d *PostgresDriver) Query(query string, args []any) ([]map[string]any, erro
 	}
 	out, err := d.queryOnce(query, args)
 	if derr, ok := err.(*DBError); ok && derr.Kind == DBErrConnLost {
-		// A pooled connection died server-side (e.g. pg_terminate_backend)
-		// and surfaced on first use. Reads are safe to retry once on a
-		// fresh connection. Writes are NOT auto-retried: an Exec may have
-		// applied before the connection dropped, so db_conn_lost surfaces
-		// and the application decides.
 		out, err = d.queryOnce(query, args)
 	}
 	return out, err
@@ -113,10 +98,6 @@ func (d *PostgresDriver) Exec(query string, args []any) (int64, error) {
 }
 
 func (d *PostgresDriver) Begin() (Transaction, error) {
-	// Deliberately NOT the op-timeout context: sql.BeginTx ties the
-	// context to the whole transaction lifetime and would roll it back
-	// mid-flight after opTimeout. Statement-level timeouts still apply
-	// inside the transaction.
 	tx, err := d.db.Begin()
 	if err != nil {
 		return nil, pgErr(DBErrTxFailed, err)
@@ -130,10 +111,6 @@ func (d *PostgresDriver) Close() error {
 	}
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Transaction
-// ---------------------------------------------------------------------------
 
 type postgresTx struct {
 	mu        sync.Mutex
@@ -219,24 +196,15 @@ func (t *postgresTx) Rollback() error {
 	return nil
 }
 
-// ---------------------------------------------------------------------------
-// Error mapping & placeholder pre-flight
-// ---------------------------------------------------------------------------
-
-// pgErrKind maps SQLSTATE classes onto the DBError taxonomy.
 func pgErrKind(err error) (string, bool) {
 	var pge *pgconn.PgError
 	if errors.As(err, &pge) {
 		switch {
 		case pge.Code == "40001" || pge.Code == "40P01":
-			// serialization_failure / deadlock_detected — retryable.
 			return DBErrTxConflict, true
 		case strings.HasPrefix(pge.Code, "28"):
-			// invalid_authorization_specification / invalid_password
 			return DBErrAuthFailed, true
 		case strings.HasPrefix(pge.Code, "08"), strings.HasPrefix(pge.Code, "57"):
-			// connection_exception family / operator_intervention
-			// (57P01 = backend terminated by administrator)
 			return DBErrConnLost, true
 		}
 		return "", false
@@ -245,7 +213,6 @@ func pgErrKind(err error) (string, bool) {
 	case errors.Is(err, sql.ErrTxDone):
 		return DBErrTxDone, true
 	case errors.Is(err, context.DeadlineExceeded):
-		// Statement or pool-acquire timed out — contention, not corruption.
 		return DBErrBusy, true
 	case strings.Contains(err.Error(), "database is closed"):
 		return DBErrClosed, true
@@ -260,9 +227,6 @@ func pgErr(defaultKind string, err error) *DBError {
 	return dbErr(defaultKind, "postgres: "+err.Error())
 }
 
-// pgPreflight validates the $N placeholder count against the args.
-// Postgres placeholders are exclusively $N — bare ? is an operator
-// (e.g. JSONB existence), so unlike SQLite it is never counted.
 func pgPreflight(query string, args []any) error {
 	maxN := 0
 	inString := false

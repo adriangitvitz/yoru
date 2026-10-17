@@ -1,8 +1,3 @@
-// Live smoke: tool-calling round-trip against OpenRouter "stealth/ox-alpha".
-//
-// Run:
-//   OPENROUTER_API_KEY=... YORU_AGENT_DEBUG=1 \
-//     go run ./cmd/yoru run examples/live/ox_alpha_tool_call.yr
 
 tool GetWeather {
   description: "Get current weather for a city"
@@ -12,7 +7,6 @@ tool GetWeather {
   output: String
   effect: []
   fn run(self, i: GetWeather.Input) -> String {
-    // Deterministic stub — we only care that the LLM emits a valid tool_use
     return "sunny, 22C"
   }
 }

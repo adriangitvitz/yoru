@@ -11,10 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Step F: MockLLMClient — Tests 1-3
-// ---------------------------------------------------------------------------
-
 func TestMockClient_ReturnsScriptedResponse(t *testing.T) {
 	client := NewMockClient(CompletionResponse{
 		Content:    []ContentBlock{{Type: "text", Text: "hello"}},
@@ -54,10 +50,6 @@ func TestMockClient_ExhaustedResponsesError(t *testing.T) {
 	assert.Contains(t, err.Error(), "exhausted")
 }
 
-// ---------------------------------------------------------------------------
-// Step G: Agent Loop No Tools — Tests 4-8
-// ---------------------------------------------------------------------------
-
 func TestAgent_SingleTurnNoTools(t *testing.T) {
 	client := NewMockClient(CompletionResponse{
 		Content:    []ContentBlock{{Type: "text", Text: "42"}},
@@ -86,7 +78,6 @@ func TestAgent_UsesSystemPrompt(t *testing.T) {
 }
 
 func TestAgent_MaxTurnsRespected(t *testing.T) {
-	// Every response asks for tool use, but there are no tools — loop will exhaust turns
 	responses := make([]CompletionResponse, 3)
 	for i := range responses {
 		responses[i] = CompletionResponse{
@@ -134,10 +125,6 @@ func TestAgent_TokenBudgetPassedToClient(t *testing.T) {
 	assert.Equal(t, 2048, client.Requests[0].MaxTokens)
 }
 
-// ---------------------------------------------------------------------------
-// Step H: Agent Loop With Tools — Tests 9-15
-// ---------------------------------------------------------------------------
-
 func TestAgent_SingleToolCall(t *testing.T) {
 	reg := tool.NewRegistry()
 	_ = reg.Register(&tool.ToolSchema{Name: "add", Description: "Add"}, func(args json.RawMessage) (string, error) {
@@ -147,7 +134,6 @@ func TestAgent_SingleToolCall(t *testing.T) {
 	})
 
 	client := NewMockClient(
-		// Turn 1: LLM calls tool
 		CompletionResponse{
 			Content: []ContentBlock{{
 				Type:      "tool_use",
@@ -157,7 +143,6 @@ func TestAgent_SingleToolCall(t *testing.T) {
 			}},
 			StopReason: "tool_use",
 		},
-		// Turn 2: LLM returns final answer
 		CompletionResponse{
 			Content:    []ContentBlock{{Type: "text", Text: "The answer is 7"}},
 			StopReason: "end_turn",
@@ -193,7 +178,6 @@ func TestAgent_ToolResultAddedToHistory(t *testing.T) {
 	_, err := ag.Run("test")
 	require.NoError(t, err)
 
-	// Second request should have tool_result in messages
 	req2 := client.Requests[1]
 	var hasToolResult bool
 	for _, msg := range req2.Messages {
@@ -235,7 +219,6 @@ func TestAgent_MultipleToolCallsInOneTurn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "both done", result)
 
-	// Check both tool results were sent back
 	req2 := client.Requests[1]
 	var toolResultCount int
 	for _, msg := range req2.Messages {
@@ -272,7 +255,6 @@ func TestAgent_ToolErrorHandled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "tool failed, sorry", result)
 
-	// Check error flag
 	req2 := client.Requests[1]
 	for _, msg := range req2.Messages {
 		for _, block := range msg.Content {
@@ -285,7 +267,7 @@ func TestAgent_ToolErrorHandled(t *testing.T) {
 }
 
 func TestAgent_UnknownToolHandled(t *testing.T) {
-	reg := tool.NewRegistry() // no tools registered
+	reg := tool.NewRegistry()
 
 	client := NewMockClient(
 		CompletionResponse{
@@ -305,7 +287,6 @@ func TestAgent_UnknownToolHandled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "no such tool", result)
 
-	// Error should include tool name
 	req2 := client.Requests[1]
 	for _, msg := range req2.Messages {
 		for _, block := range msg.Content {
@@ -326,21 +307,18 @@ func TestAgent_ToolCallsThenEndTurn(t *testing.T) {
 	})
 
 	client := NewMockClient(
-		// Turn 1: call tool
 		CompletionResponse{
 			Content: []ContentBlock{{
 				Type: "tool_use", ToolUseID: "c1", ToolName: "inc", Input: `{}`,
 			}},
 			StopReason: "tool_use",
 		},
-		// Turn 2: call tool again
 		CompletionResponse{
 			Content: []ContentBlock{{
 				Type: "tool_use", ToolUseID: "c2", ToolName: "inc", Input: `{}`,
 			}},
 			StopReason: "tool_use",
 		},
-		// Turn 3: final answer
 		CompletionResponse{
 			Content:    []ContentBlock{{Type: "text", Text: "called twice"}},
 			StopReason: "end_turn",
@@ -378,10 +356,6 @@ func TestAgent_ConcurrentAgents(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf("agent_%d", i), results[i])
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Step J: Anthropic Integration — Tests 19-20
-// ---------------------------------------------------------------------------
 
 func TestAgent_Integration_SimpleQuestion(t *testing.T) {
 	if testing.Short() {
@@ -443,20 +417,6 @@ func TestAgent_Integration_WithTool(t *testing.T) {
 	assert.Contains(t, result, "42")
 }
 
-// ---------------------------------------------------------------------------
-// Agent output schemas (Tier 4 Pass 3 GAPS.md)
-//
-// When an AgentConfig declares an output schema, the run loop:
-//   1. Augments the system prompt with the schema description so the LLM
-//      knows what shape to produce.
-//   2. Parses the final text response as JSON and validates against the
-//      schema (required fields must be present).
-//   3. On invalid output, re-prompts the LLM with the validation error
-//      (up to RetryInvalidOutput attempts) before giving up.
-//   4. Returns the raw valid JSON text to the caller; downstream wrapping
-//      into a typed ObjectVal happens in the interpreter bridge.
-// ---------------------------------------------------------------------------
-
 func TestAgent_OutputSchema_ValidJsonReply_Succeeds(t *testing.T) {
 	client := NewMockClient(CompletionResponse{
 		Content:    []ContentBlock{{Type: "text", Text: `{"category":"billing","confidence":0.9}`}},
@@ -485,7 +445,7 @@ func TestAgent_OutputSchema_ValidJsonReply_Succeeds(t *testing.T) {
 func TestAgent_OutputSchema_InvalidJson_RetriesAndSucceeds(t *testing.T) {
 	client := NewMockClient(
 		CompletionResponse{
-			Content:    []ContentBlock{{Type: "text", Text: "I think it's billing"}}, // not JSON
+			Content:    []ContentBlock{{Type: "text", Text: "I think it's billing"}},
 			StopReason: "end_turn",
 		},
 		CompletionResponse{
@@ -513,7 +473,7 @@ func TestAgent_OutputSchema_InvalidJson_RetriesAndSucceeds(t *testing.T) {
 func TestAgent_OutputSchema_MissingField_RetriesAndSucceeds(t *testing.T) {
 	client := NewMockClient(
 		CompletionResponse{
-			Content:    []ContentBlock{{Type: "text", Text: `{"category":"billing"}`}}, // missing confidence
+			Content:    []ContentBlock{{Type: "text", Text: `{"category":"billing"}`}},
 			StopReason: "end_turn",
 		},
 		CompletionResponse{
@@ -538,8 +498,6 @@ func TestAgent_OutputSchema_MissingField_RetriesAndSucceeds(t *testing.T) {
 }
 
 func TestAgent_OutputSchema_ExhaustsRetries_ReturnsErr(t *testing.T) {
-	// Three invalid replies, retry limit 2 → after the 2nd retry we give up.
-	// (Initial attempt + 2 retries = 3 calls total.)
 	client := NewMockClient(
 		CompletionResponse{Content: []ContentBlock{{Type: "text", Text: "nope"}}, StopReason: "end_turn"},
 		CompletionResponse{Content: []ContentBlock{{Type: "text", Text: "still nope"}}, StopReason: "end_turn"},
@@ -563,9 +521,6 @@ func TestAgent_OutputSchema_ExhaustsRetries_ReturnsErr(t *testing.T) {
 }
 
 func TestAgent_OutputSchema_NoSchema_PassesThroughUnchanged(t *testing.T) {
-	// Back-compat: an agent without OutputSchema returns the raw text from
-	// the model, no validation, no wrapping. Existing tests already cover
-	// this; this one is the explicit assertion of the contract.
 	client := NewMockClient(CompletionResponse{
 		Content:    []ContentBlock{{Type: "text", Text: "free-form response"}},
 		StopReason: "end_turn",
@@ -577,9 +532,6 @@ func TestAgent_OutputSchema_NoSchema_PassesThroughUnchanged(t *testing.T) {
 }
 
 func TestAgent_OutputSchema_SystemPromptAugmented(t *testing.T) {
-	// When OutputSchema is set, the LLM should see schema guidance in the
-	// system message — otherwise it has no way to know what shape to
-	// produce. Implementation detail: we append a serialized hint.
 	client := NewMockClient(CompletionResponse{
 		Content:    []ContentBlock{{Type: "text", Text: `{"x":"v"}`}},
 		StopReason: "end_turn",
@@ -602,8 +554,6 @@ func TestAgent_OutputSchema_SystemPromptAugmented(t *testing.T) {
 	assert.Contains(t, systemPrompt, `"x"`, "field names appear in the augmented prompt")
 }
 
-// Extracts JSON from a possibly fenced markdown response — sometimes
-// providers wrap JSON in ```json``` fences. The validator should tolerate that.
 func TestAgent_OutputSchema_AcceptsFencedJson(t *testing.T) {
 	client := NewMockClient(CompletionResponse{
 		Content:    []ContentBlock{{Type: "text", Text: "Sure! ```json\n{\"x\":\"v\"}\n```\nDone."}},
@@ -620,14 +570,8 @@ func TestAgent_OutputSchema_AcceptsFencedJson(t *testing.T) {
 	ag := NewAgent(cfg, client, nil)
 	out, err := ag.Run("x")
 	require.NoError(t, err)
-	// The stripped JSON is what we want — the validator strips the prose
-	// wrapper so the downstream typed-output construction gets clean JSON.
 	assert.Contains(t, out, `"x"`)
 }
-
-// ---------------------------------------------------------------------------
-// Session 31 — ApprovalGate hook in processToolCalls
-// ---------------------------------------------------------------------------
 
 func TestAgentLoop_GatedTool_ApproveProceeds(t *testing.T) {
 	reg := tool.NewRegistry()
@@ -702,8 +646,6 @@ func TestAgentLoop_GatedTool_DenyReturnsErrorBlock(t *testing.T) {
 
 	assert.Equal(t, 0, toolCalls, "tool must NOT run when gate denies")
 
-	// Inspect the conversation: the user message after the tool_use must
-	// be a tool_result block with IsError=true mentioning the deny reason.
 	require.GreaterOrEqual(t, len(client.Requests), 2, "should have at least 2 LLM requests")
 	lastReq := client.Requests[len(client.Requests)-1]
 	require.GreaterOrEqual(t, len(lastReq.Messages), 3, "messages should include user prompt + assistant tool_use + tool_result")
@@ -717,8 +659,6 @@ func TestAgentLoop_GatedTool_DenyReturnsErrorBlock(t *testing.T) {
 }
 
 func TestAgentLoop_NoGate_BackCompat(t *testing.T) {
-	// ApprovalGate nil → behavior identical to pre-Session-31. Tool runs
-	// directly; conversation history matches the existing test fixture.
 	reg := tool.NewRegistry()
 	_ = reg.Register(&tool.ToolSchema{Name: "echo", Description: "Echo"}, func(args json.RawMessage) (string, error) {
 		return "echoed", nil

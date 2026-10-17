@@ -10,12 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Static/runtime manifest divergence check (close-governance-bypasses,
-// task 4.3): the statically-bound manifest (from the pre-eval AST walk)
-// and the runtime-collected set (BuildManifest after evaluation) must
-// agree. A divergence means the static view missed something — it must
-// be loud, not silent.
-
 func parseForDivergence(t *testing.T, src string) *parser.Program {
 	t.Helper()
 	l := lexer.New(src)

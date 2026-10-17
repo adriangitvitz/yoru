@@ -19,10 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Test helpers
-// ---------------------------------------------------------------------------
-
 func makeAddTool() (*tool.ToolSchema, tool.InvokeFunc) {
 	schema := &tool.ToolSchema{
 		Name:        "add",
@@ -112,7 +108,6 @@ func makeDefaultTool() (*tool.ToolSchema, tool.InvokeFunc) {
 			Properties: map[string]tool.PropertySchema{
 				"x": {Type: "integer"},
 			},
-			// x is NOT required (has default)
 		},
 	}
 	fn := func(args json.RawMessage) (string, error) {
@@ -166,14 +161,9 @@ func initServer(t *testing.T, s *Server) {
 	require.NotNil(t, resp)
 	require.Nil(t, resp.Error)
 
-	// Send initialized notification
 	resp = s.HandleRequest(&Request{JSONRPC: "2.0", Method: "notifications/initialized"})
 	assert.Nil(t, resp)
 }
-
-// ---------------------------------------------------------------------------
-// Group 1 — Initialize Handshake (5 tests)
-// ---------------------------------------------------------------------------
 
 func TestServer_Initialize_Success(t *testing.T) {
 	s := makeServer(t)
@@ -185,7 +175,6 @@ func TestServer_Initialize_Success(t *testing.T) {
 	require.NotNil(t, resp)
 	require.Nil(t, resp.Error)
 
-	// Unmarshal result to check fields
 	data, err := json.Marshal(resp.Result)
 	require.NoError(t, err)
 	var result InitializeResult
@@ -201,7 +190,6 @@ func TestServer_Initialize_SetsInitialized(t *testing.T) {
 	s := makeServer(t)
 	initServer(t, s)
 
-	// tools/list should now succeed
 	resp := s.HandleRequest(makeRequest("tools/list", 2, nil))
 	require.NotNil(t, resp)
 	assert.Nil(t, resp.Error)
@@ -220,7 +208,6 @@ func TestServer_Initialize_Twice(t *testing.T) {
 	s := makeServer(t)
 	initServer(t, s)
 
-	// Second initialize should succeed (idempotent)
 	resp := s.HandleRequest(makeRequest("initialize", 2, map[string]any{
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]any{},
@@ -238,10 +225,6 @@ func TestServer_NotificationsInitialized_NoResponse(t *testing.T) {
 	})
 	assert.Nil(t, resp)
 }
-
-// ---------------------------------------------------------------------------
-// Group 2 — tools/list (5 tests)
-// ---------------------------------------------------------------------------
 
 func TestServer_ToolsList_ReturnsRegisteredTools(t *testing.T) {
 	s := makeServer(t)
@@ -319,10 +302,6 @@ func TestServer_ToolsList_IDPreserved(t *testing.T) {
 	require.NotNil(t, resp)
 	assert.Equal(t, "my-request-id", resp.ID)
 }
-
-// ---------------------------------------------------------------------------
-// Group 3 — tools/call (10 tests)
-// ---------------------------------------------------------------------------
 
 func TestServer_ToolsCall_ValidArgs(t *testing.T) {
 	s := makeServer(t)
@@ -470,7 +449,6 @@ func TestServer_ToolsCall_WrongArgType(t *testing.T) {
 		if err := json.Unmarshal(args, &params); err != nil {
 			return "", err
 		}
-		// Check if it's a string (wrong type)
 		var s string
 		if err := json.Unmarshal(params.Count, &s); err == nil {
 			return "", fmt.Errorf("type mismatch for 'count': expected integer, got string")
@@ -541,13 +519,8 @@ func TestServer_ToolsCall_IDPreserved(t *testing.T) {
 		"arguments": map[string]any{"a": 1, "b": 2},
 	}))
 	require.NotNil(t, resp)
-	// ID stays as int(42) when passed directly (not through JSON roundtrip)
 	assert.Equal(t, 42, resp.ID)
 }
-
-// ---------------------------------------------------------------------------
-// Group 4 — JSON-RPC Compliance (5 tests)
-// ---------------------------------------------------------------------------
 
 func TestServer_UnknownMethod(t *testing.T) {
 	s := makeServer(t)
@@ -586,7 +559,6 @@ func TestServer_NullID(t *testing.T) {
 	}))
 	require.NotNil(t, resp)
 
-	// Serialize and check ID is null, not omitted
 	data, err := json.Marshal(resp)
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"id":null`)
@@ -602,10 +574,6 @@ func TestServer_StringID(t *testing.T) {
 	require.NotNil(t, resp)
 	assert.Equal(t, "abc-123", resp.ID)
 }
-
-// ---------------------------------------------------------------------------
-// Group 5 — Stdio Transport (3 tests)
-// ---------------------------------------------------------------------------
 
 func sendReceive(t *testing.T, s *Server, messages []string) []string {
 	t.Helper()
@@ -650,7 +618,6 @@ func TestTransport_Stdio_ToolsListRoundTrip(t *testing.T) {
 	}
 
 	responses := sendReceive(t, s, msgs)
-	// Should have 2 responses (initialize + tools/list; notification returns nothing)
 	require.Len(t, responses, 2)
 
 	var resp Response
@@ -686,19 +653,13 @@ func TestTransport_Stdio_ToolCallRoundTrip(t *testing.T) {
 	assert.Equal(t, "30", result.Content[0].Text)
 }
 
-// ---------------------------------------------------------------------------
-// Group 6 — yoru build --target mcp (2 tests)
-// ---------------------------------------------------------------------------
-
 func findYoruRoot(t *testing.T) string {
 	t.Helper()
-	// Walk up from the test file's directory
 	_, filename, _, ok := runtime.Caller(0)
 	require.True(t, ok)
-	dir := filepath.Dir(filename) // mcp/
-	root := filepath.Dir(dir)     // yoru/
+	dir := filepath.Dir(filename)
+	root := filepath.Dir(dir)
 
-	// Verify go.mod exists
 	_, err := os.Stat(filepath.Join(root, "go.mod"))
 	require.NoError(t, err, "cannot find yoru go.mod at %s", root)
 	return root
@@ -757,10 +718,6 @@ mcp MathServer {
 	assert.True(t, info.Mode().IsRegular())
 	assert.NotZero(t, info.Size())
 }
-
-// ---------------------------------------------------------------------------
-// Group 7 — resources/list and resources/read (4 tests)
-// ---------------------------------------------------------------------------
 
 func makeServerWithResources(t *testing.T) *Server {
 	t.Helper()
@@ -824,10 +781,6 @@ func TestServer_ResourcesRead_NotFound(t *testing.T) {
 	assert.Contains(t, resp.Error.Message, "resource not found")
 }
 
-// ---------------------------------------------------------------------------
-// Group 8 — MCP auth (3 tests)
-// ---------------------------------------------------------------------------
-
 func TestServer_Auth_RejectsUnauthenticated(t *testing.T) {
 	registry := tool.NewRegistry()
 	schema, fn := makeAddTool()
@@ -841,7 +794,6 @@ func TestServer_Auth_RejectsUnauthenticated(t *testing.T) {
 	s.SetAPIKey("secret-key-123")
 	initServer(t, s)
 
-	// Request without auth token → rejected
 	resp := s.HandleRequest(makeRequest("tools/list", 1, nil))
 	require.NotNil(t, resp)
 	require.NotNil(t, resp.Error)
@@ -861,7 +813,6 @@ func TestServer_Auth_AcceptsValidKey(t *testing.T) {
 	s.SetAPIKey("secret-key-123")
 	initServer(t, s)
 
-	// Request with valid auth token → accepted
 	req := makeRequest("tools/list", 1, nil)
 	req.AuthToken = "secret-key-123"
 	resp := s.HandleRequest(req)
@@ -881,7 +832,6 @@ func TestServer_Auth_InitializeSkipsAuth(t *testing.T) {
 	})
 	s.SetAPIKey("secret-key-123")
 
-	// Initialize should work without auth token
 	resp := s.HandleRequest(makeRequest("initialize", 1, map[string]any{
 		"protocolVersion": "2024-11-05",
 		"capabilities":    map[string]any{},
@@ -974,16 +924,6 @@ mcp MathServer {
 	_ = mcpCmd.Wait()
 }
 
-// ---------------------------------------------------------------------------
-// Session 30 — Outbound notification Publisher
-//
-// `Publisher` serializes both inbound responses and outbound notifications
-// onto a single channel, drained by ONE writer goroutine — prevents
-// byte-interleave on stdout when concurrent senders exist. Pre-init
-// buffering enforces the MCP spec rule that notifications must not be
-// sent before `notifications/initialized`.
-// ---------------------------------------------------------------------------
-
 func makeTestPublisher(notifs []MCPNotificationDef) *Publisher {
 	return NewPublisher(notifs)
 }
@@ -1066,13 +1006,11 @@ func TestMCPPublisher_PreInitBufferDrainsOnInitialized(t *testing.T) {
 	var buf bytes.Buffer
 	done := drainPublisher(t, pub, &buf)
 
-	// 3 publishes pre-init — must succeed (buffered) but not yet emitted
 	for i := 0; i < 3; i++ {
 		err := pub.Publish("Event", json.RawMessage(fmt.Sprintf(`{"i":%d}`, i)))
 		require.NoError(t, err, "pre-init publish should buffer, not error")
 	}
 
-	// Trigger drain
 	pub.MarkInitialized()
 	pub.Stop()
 	<-done
@@ -1089,13 +1027,11 @@ func TestMCPPublisher_PreInitBufferDrainsOnInitialized(t *testing.T) {
 func TestMCPPublisher_PreInitBufferOverflow_ReturnsErr(t *testing.T) {
 	pub := makeTestPublisher([]MCPNotificationDef{{Name: "Event"}})
 
-	// Default pre-init buffer cap is 16. Fill it.
 	for i := 0; i < 16; i++ {
 		err := pub.Publish("Event", json.RawMessage(`{}`))
 		require.NoError(t, err, "publish %d should fit pre-init buffer", i)
 	}
 
-	// 17th should fail with mcp_not_initialized
 	err := pub.Publish("Event", json.RawMessage(`{}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "mcp_not_initialized",
@@ -1110,10 +1046,6 @@ func TestMCPPublisher_UnknownMethod_ReturnsErr(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "mcp_notify_unknown_method")
 }
-
-// ---------------------------------------------------------------------------
-// Session 30 — End-to-end build + outbound notification (2 tests)
-// ---------------------------------------------------------------------------
 
 func TestBuildMCP_WithNotifications_BinaryCompilesAndInitializes(t *testing.T) {
 	if testing.Short() {

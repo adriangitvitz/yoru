@@ -11,10 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Test helpers
-// ---------------------------------------------------------------------------
-
 func evalOK(t *testing.T, src string) Value {
 	t.Helper()
 	res, err := EvalSource(src)
@@ -62,9 +58,6 @@ func evalError(t *testing.T, src string, wantSubstring string) {
 	assert.Contains(t, err.Error(), wantSubstring)
 }
 
-// evalRuntimeError covers errors that the interpreter raises via panic
-// (e.g. builtin argument-count failures). Use evalError for returned
-// errors (parse/type/declaration validation).
 func evalRuntimeError(t *testing.T, src string, wantSubstring string) {
 	t.Helper()
 	defer func() {
@@ -74,10 +67,6 @@ func evalRuntimeError(t *testing.T, src string, wantSubstring string) {
 	}()
 	_, _ = EvalSource(src)
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 1: Literals (5)
-// ---------------------------------------------------------------------------
 
 func TestInterp_IntLiteral(t *testing.T) {
 	assert.Equal(t, int64(42), evalInt(t, "42"))
@@ -100,10 +89,6 @@ func TestInterp_NilLiteral(t *testing.T) {
 	_, ok := v.(*NilVal)
 	assert.True(t, ok, "expected NilVal, got %T", v)
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 2: Arithmetic/Operators (7)
-// ---------------------------------------------------------------------------
 
 func TestInterp_Addition(t *testing.T) {
 	assert.Equal(t, int64(3), evalInt(t, "1 + 2"))
@@ -133,10 +118,6 @@ func TestInterp_PrefixNot(t *testing.T) {
 	assert.False(t, evalBool(t, "!true"))
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 3: Bindings/Scope (5)
-// ---------------------------------------------------------------------------
-
 func TestInterp_LetBinding(t *testing.T) {
 	src := `let x: Int = 42; x`
 	assert.Equal(t, int64(42), evalInt(t, src))
@@ -165,10 +146,6 @@ func TestInterp_MutAssignmentCompound(t *testing.T) {
 	src := `mut count: Int = 0; count += 5; count += 3; count`
 	assert.Equal(t, int64(8), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 4: Functions (8)
-// ---------------------------------------------------------------------------
 
 func TestInterp_SimpleFunctionCall(t *testing.T) {
 	src := `
@@ -238,10 +215,6 @@ func TestInterp_BuiltinLen(t *testing.T) {
 	assert.Equal(t, int64(5), evalInt(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 5: Objects (5)
-// ---------------------------------------------------------------------------
-
 func TestInterp_ObjectConstruction(t *testing.T) {
 	src := `
 object Point { x: Int, y: Int }
@@ -284,10 +257,6 @@ func TestInterp_ListIndexAccess(t *testing.T) {
 	src := `let xs = [10, 20, 30]; xs[1]`
 	assert.Equal(t, int64(20), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 6: Enums/Match (6)
-// ---------------------------------------------------------------------------
 
 func TestInterp_EnumVariantNoPayload(t *testing.T) {
 	src := `
@@ -366,10 +335,6 @@ match x {
 	assert.Equal(t, int64(30), evalInt(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 7: If/Block (4)
-// ---------------------------------------------------------------------------
-
 func TestInterp_IfTrue(t *testing.T) {
 	src := `if 10 > 5 { "yes" } else { "no" }`
 	assert.Equal(t, "yes", evalString(t, src))
@@ -391,10 +356,6 @@ func TestInterp_BlockReturnsLastExpression(t *testing.T) {
 	src := `{ let a = 10; let b = 20; a + b }`
 	assert.Equal(t, int64(30), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 8: Actors (6)
-// ---------------------------------------------------------------------------
 
 func TestInterp_SpawnActor(t *testing.T) {
 	src := `
@@ -514,10 +475,6 @@ c.ask(GetResult) ?? 0
 	assert.Equal(t, int64(42), iv.V)
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 9: Effects (5) — adapted to using: syntax
-// ---------------------------------------------------------------------------
-
 func TestInterp_LogEffectHandler(t *testing.T) {
 	src := `
 fn log_info(msg: String) -> Int effect [Log] {
@@ -601,10 +558,6 @@ use_http()
 	)
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 10: Pipelines (4)
-// ---------------------------------------------------------------------------
-
 func TestInterp_SimplePipeline(t *testing.T) {
 	src := `
 pipeline Double {
@@ -667,10 +620,6 @@ len(result)
 	assert.Equal(t, int64(8), evalInt(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 11: Integration (1)
-// ---------------------------------------------------------------------------
-
 func TestInterp_FullProgram_OrderProcessor(t *testing.T) {
 	src := `
 enum Status { Pending, Shipped, Delivered }
@@ -706,24 +655,13 @@ count_pending(orders)
 	assert.Equal(t, int64(2), evalInt(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// Timeout helper for actor tests to prevent hanging
-// ---------------------------------------------------------------------------
-
 func init() {
 	go func() {
 		time.Sleep(30 * time.Second)
-		// If we're still running after 30s, something is stuck
 	}()
 }
 
-// ensureCleanup is unused but documents that actor channels get cleaned up
-// when the test process exits.
 var _ = strings.Contains
-
-// ---------------------------------------------------------------------------
-// GROUP 12: For-In Loops (5 tests)
-// ---------------------------------------------------------------------------
 
 func TestInterp_ForIn_ListLiteral(t *testing.T) {
 	src := `
@@ -779,14 +717,8 @@ for i in [1, 2, 3] {
 }
 total
 `
-	// 1*10 + 1*20 + 2*10 + 2*20 + 3*10 + 3*20 = 10+20+20+40+30+60 = 180
 	assert.Equal(t, int64(180), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 13: Index Out of Bounds — now returns Result.Err instead of panicking
-// (see error_handling_test.go for the full Tier A coverage).
-// ---------------------------------------------------------------------------
 
 func TestInterp_IndexOutOfBounds_ReturnsErrResult(t *testing.T) {
 	src := `
@@ -802,19 +734,6 @@ items[5]
 		assert.Equal(t, "Err", ev.Variant)
 	})
 }
-
-// ---------------------------------------------------------------------------
-// Tool integration tests
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Tool output { ... } block + validation (Tier 4 GAPS.md / Pass 2)
-//
-// Tools can declare a structured output via a block, parallel to input.
-// Runtime validates the fn's return shape and re-tags as Tool.Output.
-// Missing required fields surface as Result.Err{tool_output_invalid}.
-// LLM-side: the schema for the output appears in tools/list as outputSchema.
-// ---------------------------------------------------------------------------
 
 func TestToolOutput_ValidReturn_ReTagsAsOutput(t *testing.T) {
 	src := `
@@ -951,15 +870,6 @@ type_of(Double.output_schema())
 `
 	assert.Equal(t, "Nil", evalString(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// First-class Tool values (Tier 4 GAPS.md / Pass 1)
-//
-// A bare tool name resolves to a Value (*ToolVal) you can pass around like
-// any other reference. The existing `Foo.run(args)` / `Foo.schema()` shapes
-// keep working — they're now method calls on the resolved value, not a
-// special form in evalCall.
-// ---------------------------------------------------------------------------
 
 func TestToolVal_BareName_ResolvesToValue(t *testing.T) {
 	src := `
@@ -1227,10 +1137,6 @@ AddFive.run(x: 5) + AddTen.run(y: 5)
 	assert.Equal(t, int64(25), v)
 }
 
-// ---------------------------------------------------------------------------
-// Agent integration tests
-// ---------------------------------------------------------------------------
-
 func TestInterp_AgentDeclarationValid(t *testing.T) {
 	src := `
 tool Echo {
@@ -1308,10 +1214,6 @@ agent BadAgent {
 	evalError(t, src, "undeclared tool 'NonExistentTool'")
 }
 
-// ---------------------------------------------------------------------------
-// Response builtins (Test 115-116)
-// ---------------------------------------------------------------------------
-
 func TestInterp_ForbiddenBuiltin_DefaultMessage(t *testing.T) {
 	src := `forbidden()`
 	v := evalOK(t, src)
@@ -1333,10 +1235,6 @@ func TestInterp_ForbiddenBuiltin_CustomMessage(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "admin role required", sv.V)
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 18: ? operator — Result propagation (Tests 117-120)
-// ---------------------------------------------------------------------------
 
 func TestInterp_QuestionOp_UnwrapsOk(t *testing.T) {
 	src := `
@@ -1406,9 +1304,6 @@ chain_steps()
 }
 
 func TestInterp_QuestionOp_NonResult_PassesThrough(t *testing.T) {
-	// As of Tier A, the ? operator passes plain values through unchanged so
-	// that expressions like `(a / b)?` work whether the divisor was zero
-	// (Result.Err propagates) or not (IntVal flows through).
 	src := `
 fn ok_value() -> Int {
 	let x = 42?
@@ -1418,10 +1313,6 @@ ok_value()
 `
 	assert.Equal(t, int64(42), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 19: ?? operator — null coalesce (Tests 121-124)
-// ---------------------------------------------------------------------------
 
 func TestInterp_DoubleQuestion_OkPassesThrough(t *testing.T) {
 	src := `
@@ -1455,10 +1346,6 @@ x ?? 100
 	assert.Equal(t, int64(100), evalInt(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 20: Protocol + impl (Tests 125-132)
-// ---------------------------------------------------------------------------
-
 func TestInterp_ProtocolDecl_Parses(t *testing.T) {
 	src := `
 protocol Printable {
@@ -1468,18 +1355,6 @@ protocol Printable {
 `
 	assert.Equal(t, int64(42), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// Immutable Map.set / Map.delete (Tier 2 GAPS.md)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// .ask returns Result.Ok(value) on success (Tier 2.5 GAPS.md)
-//
-// Both arms of `.ask` now produce a Result enum: Ok(reply) on a normal reply,
-// Err(error) on timeout. Callers either `match Ok(v) => ...; Err(e) => ...`
-// or use `?` to propagate the timeout.
-// ---------------------------------------------------------------------------
 
 func TestAsk_SuccessWrapsInOk(t *testing.T) {
 	src := `
@@ -1518,8 +1393,6 @@ match e.ask(Ping(msg: "hi")) {
 }
 
 func TestAsk_QuestionMarkPropagatesOk(t *testing.T) {
-	// ? on Result.Ok(v) unwraps to v inside a function — this is the
-	// pattern enabled by symmetric Result returns.
 	src := `
 actor Counter {
   state n: Int = 5
@@ -1535,7 +1408,6 @@ read(spawn Counter())
 }
 
 func TestAsk_DefaultsViaFallback(t *testing.T) {
-	// ?? on Result.Ok unwraps; on Err uses the default.
 	src := `
 actor Counter {
   state n: Int = 7
@@ -1547,10 +1419,6 @@ n
 `
 	assert.Equal(t, int64(7), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// Tool.schema() casing → inputSchema (Tier 2 GAPS.md)
-// ---------------------------------------------------------------------------
 
 func TestTool_Schema_UsesInputSchemaCamelCase(t *testing.T) {
 	src := `
@@ -1614,7 +1482,6 @@ to_string(m2.keys()) + " " + to_string(m2.get("b"))
 }
 
 func TestBuiltin_MapSet_DeepIsolation_NestedActorState(t *testing.T) {
-	// Two captures of the same original map should diverge after .set on one.
 	src := `
 let original = Map.of("x", 1)
 let branchA  = original.set("a", 100)
@@ -1636,8 +1503,6 @@ func TestBuiltin_MapOf_ObjectArg(t *testing.T) {
 func TestBuiltin_MapOf_ObjectArg_PreservesFieldDeclarationOrder(t *testing.T) {
 	v := evalOK(t, `Map.of({ a: 1, b: 2, c: 3 })`)
 	mv := v.(*MapVal)
-	// Just assert all keys made it; ObjectLiteral uses a map internally so
-	// strict declaration order isn't guaranteed today.
 	keys := map[string]bool{}
 	for _, k := range mv.Order {
 		keys[k] = true
@@ -1681,8 +1546,6 @@ to_string(m.id) + " " + m.label
 }
 
 func TestInterp_BareObjectLiteral_AsLogFieldsArg(t *testing.T) {
-	// Smoke-test that a bare literal is accepted as an argument; we just want
-	// no parse/typecheck error and a printable result.
 	src := `to_string({ k: 1 })`
 	v := evalOK(t, src)
 	_, ok := v.(*StringVal)
@@ -1690,7 +1553,6 @@ func TestInterp_BareObjectLiteral_AsLogFieldsArg(t *testing.T) {
 }
 
 func TestInterp_BareObjectLiteral_EmptyStillBlock(t *testing.T) {
-	// `{}` keeps its existing semantics (empty block → nil).
 	v := evalOK(t, `{}`)
 	_, ok := v.(*NilVal)
 	assert.True(t, ok, "empty {} should evaluate to NilVal, got %T", v)
@@ -1894,10 +1756,6 @@ b.measure()
 	assert.Equal(t, int64(10), evalInt(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// GROUP 21: Pipeline fault policies (Tests 133-136)
-// ---------------------------------------------------------------------------
-
 func TestInterp_Pipeline_OnErrorCapturesFailedItems(t *testing.T) {
 	src := `
 pipeline SafeDouble {
@@ -1913,7 +1771,6 @@ SafeDouble.run()
 	v := evalOK(t, src)
 	list, ok := v.(*ListVal)
 	require.True(t, ok, "expected ListVal, got %T (%s)", v, v.Inspect())
-	// Only successful items should be in the result
 	require.Len(t, list.Elements, 2)
 	assert.Equal(t, int64(4), list.Elements[0].(*IntVal).V)
 	assert.Equal(t, int64(8), list.Elements[1].(*IntVal).V)
@@ -1954,10 +1811,6 @@ Tracked.run()
 	require.Len(t, list.Elements, 5)
 	assert.Equal(t, int64(2), list.Elements[0].(*IntVal).V)
 }
-
-// ---------------------------------------------------------------------------
-// GROUP 22: Custom effect declarations (Tests 137-142)
-// ---------------------------------------------------------------------------
 
 func TestInterp_EffectDecl_Parses(t *testing.T) {
 	src := `
@@ -2086,16 +1939,11 @@ Robust.run()
 	v := evalOK(t, src)
 	list, ok := v.(*ListVal)
 	require.True(t, ok, "expected ListVal, got %T", v)
-	// Only non-error items: 10, 20, 30
 	require.Len(t, list.Elements, 3)
 	assert.Equal(t, int64(10), list.Elements[0].(*IntVal).V)
 	assert.Equal(t, int64(20), list.Elements[1].(*IntVal).V)
 	assert.Equal(t, int64(30), list.Elements[2].(*IntVal).V)
 }
-
-// =============================================================================
-// GROUP 23: Delegate keyword — composition (tests 143-147)
-// =============================================================================
 
 func TestInterp_Delegate_ForwardFieldAccess(t *testing.T) {
 	src := `
@@ -2296,10 +2144,6 @@ d.value
 	assert.Equal(t, int64(42), evalInt(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// Lambda Shorthand
-// ---------------------------------------------------------------------------
-
 func TestInterp_LambdaShorthand_Basic(t *testing.T) {
 	assert.Equal(t, int64(10), evalInt(t, `let double = fn(x: Int) => x * 2; double(5)`))
 }
@@ -2329,10 +2173,6 @@ add3(7)
 `
 	assert.Equal(t, int64(10), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// Spread/Rest Patterns
-// ---------------------------------------------------------------------------
 
 func TestInterp_LetDestructure_BasicList(t *testing.T) {
 	src := `
@@ -2398,10 +2238,6 @@ let b = [1, ...x, 2]
 	})
 }
 
-// ---------------------------------------------------------------------------
-// Export Keyword
-// ---------------------------------------------------------------------------
-
 func TestInterp_Export_FnDecl(t *testing.T) {
 	src := `
 export fn add(a: Int, b: Int) -> Int { a + b }
@@ -2417,10 +2253,6 @@ x
 `
 	assert.Equal(t, int64(42), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// Super Expression
-// ---------------------------------------------------------------------------
 
 func TestInterp_Super_AccessDelegateField(t *testing.T) {
 	src := `
@@ -2464,10 +2296,6 @@ s.get_super()
 	_, ok := v.(*NilVal)
 	assert.True(t, ok, "expected NilVal for super with no delegate")
 }
-
-// ---------------------------------------------------------------------------
-// Bytes Type
-// ---------------------------------------------------------------------------
 
 func TestInterp_Bytes_FromString(t *testing.T) {
 	src := `
@@ -2591,10 +2419,6 @@ func TestInterp_BuiltinError_InvalidHex_Panics(t *testing.T) {
 	}, "expected panic for invalid hex")
 }
 
-// ---------------------------------------------------------------------------
-// While Loop
-// ---------------------------------------------------------------------------
-
 func TestInterp_While_Countdown(t *testing.T) {
 	src := `
 mut n = 5
@@ -2666,10 +2490,6 @@ count
 `
 	assert.Equal(t, int64(9), evalInt(t, src))
 }
-
-// ---------------------------------------------------------------------------
-// String Builtins
-// ---------------------------------------------------------------------------
 
 func TestInterp_Builtin_Join(t *testing.T) {
 	assert.Equal(t, "a-b-c", evalString(t, `join(["a", "b", "c"], "-")`))
@@ -2818,10 +2638,6 @@ func TestInterp_Builtin_Repeat(t *testing.T) {
 	assert.Equal(t, "abcabcabc", evalString(t, `repeat("abc", 3)`))
 }
 
-// ---------------------------------------------------------------------------
-// List Higher-Order Builtins
-// ---------------------------------------------------------------------------
-
 func TestInterp_Builtin_Map(t *testing.T) {
 	src := `map([1, 2, 3], fn(x: Int) -> Int { x * 2 })`
 	v := evalOK(t, src)
@@ -2963,10 +2779,6 @@ func TestInterp_Builtin_Reverse_List(t *testing.T) {
 	assert.Equal(t, int64(1), list.Elements[2].(*IntVal).V)
 }
 
-// ---------------------------------------------------------------------------
-// Math Builtins
-// ---------------------------------------------------------------------------
-
 func TestInterp_Builtin_Floor(t *testing.T) {
 	assert.Equal(t, int64(3), evalInt(t, `floor(3.7)`))
 	assert.Equal(t, int64(-4), evalInt(t, `floor(-3.2)`))
@@ -3005,10 +2817,6 @@ func TestInterp_Builtin_MathE(t *testing.T) {
 	require.True(t, ok)
 	assert.InDelta(t, 2.71828182, fv.V, 0.0001)
 }
-
-// ---------------------------------------------------------------------------
-// Map Type
-// ---------------------------------------------------------------------------
 
 func TestInterp_Map_New(t *testing.T) {
 	src := `let m = Map.new()
@@ -3148,10 +2956,6 @@ to_string(m)
 	assert.Equal(t, "{x: 42}", evalString(t, src))
 }
 
-// ---------------------------------------------------------------------------
-// env() Builtin
-// ---------------------------------------------------------------------------
-
 func TestInterp_Builtin_Env_ReturnsValue(t *testing.T) {
 	t.Setenv("YORU_TEST_KEY", "test_value")
 	assert.Equal(t, "test_value", evalString(t, `env("YORU_TEST_KEY")`))
@@ -3168,10 +2972,6 @@ func TestInterp_Builtin_Env_WithNullCoalesce(t *testing.T) {
 	_ = os.Unsetenv("YORU_MISSING_PORT")
 	assert.Equal(t, "8080", evalString(t, `env("YORU_MISSING_PORT") ?? "8080"`))
 }
-
-// ---------------------------------------------------------------------------
-// range(lo, hi) — two-arg form (Tier 1 GAPS.md)
-// ---------------------------------------------------------------------------
 
 func TestBuiltin_Range_TwoArg_AscendingRange(t *testing.T) {
 	v := evalOK(t, `range(2, 6)`)
@@ -3218,8 +3018,6 @@ func TestBuiltin_Range_ThreeArgs_Errors(t *testing.T) {
 	evalRuntimeError(t, `range(1, 2, 3)`, "range() takes 1 or 2 arguments")
 }
 
-// Session 35 / GAPS Tier 3: `Int += non-numeric` must be a loud runtime
-// error, not a silent no-op that leaves the accumulator unchanged.
 func TestInterp_CompoundAssign_IntPlusNonNumeric_Panics(t *testing.T) {
 	src := `
 mut total = 0

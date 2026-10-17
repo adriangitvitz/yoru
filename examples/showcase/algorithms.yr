@@ -1,7 +1,4 @@
-// Classic algorithms in Yoru
-// Demonstrates: while, filter, flatten, sort, higher-order functions
 
-// Quicksort using filter + flatten
 fn quicksort(items: [Int]) -> [Int] {
     if len(items) <= 1 {
         return items
@@ -13,7 +10,6 @@ fn quicksort(items: [Int]) -> [Int] {
     flatten([quicksort(less), [pivot], quicksort(greater)])
 }
 
-// Binary search using while
 fn binary_search(sorted: [Int], target: Int) -> Int {
     mut lo = 0
     mut hi = len(sorted) - 1
@@ -32,7 +28,6 @@ fn binary_search(sorted: [Int], target: Int) -> Int {
     return -1
 }
 
-// Fibonacci using while
 fn fibonacci(n: Int) -> Int {
     if n <= 1 { return n }
     mut a = 0
@@ -47,7 +42,6 @@ fn fibonacci(n: Int) -> Int {
     b
 }
 
-// --- Demos ---
 
 let unsorted = [38, 27, 43, 3, 9, 82, 10]
 let sorted = quicksort(unsorted)
@@ -59,7 +53,6 @@ println("Found 27 at index: " + to_string(idx))
 let fib10 = fibonacci(10)
 println("Fibonacci(10) = " + to_string(fib10))
 
-// Map + reduce: sum of squares
 let nums = [1, 2, 3, 4, 5]
 let squares = map(nums, fn(x: Int) -> Int { x * x })
 let sum_sq = reduce(squares, 0, fn(acc: Int, x: Int) -> Int { acc + x })

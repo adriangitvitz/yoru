@@ -14,23 +14,13 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// HTTPProvider implements the HTTP effect namespace: HTTP.get / HTTP.post
-// using a Go *http.Client. Returns a Response { status, headers, body }
-// object on the wire, and Result.Err on transport failures (timeout,
-// malformed URL, connection refused) so callers can use ?? or pattern
-// matching to recover.
 type HTTPProvider struct {
 	Client    *http.Client
-	UserAgent string // sent as User-Agent header on every request
+	UserAgent string
 }
 
-// DefaultUserAgent is what HTTPProvider sends if UserAgent is empty.
-// Some APIs (notably Wikimedia) reject Go's default "Go-http-client/1.1".
 const DefaultUserAgent = "yoru/0.1 (+https://github.com/adriangitvitz/yoru)"
 
-// NewHTTPProvider constructs an HTTP provider with a default 30-second
-// timeout. Production callers can build their own *http.Client and pass it
-// via the Client field for more control (proxies, transports, etc.).
 func NewHTTPProvider() *HTTPProvider {
 	return &HTTPProvider{
 		Client: &http.Client{Timeout: 30 * time.Second},
@@ -85,10 +75,6 @@ func (p *HTTPProvider) Methods() map[string]interpreter.Value {
 				return p.doRequest("POST", urlStr.V, body, headers), nil
 			},
 		},
-		// HTTP.client({ ca: "...", cert: "...", key: "..." }) builds a
-		// TLS-configured client handle (get/post) — the same handle
-		// pattern as DB.transaction's tx. There is deliberately NO
-		// insecure_skip_verify: verification failures must fail.
 		"client": &interpreter.BuiltinVal{
 			Name: "HTTP.client",
 			Fn: func(args []interpreter.Value) (interpreter.Value, error) {
@@ -109,8 +95,6 @@ func (p *HTTPProvider) Methods() map[string]interpreter.Value {
 	}
 }
 
-// buildTLSClient translates the Yoru options object into an *http.Client.
-// Returns (nil, Result.Err value) on any config problem.
 func (p *HTTPProvider) buildTLSClient(opts *interpreter.ObjectVal) (*http.Client, interpreter.Value) {
 	var caPath, certPath, keyPath string
 	for k, v := range opts.Fields {
@@ -173,8 +157,6 @@ func (p *HTTPProvider) buildTLSClient(opts *interpreter.ObjectVal) (*http.Client
 	}, nil
 }
 
-// makeClientHandle wraps a configured *http.Client as the Yoru-visible
-// handle with get/post mirroring HTTP.get / HTTP.post.
 func (p *HTTPProvider) makeClientHandle(client *http.Client) *interpreter.ObjectVal {
 	return &interpreter.ObjectVal{
 		TypeName: "HTTPClient",
@@ -227,8 +209,6 @@ func (p *HTTPProvider) makeClientHandle(client *http.Client) *interpreter.Object
 	}
 }
 
-// parseHeadersArg pulls an optional headers Map at args[idx]. Returns
-// (nil, nil) when not provided; (nil, errValue) when present but malformed.
 func parseHeadersArg(args []interpreter.Value, idx int) (map[string]string, interpreter.Value) {
 	if len(args) <= idx {
 		return nil, nil
@@ -251,7 +231,6 @@ func parseHeadersArg(args []interpreter.Value, idx int) (map[string]string, inte
 	return out, nil
 }
 
-// doRequest performs the HTTP call with the provider's default client.
 func (p *HTTPProvider) doRequest(method, url, body string, extraHeaders map[string]string) interpreter.Value {
 	client := p.Client
 	if client == nil {
@@ -260,12 +239,6 @@ func (p *HTTPProvider) doRequest(method, url, body string, extraHeaders map[stri
 	return p.doRequestWith(client, method, url, body, extraHeaders)
 }
 
-// doRequestWith performs the HTTP call with an explicit client and shapes
-// the result. extraHeaders, when non-nil, is merged into the request after
-// the default User-Agent. Caller-supplied User-Agent wins via standard map
-// override. TLS verification failures get their own error kind so callers
-// can distinguish "the network is down" from "this peer is not who it
-// claims to be" — the latter must never be retried blindly.
 func (p *HTTPProvider) doRequestWith(client *http.Client, method, url, body string, extraHeaders map[string]string) interpreter.Value {
 	var bodyReader io.Reader
 	if body != "" {
@@ -277,7 +250,6 @@ func (p *HTTPProvider) doRequestWith(client *http.Client, method, url, body stri
 		return httpErr("http_request_failed", fmt.Sprintf("build request: %s", err))
 	}
 
-	// Some APIs (Wikimedia, GitHub, etc.) require a non-default User-Agent.
 	ua := p.UserAgent
 	if ua == "" {
 		ua = DefaultUserAgent
@@ -305,15 +277,12 @@ func (p *HTTPProvider) doRequestWith(client *http.Client, method, url, body stri
 	return buildResponse(resp.StatusCode, resp.Header, string(respBody))
 }
 
-// buildResponse returns the Response object Yoru code sees.
 func buildResponse(status int, header http.Header, body string) interpreter.Value {
 	headersMap := &interpreter.MapVal{
 		Entries: make(map[string]interpreter.Value),
 		Order:   nil,
 	}
 	for k, vs := range header {
-		// Multi-value headers are joined with a comma — matches Go's
-		// http.Header.Get convention and avoids a List-of-List shape.
 		joined := strings.Join(vs, ", ")
 		headersMap.Entries[k] = &interpreter.StringVal{V: joined}
 		headersMap.Order = append(headersMap.Order, k)
@@ -329,9 +298,6 @@ func buildResponse(status int, header http.Header, body string) interpreter.Valu
 	}
 }
 
-// httpErr constructs a Result.Err with a structured kind/message. Mirrors
-// the makeErrResult helper in the interpreter package, kept local to avoid
-// exporting an internal helper just for stdlib.
 func httpErr(kind, message string) interpreter.Value {
 	errObj := &interpreter.ObjectVal{
 		TypeName: "Error",

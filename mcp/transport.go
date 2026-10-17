@@ -7,18 +7,10 @@ import (
 	"os"
 )
 
-// ServeStdio runs the MCP server over stdin/stdout.
 func (s *Server) ServeStdio() error {
 	return s.ServeStdioWithReaderWriter(os.Stdin, os.Stdout)
 }
 
-// ServeStdioWithReaderWriter runs the MCP server over arbitrary reader/writer.
-// Uses newline-delimited JSON (one JSON-RPC message per line).
-//
-// All writes — inbound responses AND outbound notifications — flow
-// through the server's Publisher channel and are drained by a single
-// goroutine. This is what prevents stdout byte-interleave when, e.g.,
-// a tool's body calls `mcp_notify` mid-response.
 func (s *Server) ServeStdioWithReaderWriter(r io.Reader, w io.Writer) error {
 	drainerDone := make(chan struct{})
 	go func() {
@@ -31,7 +23,7 @@ func (s *Server) ServeStdioWithReaderWriter(r io.Reader, w io.Writer) error {
 	}()
 
 	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 1024*1024), 1024*1024) // 1MB buffer
+	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 
 	for scanner.Scan() {
 		line := scanner.Bytes()
@@ -41,7 +33,6 @@ func (s *Server) ServeStdioWithReaderWriter(r io.Reader, w io.Writer) error {
 
 		var req Request
 		if err := json.Unmarshal(line, &req); err != nil {
-			// Invalid JSON — send parse error
 			resp := &Response{
 				JSONRPC: "2.0",
 				ID:      nil,
@@ -54,7 +45,6 @@ func (s *Server) ServeStdioWithReaderWriter(r io.Reader, w io.Writer) error {
 
 		resp := s.HandleRequest(&req)
 		if resp == nil {
-			// Notification — no response
 			continue
 		}
 

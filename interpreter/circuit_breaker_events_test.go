@@ -8,20 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Breaker transition events (agent-observability, design D4): every state
-// transition fires the onTransition hook with the breaker name and
-// from→to states. A nil hook is always safe.
-//
-// Synchronization note: release() is fire-and-forget and the hook fires
-// from the breaker goroutine, so each test synchronizes by making a
-// follow-up acquire() whose REPLY happens-after the goroutine processed
-// all earlier releases. The reply channel receive is the barrier — no
-// sleeps.
 
-// cbRecorder collects transition events with a channel-based wait so tests
-// can block until N events have fired (the hook runs on the breaker
-// goroutine before its next reply, so waiting on the next acquire reply is
-// sufficient; this recorder additionally gives a direct barrier).
 type cbRecorder struct {
 	events chan string
 }
@@ -31,7 +18,6 @@ func newCBRecorder(n int) *cbRecorder {
 }
 
 func (r *cbRecorder) hook(name, from, to string) {
-	// Never block the breaker goroutine: buffered channel, drop on full.
 	select {
 	case r.events <- from + "->" + to:
 	default:
@@ -61,7 +47,7 @@ func TestCircuitBreaker_OnTransition_NilHookIsSafe(t *testing.T) {
 
 	d := b.acquire()
 	require.Equal(t, bdProceed, d.kind)
-	b.release(d.isProbe, false) // failure #1 → open
+	b.release(d.isProbe, false)
 
 	next := b.acquire()
 	assert.Equal(t, bdReject, next.kind)
@@ -72,18 +58,14 @@ func TestCircuitBreaker_OnTransition_ClosedToOpen(t *testing.T) {
 	rec := newCBRecorder(2)
 	b.onTransition = rec.hook
 
-	// Failure 1: still closed.
 	d := b.acquire()
 	require.Equal(t, bdProceed, d.kind)
 	b.release(d.isProbe, false)
 
-	// Failure 2: hits threshold → closed→open.
 	d = b.acquire()
 	require.Equal(t, bdProceed, d.kind)
 	b.release(d.isProbe, false)
 
-	// While open, acquires are rejected — and this acquire's reply is the
-	// barrier proving the goroutine processed both releases.
 	assert.Equal(t, bdReject, b.acquire().kind)
 
 	rec.expect(t, "closed->open")
@@ -95,16 +77,13 @@ func TestCircuitBreaker_OnTransition_OpenToClosedViaProbe(t *testing.T) {
 	b.onTransition = rec.hook
 
 	d := b.acquire()
-	b.release(d.isProbe, false) // closed→open
-	assert.Equal(t, bdReject, b.acquire().kind) // drain + barrier
+	b.release(d.isProbe, false)
+	assert.Equal(t, bdReject, b.acquire().kind)
 
-	// Cooldown elapses → next acquire is a probe (open→probe_in_flight).
 	b.clock.(*FakeClock).Advance(31 * time.Second)
 	d = b.acquire()
 	require.True(t, d.isProbe)
 
-	// Probe succeeds → probe_in_flight→closed. The next acquire (a plain
-	// proceed in the closed state) is the barrier.
 	b.release(d.isProbe, true)
 	assert.Equal(t, bdProceed, b.acquire().kind)
 
@@ -117,14 +96,14 @@ func TestCircuitBreaker_OnTransition_ProbeFailsBackToOpen(t *testing.T) {
 	b.onTransition = rec.hook
 
 	d := b.acquire()
-	b.release(d.isProbe, false) // closed→open
-	assert.Equal(t, bdReject, b.acquire().kind) // drain + barrier
+	b.release(d.isProbe, false)
+	assert.Equal(t, bdReject, b.acquire().kind)
 
 	b.clock.(*FakeClock).Advance(11 * time.Second)
-	d = b.acquire() // probe
+	d = b.acquire()
 	require.True(t, d.isProbe)
-	b.release(d.isProbe, false) // probe_in_flight→open
-	assert.Equal(t, bdReject, b.acquire().kind) // drain + barrier
+	b.release(d.isProbe, false)
+	assert.Equal(t, bdReject, b.acquire().kind)
 
 	rec.expect(t, "closed->open", "open->probe_in_flight", "probe_in_flight->open")
 }
@@ -136,10 +115,10 @@ func TestCircuitBreaker_OnTransition_ResetReportsOpenToClosed(t *testing.T) {
 
 	d := b.acquire()
 	require.Equal(t, bdProceed, d.kind)
-	b.release(d.isProbe, false) // closed→open
-	assert.Equal(t, bdReject, b.acquire().kind) // drain + barrier
+	b.release(d.isProbe, false)
+	assert.Equal(t, bdReject, b.acquire().kind)
 
-	b.reset() // open→closed (synchronous)
+	b.reset()
 
 	rec.expect(t, "closed->open", "open->closed")
 }

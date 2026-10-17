@@ -107,10 +107,6 @@ func (a *Agent) Run(userPrompt string) (string, error) {
 	return "", fmt.Errorf("agent exceeded max_turns (%d)", maxTurns)
 }
 
-// augmentSystemPromptWithSchema appends a "respond in JSON matching this
-// shape" instruction so providers without native structured output still
-// see the contract. Native paths (OpenAI response_format, Anthropic
-// forced-tool) can layer on top later without changing this fallback.
 func augmentSystemPromptWithSchema(system string, schema *OutputSchema) string {
 	schemaJSON, err := json.MarshalIndent(schema, "", "  ")
 	if err != nil {
@@ -121,19 +117,8 @@ func augmentSystemPromptWithSchema(system string, schema *OutputSchema) string {
 	return strings.TrimSpace(system) + hint
 }
 
-// fencedJSON matches the JSON payload inside ```json ... ``` or ``` ... ```
-// fences — some providers wrap structured responses for readability.
 var fencedJSON = regexp.MustCompile("(?s)```(?:json)?\\s*(\\{.*?\\})\\s*```")
 
-// validateAgainstSchema parses text as JSON (stripping markdown fences if
-// present) and checks every Required field is present. Returns the
-// cleaned JSON text on success.
-//
-// Field type checking is deliberately loose — presence is what matters
-// for the cross-agent contract, and JSON's int-vs-float distinction is
-// fuzzy enough that strict checking creates more friction than it saves.
-// A future pass can add per-property type checks if real schema-drift
-// bugs show up in practice.
 func validateAgainstSchema(text string, schema *OutputSchema) (string, error) {
 	candidate := strings.TrimSpace(text)
 	if m := fencedJSON.FindStringSubmatch(candidate); len(m) == 2 {
@@ -234,7 +219,6 @@ func truncate(s string, n int) string {
 	return s[:n] + "...[truncated]"
 }
 
-// extractText returns the concatenated text from content blocks.
 func extractText(content []ContentBlock) string {
 	var text strings.Builder
 	for _, block := range content {

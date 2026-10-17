@@ -7,10 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The error-kind registry is the single source of truth for the documented
-// taxonomy (D5). These tests keep it honest: sorted, unique, and every
-// agent-bridge makeErrResult call site's kind present.
-
 func TestErrorKindRegistry_SortedAndUnique(t *testing.T) {
 	seen := map[string]bool{}
 	for i, k := range AgentBridgeErrorKinds {

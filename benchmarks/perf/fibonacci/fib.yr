@@ -1,4 +1,3 @@
-// Fibonacci benchmark — recursive fib(30)
 
 fn fib(n: Int) -> Int {
   if n <= 1 {

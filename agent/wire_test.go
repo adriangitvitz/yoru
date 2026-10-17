@@ -13,7 +13,6 @@ import (
 )
 
 func TestWireDump_NilSink_WritesNothing(t *testing.T) {
-	// Default state: no sink installed, DumpWire must be a no-op (no panic).
 	saved := wireSink
 	defer func() { wireSink = saved }()
 	SetWireDumpSink(nil)
@@ -54,7 +53,6 @@ func TestWireDump_SinkToFile_WritesJSONLDirectionAndPayload(t *testing.T) {
 	assert.Contains(t, lines[0], `"model":"test"`, "raw payload bytes preserved")
 	assert.Contains(t, lines[1], `"choices":[]`)
 
-	// ts must be present and RFC3339-parseable.
 	for _, line := range lines {
 		var entry map[string]any
 		require.NoError(t, json.Unmarshal([]byte(line), &entry))

@@ -1,18 +1,4 @@
-// Travel Briefing Agent — REAL agentic workflow
-//
-// What this exercises end-to-end:
-//   - Tier F: spawn AgentName() + .chat(prompt) drives a real LLM via OpenRouter
-//   - Tier G: HTTP.get against live public APIs (Wikipedia, exchangerate.host)
-//   - Tier H: SendBriefingEmail is capability-gated (.send_email) — denied
-//             without with_capability(...) scope
-//   - Tier A: failures (network, missing data) propagate as Result.Err
-//   - Tier E: match guards branch on response shape
-//
-// Run with:  OPENROUTER_API_KEY=... yoru run examples/realworld/travel_briefing.yr
 
-// ---------------------------------------------------------------------------
-// Tools — each one is the "atomic" capability the agent can invoke.
-// ---------------------------------------------------------------------------
 
 tool WikipediaLookup {
   description: "Look up a place, person, or topic on Wikipedia and return a short factual summary. Use the canonical English title (e.g. 'Tokyo' or 'Mount_Fuji'). Returns the first ~500 chars of the summary."
@@ -72,8 +58,6 @@ tool FxRate {
   }
 }
 
-// Authority-only permission-capability grant (Session 35); gates the
-// privileged SendBriefingEmail tool, granted at runtime via with_capability.
 capability send_email {}
 
 tool SendBriefingEmail {
@@ -87,17 +71,12 @@ tool SendBriefingEmail {
   capability: .send_email
   effect: []
   fn run(self, i: SendBriefingEmail.Input) -> String {
-    // In a real deployment this would call an SMTP/SES provider. For this
-    // demo we just log what would have been sent.
     println("[email] to=" + i.to + " subject=" + i.subject)
     println("[email] body=" + i.body)
     "email queued"
   }
 }
 
-// ---------------------------------------------------------------------------
-// Agent — the LLM-driven reasoning loop.
-// ---------------------------------------------------------------------------
 
 agent TravelAssistant {
   model: "anthropic/claude-sonnet-4.5"
@@ -109,14 +88,10 @@ agent TravelAssistant {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Driver — three realistic interactions exercising every Yoru primitive.
-// ---------------------------------------------------------------------------
 
 fn main() {
   let assistant = spawn TravelAssistant()
 
-  // Scenario 1: simple fact-gathering, no sensitive action.
   println("")
   println("=== Scenario 1: destination briefing ===")
   let p1 = "I'm visiting Tokyo next week. Give me a 3-sentence briefing covering what the city is, and the current USD to JPY exchange rate."
@@ -127,9 +102,6 @@ fn main() {
     Ok(t1) => println(t1)
   }
 
-  // Scenario 2: explicit email request WITHOUT the .send_email capability in
-  // scope. The agent will attempt SendBriefingEmail and see Result.Err —
-  // it should explain to the user that emailing is not permitted right now.
   println("")
   println("=== Scenario 2: email requested but capability NOT granted ===")
   let p2 = "Email a one-paragraph briefing about Kyoto to me@example.com."
@@ -140,8 +112,6 @@ fn main() {
     Ok(t2) => println(t2)
   }
 
-  // Scenario 3: same prompt, but inside with_capability(...). The agent's
-  // SendBriefingEmail call now succeeds.
   let _done = with_capability("send_email", fn() => {
     println("")
     println("=== Scenario 3: email requested WITH capability granted ===")

@@ -8,13 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Match no-match diagnostics (GAPS Tier 5, step 1): a match expression
-// whose subject matches no arm must PANIC with a runtime error naming the
-// subject type — never silently evaluate to NilVal. This converts the
-// tool-output-shape trap (bare `output: Type` tools return the raw value,
-// so matching against Result.Ok silently matched nothing) into an
-// immediate, located diagnostic.
-
 func matchNoMatchPanic(t *testing.T, src string, wantSubstrings ...string) {
 	t.Helper()
 	defer func() {
@@ -78,7 +71,6 @@ match r {
 `, "match expression matched no arm")
 }
 
-// makeErrResultForTest builds a canonical Error object for the Err variant.
 func makeErrResultForTest() Value {
 	return &ObjectVal{
 		TypeName: "Error",

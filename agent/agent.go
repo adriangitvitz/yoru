@@ -4,13 +4,10 @@ import (
 	"github.com/adriangitvitz/yoru/tool"
 )
 
-// LLMClient abstracts communication with an LLM provider.
 type LLMClient interface {
-	// Complete sends a completion request and returns the response.
 	Complete(req CompletionRequest) (CompletionResponse, error)
 }
 
-// CompletionRequest is sent to the LLM.
 type CompletionRequest struct {
 	Model     string
 	System    string
@@ -19,43 +16,31 @@ type CompletionRequest struct {
 	MaxTokens int
 }
 
-// Message is a conversation message (user, assistant, or tool result).
 type Message struct {
-	Role    string         // "user", "assistant"
-	Content []ContentBlock // text or tool_use or tool_result blocks
+	Role    string
+	Content []ContentBlock
 }
 
-// ContentBlock is one piece of content in a message.
 type ContentBlock struct {
-	Type string // "text", "tool_use", "tool_result"
+	Type string
 
-	// For type="text"
 	Text string
 
-	// For type="tool_use"
 	ToolUseID string
 	ToolName  string
-	Input     string // JSON string
+	Input     string
 
-	// For type="tool_result"
 	ToolResultID string
 	Content      string
 	IsError      bool
 }
 
-// CompletionResponse is returned by the LLM.
 type CompletionResponse struct {
 	Content    []ContentBlock
-	StopReason string // "end_turn", "tool_use", "max_tokens"
-	// Usage reports the per-request token cost. Zero values when the
-	// provider doesn't report usage. The Run loop accumulates these
-	// across turns and exposes the total via Agent.LastUsage.
-	Usage TokenUsage
+	StopReason string
+	Usage      TokenUsage
 }
 
-// TokenUsage mirrors the {input,output} cost fields most providers
-// return. Separate prompt and completion makes it easy to spot
-// imbalanced runs (e.g. lots of context vs. lots of generation).
 type TokenUsage struct {
 	InputTokens  int
 	OutputTokens int
@@ -77,39 +62,26 @@ type AgentConfig struct {
 	MeshBudget         *Budget
 }
 
-// OutputSchema describes the structured response shape an agent must
-// produce. Mirrors tool.OutputSchema but kept as a distinct type so the
-// agent surface can evolve independently (e.g. streaming, confidence
-// metadata) without forcing changes on the tool side.
 type OutputSchema struct {
 	Type       string                    `json:"type"`
 	Properties map[string]OutputProperty `json:"properties"`
 	Required   []string                  `json:"required"`
 }
 
-// OutputProperty is one field in an OutputSchema.
 type OutputProperty struct {
 	Type        string `json:"type"`
 	Description string `json:"description,omitempty"`
 }
 
-// Agent is an LLM-backed reasoning loop that can call tools.
 type Agent struct {
-	Config   AgentConfig
-	Client   LLMClient
-	Registry *tool.Registry
-	// Debug, when true, writes a one-line trace per tool call to
-	// stderr. Useful while wiring the loop; off by default.
-	Debug bool
-	// LastUsage holds the accumulated token usage from the most recent
-	// Run call. Zero values when no provider returned usage data.
+	Config    AgentConfig
+	Client    LLMClient
+	Registry  *tool.Registry
+	Debug     bool
 	LastUsage TokenUsage
-	// LastTurns counts how many LLM completion requests the most recent
-	// Run made. Together with LastUsage, callers can characterize a run.
 	LastTurns int
 }
 
-// NewAgent creates a new agent with the given config and client.
 func NewAgent(config AgentConfig, client LLMClient, registry *tool.Registry) *Agent {
 	return &Agent{
 		Config:   config,

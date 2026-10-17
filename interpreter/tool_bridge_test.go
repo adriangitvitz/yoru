@@ -10,12 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// JSON→Yoru bridge: when a tool input is typed as an object, an enum, or
-// a list of either, an LLM-shaped JSON argument must reconstruct the
-// matching Yoru value (ObjectVal / EnumVal / ListVal) before `fn run`
-// observes it. Pairs with the tool/ schema generator that advertises
-// those types to the model.
-
 func toolBridgeInterp(t *testing.T, src string) *Interpreter {
 	t.Helper()
 	interp := NewInterpreter()
@@ -164,10 +158,6 @@ tool TotalQty {
 	assert.Equal(t, "10", result)
 }
 
-// The interpreter now exposes a resolver to tool.FromASTWithResolver, so
-// tool.input_schema() returns the nested shape for object/enum-typed
-// inputs instead of the legacy "string" fallback.
-
 func TestToolBridge_InputSchemaReflectsObjectStructure(t *testing.T) {
 	src := `
 object Customer { name: String, tier: String }
@@ -221,9 +211,6 @@ tool Patch {
 	assert.Len(t, anyOf, 2, "PatchOp has two variants")
 }
 
-// Sanity: schema generator's exported entry continues to satisfy the
-// TypeResolver contract through the interpreter's adapter (catches
-// silent regression if someone unwires the resolver from FromAST callers).
 func TestToolBridge_SchemaAdapterImplementsTypeResolver(t *testing.T) {
 	var _ tool.TypeResolver = (*interpTypeResolver)(nil)
 }

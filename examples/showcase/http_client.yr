@@ -1,9 +1,3 @@
-// HTTP Effect — first-class HTTP calls from Yoru code
-//
-// Tier G change: HTTP.get / HTTP.post are now real builtins backed by Go's
-// net/http. Responses arrive as Response { status, headers, body } objects.
-// Transport failures (bad URL, timeout, connection refused) come back as
-// Result.Err{kind: "http_request_failed"} so ?? supplies a fallback.
 
 fn classify_status(code: Int) -> String {
   match code {
@@ -17,8 +11,6 @@ fn classify_status(code: Int) -> String {
 
 fn fetch_summary(url: String) effect [HTTP] {
   let resp = HTTP.get(url)
-  // resp is either a Response object or Result.Err on transport failure.
-  // The match-guard form lets us branch on status without first unwrapping.
   match resp {
     Err(_) => println("network error: " + url)
     r => {
@@ -29,7 +21,4 @@ fn fetch_summary(url: String) effect [HTTP] {
   }
 }
 
-// httpbin echoes JSON of what it received — a stable test endpoint.
-// Top-level statements run with all installed effects in scope, so we
-// can call fetch_summary directly without a handle() wrapper here.
 fetch_summary("https://httpbin.org/get")

@@ -5,15 +5,6 @@ import (
 	"github.com/pmezard/go-difflib/difflib"
 )
 
-// DiffProvider implements the Diff effect namespace. Backed by
-// go-difflib, which already ships in the module graph as a testify
-// transitive dep — importing it here promotes it to a direct dep
-// without adding new third-party code.
-//
-// unified(a, b) produces a unified diff with a generic "file" header.
-// unified_named(a, b, path) takes an explicit path used in the
-// `a/<path>` / `b/<path>` header — what the LLM uses to anchor
-// the change to the file it just touched.
 type DiffProvider struct{}
 
 func (p *DiffProvider) EffectName() string { return "Diff" }

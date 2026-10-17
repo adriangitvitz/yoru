@@ -1,4 +1,3 @@
-// Persistent prefix trie using list storage
 fn trie_new() { [] }
 
 fn trie_insert(trie, word) {
@@ -23,7 +22,6 @@ fn starts_with(word, prefix) {
   }
 }
 
-// --- Demo ---
 let t0 = trie_new()
 let t1 = trie_insert(t0, "hello")
 let t2 = trie_insert(t1, "help")
@@ -36,6 +34,5 @@ print("search 'hero': " + to_string(trie_search(t3, "hero")))
 print("'hello' starts with 'hel': " + to_string(starts_with("hello", "hel")))
 print("'hello' starts with 'wor': " + to_string(starts_with("hello", "wor")))
 
-// Persistence: original trie unchanged
 print("original t0 has 'hello': " + to_string(trie_search(t0, "hello")))
 print("t3 has 'world': " + to_string(trie_search(t3, "world")))

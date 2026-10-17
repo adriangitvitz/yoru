@@ -1,23 +1,3 @@
-"""Yoru Python SDK — author a governed tool in Python that executes under the
-Yoru runtime (governance Item 7).
-
-A tool body written with this SDK performs NO effect directly: it calls
-``yoru.effects.<Namespace>.<method>(...)`` which sends a JSON-line request to
-the Yoru host over stdout and reads the result from stdin. The host runs each
-request through its effect gate (the tool's declared effect set + audit
-trail + native provider), so a Python tool is governed exactly like a native
-Yoru tool — a bare ``requests.get`` would reach the network directly and is
-therefore never used; only the proxied effect is available.
-
-Usage::
-
-    import yoru_sdk as yoru
-
-    def my_tool(inp):
-        return yoru.effects.Crypto.sha256(inp["text"])
-
-    yoru.run(my_tool)
-"""
 
 import json
 import sys
@@ -36,7 +16,7 @@ def _recv():
 
 
 class EffectDenied(Exception):
-    """Raised when the Yoru host denies an effect the tool did not declare."""
+    pass
 
 
 class _Namespace:
@@ -59,12 +39,10 @@ class _Effects:
         return _Namespace(namespace)
 
 
-# The single entry point a tool body uses to reach governed effects.
 effects = _Effects()
 
 
 def run(tool_fn):
-    """Read the invocation, run the tool body, and return its result."""
     invoke = _recv()
     if invoke.get("type") != "invoke":
         raise RuntimeError("expected an invoke message, got %r" % invoke.get("type"))

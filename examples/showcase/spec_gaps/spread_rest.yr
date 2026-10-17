@@ -1,5 +1,3 @@
-// Spread/Rest Patterns
-// Demonstrates list destructuring with rest capture and spread in list literals.
 
 fn sum(nums: [Int]) -> Int {
   mut total = 0
@@ -13,7 +11,6 @@ fn main() {
   println("=== Spread/Rest Patterns ===")
   println("")
 
-  // --- Destructuring ---
   println("-- List Destructuring --")
 
   let numbers = [10, 20, 30, 40, 50]
@@ -24,7 +21,6 @@ fn main() {
   println("rest    = " + to_string(rest))
   println("")
 
-  // Head/tail pattern — classic FP
   let items = ["alpha", "beta", "gamma", "delta"]
   let [head, ...tail] = items
   println("items = " + to_string(items))
@@ -32,14 +28,12 @@ fn main() {
   println("tail  = " + to_string(tail))
   println("")
 
-  // Exact destructure — no rest needed
   let coords = [100, 200, 300]
   let [x, y, z] = coords
   println("coords = " + to_string(coords))
   println("x = " + to_string(x) + ", y = " + to_string(y) + ", z = " + to_string(z))
   println("")
 
-  // Rest captures empty list when all elements are named
   let pair = [1, 2]
   let [a, b, ...remaining] = pair
   println("pair      = " + to_string(pair))
@@ -47,7 +41,6 @@ fn main() {
   println("remaining = " + to_string(remaining) + " (empty)")
   println("")
 
-  // --- Spread in List Literals ---
   println("-- Spread in List Literals --")
 
   let prefix = [1, 2, 3]
@@ -58,13 +51,11 @@ fn main() {
   println("combined = " + to_string(combined))
   println("")
 
-  // Spread empty list — no-op splice
   let empty = []
   let with_empty = [1, ...empty, 2, ...empty, 3]
   println("with_empty = " + to_string(with_empty) + " (empty spreads are no-ops)")
   println("")
 
-  // Spread + rest together: split and rejoin
   let data = [10, 20, 30, 40, 50]
   let [h, ...t] = data
   let reversed_ish = [...t, h]
@@ -73,7 +64,6 @@ fn main() {
   println("reversed_ish = " + to_string(reversed_ish) + " (tail + head)")
   println("")
 
-  // Practical: prepend/append patterns
   let base = [2, 3, 4]
   let prepended = [1, ...base]
   let appended = [...base, 5]
@@ -84,7 +74,6 @@ fn main() {
   println("wrapped   = " + to_string(wrapped))
   println("")
 
-  // Using spread result in computation
   let parts = [10, 20, 30]
   let all = [5, ...parts, 40, 50]
   println("sum([5, ...parts, 40, 50]) = " + to_string(sum(all)))

@@ -1,19 +1,9 @@
 package interpreter
 
-// Runtime subsystem benchmarks (Sprint 34, T8). Each benchmark runs a
-// self-contained Yoru program with a large inner-op count (so parse +
-// typecheck cost is amortized) and VERIFIES the program's result every
-// iteration — a performance win that breaks semantics must fail here,
-// not land silently. Baselines are recorded in benchmarks/README.md.
-//
-// Run: go test ./interpreter/ -bench BenchmarkRuntime -benchtime 5x -run ^$
-
 import (
 	"testing"
 )
 
-// runBenchProgram evaluates src b.N times, checks the final Int value,
-// and reports inner-ops/sec.
 func runBenchProgram(b *testing.B, src string, want int64, innerOps float64) {
 	b.Helper()
 	b.ReportAllocs()

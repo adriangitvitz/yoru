@@ -1,13 +1,7 @@
-// Actor Ask Timeout — Result.Err on timeout, not silent nil
-//
-// Tier A change: `actor.ask(Message)` now returns Result.Err{kind: "ask_timeout"}
-// when the actor doesn't reply in time. Callers can distinguish a real reply
-// from a timeout — previously both looked like NilVal.
 
 actor SlowLookup {
   state cache: Map = {}
   receive Get(key: String) -> String {
-    // Simulate a slow backend call.
     Time.sleep(2000)
     "result for " + key
   }
@@ -15,7 +9,6 @@ actor SlowLookup {
 
 fn lookup_with_fallback(key: String) -> String {
   let svc = spawn SlowLookup()
-  // If the ask times out (default 5s), the ?? gives us the cached fallback.
   svc.ask(Get(key: key)) ?? "(stale cache)"
 }
 

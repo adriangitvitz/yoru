@@ -1,13 +1,4 @@
-// ETL Pipeline + Actor — Pipeline DSL with actor aggregation
-//
-// Pipeline processes raw events through categorization and filtering.
-// An Aggregator actor tallies revenue vs losses from the results.
-//
-// Yoru advantage: Pipeline is a language primitive, not channel plumbing.
-// Each stage reads top-to-bottom. Combined with actor for aggregation.
 
-// Events as integers: positive = revenue, negative = loss
-// Pipeline filters out zeros (noise) and doubles the impact
 
 pipeline EventProcessor {
   source: List.of([100, -30, 0, 200, -50, 0, 125, 0])

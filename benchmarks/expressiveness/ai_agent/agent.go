@@ -5,8 +5,6 @@ import (
 	"fmt"
 )
 
-// --- Data types ---
-
 type Customer struct {
 	Name string `json:"name"`
 	Tier string `json:"tier"`
@@ -18,8 +16,6 @@ type OrderSummary struct {
 	Status string `json:"status"`
 }
 
-// --- Tool interface and JSON Schema ---
-
 type ToolInput map[string]any
 
 type Tool interface {
@@ -28,8 +24,6 @@ type Tool interface {
 	InputSchema() map[string]any
 	Run(input ToolInput) (any, error)
 }
-
-// --- LookupCustomer tool ---
 
 type LookupCustomerTool struct{}
 
@@ -52,8 +46,6 @@ func (t LookupCustomerTool) InputSchema() map[string]any {
 func (t LookupCustomerTool) Run(input ToolInput) (any, error) {
 	return Customer{Name: "Alice", Tier: "pro"}, nil
 }
-
-// --- SearchOrders tool ---
 
 type SearchOrdersTool struct{}
 
@@ -83,8 +75,6 @@ func (t SearchOrdersTool) Run(input ToolInput) (any, error) {
 	}, nil
 }
 
-// --- RefundOrder tool ---
-
 type RefundOrderTool struct{}
 
 func (t RefundOrderTool) Name() string { return "RefundOrder" }
@@ -110,8 +100,6 @@ func (t RefundOrderTool) Run(input ToolInput) (any, error) {
 	reason, _ := input["reason"].(string)
 	return fmt.Sprintf("Refund issued for %s: %s", orderID, reason), nil
 }
-
-// --- Tool Registry ---
 
 type ToolRegistry struct {
 	tools map[string]Tool
@@ -145,8 +133,6 @@ func (r *ToolRegistry) ListTools() []map[string]any {
 	return tools
 }
 
-// --- Agent config ---
-
 type AgentConfig struct {
 	Model        string
 	SystemPrompt string
@@ -154,8 +140,6 @@ type AgentConfig struct {
 	MaxTurns     int
 	BudgetTokens int
 }
-
-// --- MCP server skeleton ---
 
 type MCPServer struct {
 	Name      string
@@ -187,13 +171,11 @@ func (s *MCPServer) HandleCallTool(name string, args ToolInput) ([]byte, error) 
 }
 
 func main() {
-	// Build tool registry
 	registry := NewToolRegistry()
 	registry.Register(LookupCustomerTool{})
 	registry.Register(SearchOrdersTool{})
 	registry.Register(RefundOrderTool{})
 
-	// Direct tool invocation
 	customer, _ := registry.Call("LookupCustomer", ToolInput{"email": "alice@example.com"})
 	c := customer.(Customer)
 	fmt.Printf("Customer: %s (%s)\n", c.Name, c.Tier)

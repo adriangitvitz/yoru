@@ -179,11 +179,6 @@ func emitManifest(prog *parser.Program, mcpPins map[string]map[string]string, so
 	return 0
 }
 
-// buildCLI bakes a Yoru program into a standalone binary. The
-// resulting executable forwards its own os.Args[1:] into the Yoru
-// program's args() builtin, so flags and positional args land where
-// the script expects. LLM client selection mirrors `yoru run` so
-// `spawn AgentName()` works against the same env vars.
 func buildCLI(src, sourceFile, output, trustAnchor string) int {
 	if output == "" {
 		base := filepath.Base(sourceFile)
@@ -223,10 +218,6 @@ func buildMCP(interp *interpreter.Interpreter, src, sourceFile, output string) i
 		output = strings.TrimSuffix(base, ext)
 	}
 
-	// Flatten the typed notification AST into the simpler shape the
-	// template renders into Go source. We only need (name, []param)
-	// for the runtime publisher check — param type info already lives
-	// inside the embedded Yoru source for runtime validation.
 	type notifTmpl struct {
 		Name   string
 		Params []notifParamTmpl
@@ -247,8 +238,6 @@ func buildMCP(interp *interpreter.Interpreter, src, sourceFile, output string) i
 		Tools         []string
 		Notifications []notifTmpl
 	}{
-		// Backticks in the source would terminate the embedded Go raw-string
-		// literal early; split on backticks and reconstitute with concatenation.
 		Source:        escapeBackticks(src),
 		ServerName:    mcpDecl.ServerName,
 		Version:       mcpDecl.Version,
@@ -259,9 +248,6 @@ func buildMCP(interp *interpreter.Interpreter, src, sourceFile, output string) i
 	return generateAndBuild(mcpMainTemplate, templateData, "yoru-mcp-build-*", output, "MCP server")
 }
 
-// notifParamTmpl is the template-side view of one notification param.
-// Defined at package scope so buildMCP can refer to it without
-// re-declaring the anonymous struct.
 type notifParamTmpl struct {
 	Name string
 	Type string
@@ -284,7 +270,6 @@ func buildHTTP(interp *interpreter.Interpreter, src, sourceFile, output string) 
 		break
 	}
 
-	// Validate handler references
 	env := interp.Env()
 	for _, route := range serviceDecl.Routes {
 		if _, ok := env.Get(route.Handler); !ok {
@@ -310,10 +295,6 @@ func buildHTTP(interp *interpreter.Interpreter, src, sourceFile, output string) 
 	return generateAndBuild(httpMainTemplate, templateData, "yoru-http-build-*", output, "HTTP server")
 }
 
-// escapeBackticks makes user source safe to embed inside a Go raw-string
-// literal: any literal backtick is closed and rejoined via concatenation.
-//
-//	"a`b`c" -> "a" + "`" + "b" + "`" + "c"
 func escapeBackticks(s string) string {
 	if !strings.Contains(s, "`") {
 		return s
@@ -322,8 +303,6 @@ func escapeBackticks(s string) string {
 }
 
 func generateAndBuild(tmplStr string, data any, tmpPrefix, output, label string) int {
-	// Every generated binary gets the shared audit-trail snippet
-	// (close-governance-bypasses, D5): one constant, all three targets.
 	tmplStr = tmplStr + auditTemplateSnippet
 	yoruModPath := findYoruModPath()
 	if yoruModPath == "" {
@@ -377,10 +356,6 @@ replace github.com/adriangitvitz/yoru => %s
 		output = filepath.Join(cwd, output)
 	}
 
-	// Run `go mod tidy` so the temp module's go.sum picks up transitive
-	// dependencies (e.g., the redis client pulled in by stdlib). Without
-	// this, the build fails with "missing go.sum entry" when stdlib has
-	// any dep beyond the standard library.
 	tidy := exec.Command("go", "mod", "tidy")
 	tidy.Dir = tmpDir
 	tidy.Stderr = os.Stderr
@@ -401,19 +376,6 @@ replace github.com/adriangitvitz/yoru => %s
 	return 0
 }
 
-// findYoruModPath locates the yoru module root directory.
-//
-// Strategies, in order:
-//  1. $YORU_MOD_PATH — explicit override for installs where the binary
-//     lives outside the source tree (e.g. ~/.local/bin/yoru). Must
-//     point at a directory whose go.mod declares the yoru module;
-//     otherwise we fall through to the next strategy so a stale env
-//     var doesn't poison every build.
-//  2. Walk up from the executable location (works when yoru is run
-//     from inside a checkout).
-//  3. $GOPATH/src/github.com/adriangitvitz/yoru (legacy GOPATH layout).
-//  4. Walk up from the current working directory looking for a go.mod
-//     that references the yoru module.
 func findYoruModPath() string {
 	if env := strings.TrimSpace(os.Getenv("YORU_MOD_PATH")); env != "" {
 		if isYoruModRoot(env) {
@@ -421,7 +383,6 @@ func findYoruModPath() string {
 		}
 	}
 
-	// Try from the executable's location first
 	exe, err := os.Executable()
 	if err == nil {
 		dir := filepath.Dir(exe)
@@ -433,7 +394,6 @@ func findYoruModPath() string {
 		}
 	}
 
-	// Try from GOPATH
 	gopath := os.Getenv("GOPATH")
 	if gopath == "" {
 		gopath = filepath.Join(homeDir(), "go")
@@ -443,7 +403,6 @@ func findYoruModPath() string {
 		return modPath
 	}
 
-	// Try from current working directory
 	cwd, _ := os.Getwd()
 	dir := cwd
 	for range 10 {
@@ -464,9 +423,6 @@ func findYoruModPath() string {
 	return ""
 }
 
-// isYoruModRoot reports whether dir contains a go.mod that declares the
-// yoru module. Used to validate $YORU_MOD_PATH so a typo'd override
-// doesn't silently lock the build into a wrong path.
 func isYoruModRoot(dir string) bool {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
@@ -520,8 +476,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Keep json import live when no tools are declared (a notifications-only
-	// server is valid). The compiler would otherwise reject the import.
 	var _ = json.RawMessage(nil)
 
 	registry := tool.NewRegistry()
@@ -538,9 +492,6 @@ func main() {
 	}
 	{{end}}
 
-	// Declared outbound notifications (Session 30). The publisher
-	// enforces the method-name allowlist; runtime validation against
-	// the typed param shape happens inside the interpreter.
 	notifs := []mcp.MCPNotificationDef{
 		{{range .Notifications}}
 		{Name: "{{.Name}}", Params: []mcp.MCPNotificationParam{
@@ -557,9 +508,6 @@ func main() {
 		Notifications: notifs,
 	})
 
-	// Wire the publisher into the interpreter BEFORE starting any
-	// trigger goroutines or the stdio loop, so emits from any
-	// initialization-time code already have a transport.
 	interp.SetMCPPublisher(server.Publisher())
 	interp.StartTriggers()
 	defer interp.StopTriggers()
@@ -708,10 +656,6 @@ func main() {
 
 	interp.SetScriptArgs(os.Args[1:])
 
-	// Governance (Item 5): load + verify the signed manifest shipped beside
-	// this binary and bind it as the runtime enforcement ceiling. Fail closed
-	// (exit 4) on a missing, tampered, or version-incompatible manifest, or a
-	// trust-anchor mismatch — a governed binary does not run ungoverned.
 	exe, exeErr := os.Executable()
 	if exeErr != nil {
 		fmt.Fprintf(os.Stderr, "governance: cannot locate executable: %s\n", exeErr)

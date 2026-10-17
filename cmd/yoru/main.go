@@ -40,7 +40,7 @@ func main() {
 		}
 	case "build":
 		if len(os.Args) < 3 {
-			fmt.Fprintln(os.Stderr, "usage: yoru build --target <mcp|http> [--output <path>] <source.yr>")
+			fmt.Fprintln(os.Stderr, "usage: yoru build --target <mcp|http|cli> [--output <path>] <source.yr>")
 			code = 1
 		} else {
 			code = buildCmd(os.Args[2:])
@@ -72,10 +72,11 @@ func printUsage() {
 commands:
   run <file.yr>     Run a Yoru program
   check <file.yr>   Type-check a Yoru program
-  build             Build a target (--target mcp|http)
+  build             Build a binary (--target mcp|http|cli --output <path>)
   eval <file|dir>   Run eval declarations (--json <file>, --junit <file>)
   journal           Inspect an effect journal (journal verify|show <file>)
   audit             Inspect a governance trail (audit verify|show <file>)
+  mcp lock <file.yr> Pin imported MCP tools into yoru.mcp.lock (--update shows a diff)
   repl              Start interactive REPL
   fmt <file.yr>     Format a Yoru source file
   version           Print version information`)

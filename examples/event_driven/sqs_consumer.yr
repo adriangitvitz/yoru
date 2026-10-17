@@ -1,40 +1,4 @@
-// Real Broker Consumer — SQS-backed queue feeding the agent topology
-//
-// Shape:
-//
-//   external producer  ──→  SQS queue
-//                                │
-//                                ▼  (Yoru long-polls)
-//                          Worker actor (wraps ClassifierAgent)
-//                                │
-//                                ▼
-//                          Collector actor
-//                                │
-//                                ▼
-//                       SQS.delete_message (ack)
-//
-// SQS semantics: receive_message uses long polling (5s by default in the
-// provider; SQS max is 20s). A received message has its visibility hidden
-// for the visibility timeout (default 30s on a fresh queue). The message
-// becomes visible again automatically if you do not call delete_message
-// inside that window — that is SQS's at-least-once / DLQ-friendly
-// redelivery contract.
-//
-// Run against ElasticMQ locally:
-//
-//   docker run -d --name yoru-sqs -p 9324:9324 -p 9325:9325 \
-//     softwaremill/elasticmq-native
-//   export AWS_REGION=us-east-1
-//   export AWS_ACCESS_KEY_ID=test
-//   export AWS_SECRET_ACCESS_KEY=test
-//   export SQS_ENDPOINT_URL=http://127.0.0.1:9324
-//   export OPENROUTER_API_KEY=...
-//
-// Or against real AWS — drop SQS_ENDPOINT_URL and use real credentials.
 
-// ---------------------------------------------------------------------------
-// Agent + worker
-// ---------------------------------------------------------------------------
 
 agent ClassifierAgent {
   model: "anthropic/claude-sonnet-4.5"
@@ -63,8 +27,6 @@ actor Collector {
   receive Count -> Int { self.count }
 }
 
-// Acker centralizes delete_message calls so we have one place to add retry
-// or DLQ logic later.
 actor Acker {
   receive AckMsg(ack_id: String) {
     let res = SQS.delete_message(ack_id)
@@ -75,12 +37,8 @@ actor Acker {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 fn ensure_queue() -> String effect [SQS] {
-  // Create-if-missing. SQS create_queue is idempotent (returns existing URL).
   let url = SQS.create_queue("yoru-sqs-events")
   return to_string(url)
 }
@@ -93,8 +51,6 @@ fn seed_queue(url: String) effect [SQS] {
 }
 
 fn drain_queue(url: String, target: Actor) effect [SQS] {
-  // Long-poll until we see two consecutive empty responses (queue likely
-  // drained). A long-running worker would loop forever and never break.
   mut empty_count = 0
   while empty_count < 2 {
     let d = SQS.receive_message(url)
@@ -116,9 +72,6 @@ fn drain_queue(url: String, target: Actor) effect [SQS] {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Topology + driver
-// ---------------------------------------------------------------------------
 
 let cls_agent = spawn ClassifierAgent()
 let acker = spawn Acker()

@@ -8,13 +8,11 @@ func main() {
 		data[i] = i
 	}
 
-	// map: double each element
 	doubled := make([]int, len(data))
 	for i, v := range data {
 		doubled[i] = v * 2
 	}
 
-	// filter: keep evens
 	evens := make([]int, 0, len(doubled))
 	for _, v := range doubled {
 		if v%2 == 0 {
@@ -22,7 +20,6 @@ func main() {
 		}
 	}
 
-	// reduce: sum all
 	total := 0
 	for _, v := range evens {
 		total += v

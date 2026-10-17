@@ -2457,3 +2457,16 @@ tool calls (the common shape) run after the bind.
 - [Session46] an imported call is an egress by default (refuses `untrusted` and `private` arguments); `sink: .write` refuses only `untrusted`. The result is always `untrusted`, plus `private` when declared. The call is journaled under the import name, so replay never contacts the server.
 - [Session46] HTTP `auth:` must be a `Cred` call evaluated by the interpreter at connect, so the secret stays an opaque value, is governed like any effect, and is resolved once per connection; it never reaches the trail.
 - [Session46] the stdio server gets `sandboxEnv` (allow-listed variables + empty temp HOME). This is environment isolation, not an OS sandbox; documented in the chapter's limits.
+
+## FS governed outside main() (2026-10-17, from the F6 brain work)
+
+[FS-governed] Session 22 kept FS out of the typechecker's known effects so a
+script could read files at top level without `effect [FS]`. Side effect found
+in use: a governed `tool` (or a helper fn it calls) could read and write files
+without declaring FS, so `used ⊆ declared` and capability authorization did not
+cover the filesystem — the gap a capability-gated agent most needs closed.
+FS is now a known effect. It stays ambient in `main()` and at top level
+(Session 22's intent is kept); everywhere else it is governed like HTTP: an
+undeclared FS in a fn or governed construct is a compile error, and a tool's
+capabilities must authorize it. The only book example affected was the sandbox
+helper `safe_read`, which now declares `effect [FS]`.

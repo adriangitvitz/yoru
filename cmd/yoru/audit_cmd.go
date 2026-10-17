@@ -9,8 +9,6 @@ import (
 	"github.com/adriangitvitz/yoru/audit"
 )
 
-// auditCmd implements `yoru audit verify|show <file>` — read-only inspection
-// of a persisted governance trail (JSONL or legacy JSON-array format).
 func auditCmd(args []string) int {
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: yoru audit <verify|show> <trail-file>")

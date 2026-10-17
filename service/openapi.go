@@ -8,22 +8,18 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// OpenAPI 3.0 spec types
 
-// OpenAPISpec is a minimal OpenAPI 3.0 specification.
 type OpenAPISpec struct {
 	OpenAPI string                        `json:"openapi"`
 	Info    OpenAPIInfo                    `json:"info"`
 	Paths   map[string]map[string]*Operation `json:"paths"`
 }
 
-// OpenAPIInfo describes the API.
 type OpenAPIInfo struct {
 	Title   string `json:"title"`
 	Version string `json:"version"`
 }
 
-// Operation describes a single API endpoint.
 type Operation struct {
 	Summary    string       `json:"summary"`
 	Parameters []Parameter  `json:"parameters,omitempty"`
@@ -31,7 +27,6 @@ type Operation struct {
 	RequestBody *RequestBody `json:"requestBody,omitempty"`
 }
 
-// Parameter describes a path/query parameter.
 type Parameter struct {
 	Name     string `json:"name"`
 	In       string `json:"in"`
@@ -39,30 +34,25 @@ type Parameter struct {
 	Schema   Schema `json:"schema"`
 }
 
-// Schema is a minimal JSON Schema.
 type Schema struct {
 	Type string `json:"type"`
 }
 
-// ResponseSpec describes a response.
 type ResponseSpec struct {
 	Description string `json:"description"`
 }
 
-// RequestBody describes a request body.
 type RequestBody struct {
 	Required bool                       `json:"required"`
 	Content  map[string]MediaTypeObject `json:"content"`
 }
 
-// MediaTypeObject describes a media type.
 type MediaTypeObject struct {
 	Schema Schema `json:"schema"`
 }
 
 var paramRegex = regexp.MustCompile(`:(\w+)`)
 
-// GenerateOpenAPI builds an OpenAPI 3.0 spec from a ServiceDecl.
 func GenerateOpenAPI(decl *parser.ServiceDecl) *OpenAPISpec {
 	spec := &OpenAPISpec{
 		OpenAPI: "3.0.0",
@@ -88,7 +78,6 @@ func GenerateOpenAPI(decl *parser.ServiceDecl) *OpenAPISpec {
 			},
 		}
 
-		// Extract path parameters
 		params := paramRegex.FindAllStringSubmatch(route.Pattern, -1)
 		for _, match := range params {
 			op.Parameters = append(op.Parameters, Parameter{
@@ -99,7 +88,6 @@ func GenerateOpenAPI(decl *parser.ServiceDecl) *OpenAPISpec {
 			})
 		}
 
-		// POST/PUT/PATCH get a request body reference
 		if method == "post" || method == "put" || method == "patch" {
 			op.RequestBody = &RequestBody{
 				Required: true,
@@ -117,12 +105,10 @@ func GenerateOpenAPI(decl *parser.ServiceDecl) *OpenAPISpec {
 	return spec
 }
 
-// convertPath converts :param to {param} for OpenAPI paths.
 func convertPath(pattern string) string {
 	return paramRegex.ReplaceAllString(pattern, "{$1}")
 }
 
-// ToJSON serializes the spec to pretty-printed JSON.
 func (s *OpenAPISpec) ToJSON() ([]byte, error) {
 	return json.MarshalIndent(s, "", "  ")
 }

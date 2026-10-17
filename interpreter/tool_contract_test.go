@@ -7,17 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Unified tool-result contract (GAPS Tier 5, step 2): SUCCESS IS NEVER
-// WRAPPED, FAILURE ALWAYS IS.
-//
-//   - bare `output: Type` tool: success returns the raw value (unchanged);
-//     a capability denial still returns Result.Err{capability_denied}.
-//   - `output { ... }` tool: success returns the validated Tool.Output
-//     object DIRECTLY (previously Result.Ok(object)); validation failures
-//     return Result.Err{tool_output_invalid}; denials Result.Err.
-//
-// Callers match only on Err — mirroring the `?` / `??` operators.
-
 func TestToolContract_BareOutput_SuccessIsRaw(t *testing.T) {
 	src := `
 tool Double {

@@ -10,23 +10,12 @@ import (
 	"github.com/adriangitvitz/yoru/audit"
 )
 
-// EffectBroker is the effect-RPC-proxy at the heart of the SDK path
-// (governance Item 7). An SDK-authored tool body (Python/TS) runs OUT of
-// process and is denied direct effect access; instead it requests each
-// effect back through this broker, which enforces the SAME governance a
-// native tool gets — the effect must be in the construct's declared set, and
-// every request is recorded to the audit trail — then performs the effect via
-// Yoru's own provider. So an external body cannot do anything a native tool
-// could not: a Python `requests.get` is impossible; only `yoru.HTTP.get`
-// (which routes here) is, and only if the tool declared `HTTP`.
 type EffectBroker struct {
 	interp    *Interpreter
-	construct string          // the governed tool this body implements
-	allowed   map[string]bool // its declared effect set
+	construct string
+	allowed   map[string]bool
 }
 
-// NewEffectBroker builds a broker for a governed construct with the given
-// declared effects. Effects outside this set are denied, never performed.
 func NewEffectBroker(interp *Interpreter, construct string, effects []string) *EffectBroker {
 	allowed := make(map[string]bool, len(effects))
 	for _, e := range effects {
@@ -35,10 +24,6 @@ func NewEffectBroker(interp *Interpreter, construct string, effects []string) *E
 	return &EffectBroker{interp: interp, construct: construct, allowed: allowed}
 }
 
-// Request performs a single effect on behalf of the external body, or denies
-// it. The bool reports whether the effect was allowed and performed; on a
-// denial the returned Value is a Result.Err the body can surface. Enforcement
-// and recording are one atomic outcome, exactly as for native tools.
 func (b *EffectBroker) Request(effect, method string, args []Value) (Value, bool) {
 	if !b.allowed[effect] {
 		b.record(effect, audit.Denied)
@@ -88,18 +73,14 @@ func (b *EffectBroker) record(effect string, decision audit.Decision) {
 	})
 }
 
-// --- Sandbox transport: run an out-of-process (Python/TS) tool body -------
-
-// sandboxGuestMsg is a line the guest (SDK) process writes to its stdout.
 type sandboxGuestMsg struct {
-	Type   string            `json:"type"`             // "effect" | "result"
-	Effect string            `json:"effect,omitempty"` // effect namespace
-	Method string            `json:"method,omitempty"` // method name
-	Args   []json.RawMessage `json:"args,omitempty"`   // effect args
-	Value  json.RawMessage   `json:"value,omitempty"`  // final tool result
+	Type   string            `json:"type"`
+	Effect string            `json:"effect,omitempty"`
+	Method string            `json:"method,omitempty"`
+	Args   []json.RawMessage `json:"args,omitempty"`
+	Value  json.RawMessage   `json:"value,omitempty"`
 }
 
-// sandboxHostReply is a line the host (Yoru) writes to the guest's stdin.
 type sandboxHostReply struct {
 	Type  string          `json:"type"`
 	OK    bool            `json:"ok"`

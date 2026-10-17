@@ -1,5 +1,3 @@
-// Package testcert generates throwaway TLS certificates for tests.
-// Test-only: no production code may import this package.
 package testcert
 
 import (
@@ -16,15 +14,12 @@ import (
 	"time"
 )
 
-// CA is an in-memory certificate authority that can issue server and
-// client certificates for TLS / mTLS tests.
 type CA struct {
 	CertPEM []byte
 	cert    *x509.Certificate
 	key     *ecdsa.PrivateKey
 }
 
-// NewCA creates a self-signed test CA.
 func NewCA(name string) (*CA, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -54,21 +49,17 @@ func NewCA(name string) (*CA, error) {
 	}, nil
 }
 
-// Pool returns a cert pool trusting only this CA.
 func (ca *CA) Pool() *x509.CertPool {
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(ca.CertPEM)
 	return pool
 }
 
-// WriteCert writes the CA certificate PEM into dir and returns its path.
 func (ca *CA) WriteCert(dir string) (string, error) {
 	path := filepath.Join(dir, "ca.pem")
 	return path, os.WriteFile(path, ca.CertPEM, 0o600)
 }
 
-// issue creates a leaf certificate signed by the CA and writes the
-// PEM-encoded cert + key into dir under the given basename.
 func (ca *CA) issue(dir, base string, tmpl *x509.Certificate) (certPath, keyPath string, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -95,8 +86,6 @@ func (ca *CA) issue(dir, base string, tmpl *x509.Certificate) (certPath, keyPath
 	return certPath, keyPath, nil
 }
 
-// IssueServer issues a server certificate valid for the given hosts
-// (DNS names or IPs) and writes cert/key PEM files into dir.
 func (ca *CA) IssueServer(dir, base string, hosts ...string) (certPath, keyPath string, err error) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
@@ -116,8 +105,6 @@ func (ca *CA) IssueServer(dir, base string, hosts ...string) (certPath, keyPath 
 	return ca.issue(dir, base, tmpl)
 }
 
-// IssueClient issues a client certificate (for mTLS) and writes cert/key
-// PEM files into dir.
 func (ca *CA) IssueClient(dir, base, commonName string) (certPath, keyPath string, err error) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
@@ -130,8 +117,6 @@ func (ca *CA) IssueClient(dir, base, commonName string) (certPath, keyPath strin
 	return ca.issue(dir, base, tmpl)
 }
 
-// IssueExpiredServer issues a server certificate that expired an hour ago —
-// for pinning that clients reject expired certs.
 func (ca *CA) IssueExpiredServer(dir, base string, hosts ...string) (certPath, keyPath string, err error) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
@@ -151,8 +136,6 @@ func (ca *CA) IssueExpiredServer(dir, base string, hosts ...string) (certPath, k
 	return ca.issue(dir, base, tmpl)
 }
 
-// MismatchedKey writes a key file that does NOT match certPath's public
-// key, for pinning keypair-mismatch detection.
 func MismatchedKey(dir string) (string, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {

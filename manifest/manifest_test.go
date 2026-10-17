@@ -115,7 +115,6 @@ func TestManifest_SchemaVersionStamped(t *testing.T) {
 }
 
 func TestManifest_DeterministicOrdering(t *testing.T) {
-	// Constructs sorted by (kind, name): agent, pipeline, service, tool.
 	m := buildSample(t)
 	kinds := make([]string, len(m.Constructs))
 	for i, c := range m.Constructs {
@@ -142,7 +141,6 @@ func TestManifest_TamperBreaksVerification(t *testing.T) {
 	require.NoError(t, m.Sign(key))
 	require.True(t, m.Verify())
 
-	// Edit a recorded effect after signing.
 	find(m, "tool", "Fetch").Effects = []string{"HTTP", "JSON", "DB"}
 	assert.False(t, m.Verify(), "a post-hoc edit must fail verification")
 }
@@ -158,7 +156,6 @@ func TestManifest_KeyFromSeedHex_Deterministic(t *testing.T) {
 	m2 := buildSample(t)
 	require.NoError(t, m1.Sign(k1))
 	require.NoError(t, m2.Sign(k2))
-	// Same seed + same source → identical signature (reproducible builds).
 	assert.Equal(t, m1.Signature, m2.Signature)
 	assert.Equal(t, m1.PublicKey, m2.PublicKey)
 }
@@ -166,7 +163,7 @@ func TestManifest_KeyFromSeedHex_Deterministic(t *testing.T) {
 func TestManifest_KeyFromSeedHex_RejectsBadSeed(t *testing.T) {
 	_, err := KeyFromSeedHex("not-hex")
 	assert.Error(t, err)
-	_, err = KeyFromSeedHex("abcd") // too short
+	_, err = KeyFromSeedHex("abcd")
 	assert.Error(t, err)
 }
 
@@ -193,7 +190,6 @@ func TestManifest_LoadAndVerify_Valid(t *testing.T) {
 func TestManifest_LoadAndVerify_TamperedFile_FailsClosed(t *testing.T) {
 	dir := t.TempDir()
 	path, _ := writeSignedManifest(t, dir)
-	// Edit the file bytes after signing.
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	tampered := strings.Replace(string(raw), `"HTTP"`, `"DB"`, 1)

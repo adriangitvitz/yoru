@@ -7,15 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Tier H — Tool Capability Enforcement
-//
-// A tool declared with `capability: .name` only runs when the active
-// capability scope grants that name. Grant a capability with the builtin
-// `with_capability(name, fn)` — runs fn() with name pushed onto the scope.
-// Tools without a declared capability are unaffected.
-// ---------------------------------------------------------------------------
-
 func Test_Tool_NoCapability_RunsByDefault(t *testing.T) {
 	src := `
 tool Echo {
@@ -190,8 +181,6 @@ with_capability("a", fn() => with_capability("b", fn() => T.run(x: 7)))
 	assert.Equal(t, int64(7), evalInt(t, src))
 }
 
-// Session 35 / Item 2c: with_capability fails closed on a grant name that
-// was never declared as a `capability <Name> { ... }`.
 func TestInterp_WithCapability_UndeclaredGrant_Errors(t *testing.T) {
 	src := `with_capability("ghost", fn() => 1)`
 	v, err := EvalSource(src)

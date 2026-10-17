@@ -18,9 +18,6 @@ import (
 	"github.com/adriangitvitz/yoru/typechecker"
 )
 
-// writeAuditTrail emits the governance audit trail on exit: to the file named
-// by YORU_AUDIT_FILE when set, otherwise a summary to stderr. A no-op when the
-// trail is empty (no governed actions ran).
 func writeAuditTrail(trail *audit.Trail) {
 	if trail == nil || trail.Len() == 0 {
 		return
@@ -46,10 +43,6 @@ func auditChainStatus(trail *audit.Trail) string {
 	return "BROKEN"
 }
 
-// reportRuntimePanic renders a runtime panic. With a known interpreter
-// position it prints file:line:col, the offending line, and one line of
-// context above; without one it degrades to the historical `file: value`
-// form. Never panics itself.
 func reportRuntimePanic(filename, src string, interp *interpreter.Interpreter, r any) {
 	if interp == nil {
 		fmt.Fprintf(os.Stderr, "%s: %v\n", filename, r)
@@ -74,14 +67,6 @@ func reportRuntimePanic(filename, src string, interp *interpreter.Interpreter, r
 	fmt.Fprintf(os.Stderr, "  > %d | %s\n", line, lines[line-1])
 }
 
-// installLLMClient picks an LLMClient based on env vars and installs it on
-// the interpreter so `spawn AgentName()` / agent_ref.chat(...) can drive a
-// real LLM. Precedence: OPENROUTER_API_KEY first (multi-provider gateway),
-// then ANTHROPIC_API_KEY (direct). If neither is set, agents still spawn
-// but chat returns Result.Err{kind: "llm_not_configured"}.
-//
-// YORU_LLM_DEBUG enables the wire dump: "stderr" or a file path. An
-// unopenable path fails loudly at startup — never a silent fallback.
 func installLLMClient(interp *interpreter.Interpreter) (exitCode int) {
 	if v := os.Getenv("YORU_LLM_DEBUG"); v != "" {
 		sink, err := agent.WireDumpSinkFromEnv(v)
@@ -244,7 +229,6 @@ func absPath(path string) string {
 	return abs
 }
 
-// osFileReader reads from the real filesystem.
 type osFileReader struct{}
 
 func (r *osFileReader) ReadFile(path string) (string, error) {

@@ -1,13 +1,3 @@
-// Package audit implements the runtime decision trail: an append-only,
-// hash-chained, tamper-evident record of every governed action (governance
-// Item 4).
-//
-// Each entry records WHAT happened and under WHAT AUTHORITY — the tool
-// chosen, the tools available at that point, the effect performed, the
-// permission capability used or denied, and the human-approval outcome. It
-// deliberately records NOTHING about why the underlying model chose the
-// action: there is no field for prompt, reasoning, or model internals.
-// Model interpretability is out of scope by construction.
 package audit
 
 import (
@@ -19,7 +9,6 @@ import (
 	"time"
 )
 
-// Decision is the gate outcome for a governed action.
 type Decision string
 
 const (
@@ -27,8 +16,6 @@ const (
 	Denied  Decision = "denied"
 )
 
-// ApprovalOutcome is the result of a human-in-the-loop approval gate, when
-// one applied to the action.
 type ApprovalOutcome string
 
 const (
@@ -37,8 +24,6 @@ const (
 	ApprovalTimedOut ApprovalOutcome = "timed_out"
 )
 
-// Context is the factual scope an action ran in — under what authority and
-// state, NOT why. There is intentionally no prompt/reasoning/logits field.
 type Context struct {
 	Agent       string   `json:"agent,omitempty"`
 	GrantedCaps []string `json:"granted_capabilities,omitempty"`
@@ -70,11 +55,6 @@ type Entry struct {
 	Hash           string          `json:"hash"`
 }
 
-// Trail is an append-only, hash-chained sequence of entries. Safe for
-// concurrent use — agents run on separate goroutines and share one trail.
-// With an optional sink installed (WithSink), every AppendAndFlush also
-// writes the finalized entry as one JSONL line and fsyncs, so a crashed or
-// killed process leaves a verifiable trail up to its last recorded action.
 type Trail struct {
 	mu            sync.Mutex
 	entries       []Entry
@@ -82,17 +62,10 @@ type Trail struct {
 	sink          io.Writer
 }
 
-// New returns an empty trail stamped with a correlation id carried onto
-// every entry that does not set its own (e.g. an HTTP request id, or a
-// per-run id for CLI/MCP invocations that have no request context).
 func New(correlationID string) *Trail {
 	return &Trail{correlationID: correlationID}
 }
 
-// WithSink installs a streaming JSONL sink (e.g. the YORU_AUDIT_FILE handle)
-// and returns the trail for chaining. Each AppendAndFlush writes one line to
-// it; write errors are discarded — durability failures must never break a
-// governed action mid-flight (the in-memory trail remains authoritative).
 func (t *Trail) WithSink(w io.Writer) *Trail {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -100,8 +73,6 @@ func (t *Trail) WithSink(w io.Writer) *Trail {
 	return t
 }
 
-// Append finalizes an entry (assigning seq, correlation id, timestamp, prev
-// hash, and this entry's hash) and appends it. Returns the finalized entry.
 func (t *Trail) Append(e Entry) Entry {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -120,9 +91,6 @@ func (t *Trail) Append(e Entry) Entry {
 	return e
 }
 
-// AppendAndFlush is Append plus, when a sink is installed, a JSONL line
-// write + Sync (when the sink supports it) before returning. The entry is
-// recorded in memory regardless.
 func (t *Trail) AppendAndFlush(e Entry) Entry {
 	finalized := t.Append(e)
 
@@ -143,9 +111,6 @@ func (t *Trail) AppendAndFlush(e Entry) Entry {
 	return finalized
 }
 
-// hashEntry computes the SHA-256 over the entry's canonical bytes (with the
-// Hash field itself excluded). Seq and PrevHash are part of the body, so the
-// hash commits to the entry's position and its predecessor — a chain.
 func hashEntry(e Entry) string {
 	e.Hash = ""
 	body, _ := json.Marshal(e)
@@ -153,7 +118,6 @@ func hashEntry(e Entry) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Entries returns a copy of the trail.
 func (t *Trail) Entries() []Entry {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -162,16 +126,12 @@ func (t *Trail) Entries() []Entry {
 	return out
 }
 
-// Len returns the number of entries.
 func (t *Trail) Len() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return len(t.entries)
 }
 
-// Verify recomputes the hash chain and reports whether it is intact: every
-// entry's seq, prev-hash link, and hash must match. Any post-hoc edit,
-// reorder, or drop breaks it.
 func (t *Trail) Verify() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()

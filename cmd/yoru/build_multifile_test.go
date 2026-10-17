@@ -9,10 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Build-time multi-file validation (close-governance-bypasses, group 5):
-// `yoru build` typechecks the transitive import surface even though
-// embedding stays single-file.
-
 func TestCLI_Build_MultiFile_ImportEffectViolation_FailsBuild(t *testing.T) {
 	tmp := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tmp, "lib"), 0o755))

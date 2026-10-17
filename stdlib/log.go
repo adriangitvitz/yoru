@@ -12,7 +12,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// LogLevel controls which log levels are emitted.
 type LogLevel int
 
 const (
@@ -22,8 +21,6 @@ const (
 	LogError
 )
 
-// LogProvider implements the Log effect namespace.
-// Backed by encoding/json + os + time + sync from Go stdlib.
 type LogProvider struct {
 	writer io.Writer
 	level  LogLevel
@@ -31,7 +28,6 @@ type LogProvider struct {
 	ctx    map[string]string
 }
 
-// NewLogProvider creates a LogProvider writing to the given writer at the given level.
 func NewLogProvider(writer io.Writer, level LogLevel) *LogProvider {
 	if writer == nil {
 		writer = os.Stderr
@@ -135,7 +131,6 @@ func (p *LogProvider) log(level, msg string, oneShot map[string]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	// Suppress below configured level
 	var lvl LogLevel
 	switch level {
 	case "debug":
@@ -156,9 +151,7 @@ func (p *LogProvider) log(level, msg string, oneShot map[string]string) {
 		"msg":   msg,
 		"ts":    time.Now().UTC().Format(time.RFC3339),
 	}
-	// Add persistent context fields
 	maps.Copy(entry, p.ctx)
-	// Add one-shot fields (not persisted)
 	maps.Copy(entry, oneShot)
 
 	b, _ := json.Marshal(entry)

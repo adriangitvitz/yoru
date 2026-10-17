@@ -8,9 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// Diff.unified produces a unified-diff string suitable for surfacing
-// edits back to an LLM. Header path defaults to "file" when omitted.
-
 func TestDiff_Identical_EmptyResult(t *testing.T) {
 	res := callMethod(t, &DiffProvider{}, "unified",
 		&interpreter.StringVal{V: "a\nb\nc\n"},

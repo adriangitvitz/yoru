@@ -1,22 +1,8 @@
-// Self-Minting Agent — proof that an LLM can extend its toolkit at
-// runtime from inside a Yoru session.
-//
-// The agent starts with ONE tool: DefineTool. The task it's given
-// requires reading a file. The agent has no ReadFile tool. To
-// succeed it must:
-//
-//   1. Recognize the gap.
-//   2. Emit a Yoru `tool ReadFile { ... }` declaration via DefineTool.
-//   3. Call the newly-registered ReadFile on its next turn.
-//   4. Return the answer it extracted.
-//
-// This is the minimum demo for the "agent self-creates the tools it
-// needs" loop. Requires OPENROUTER_API_KEY or ANTHROPIC_API_KEY.
 
 tool DefineTool {
   description: "Add a new Yoru tool to your toolkit. Provide a Yoru `tool { ... }` declaration as a String. After this call returns, the new tool is available for you to call on subsequent turns. Returns the list of tool names that were registered."
   input {
-    source: String @doc("A Yoru `tool { ... }` declaration. You can declare multiple tools in one call. Use the FS / Path / Crypto / HTTP / Fuzzy / Diff providers in the fn run body — no `effect [...]` annotation needed."),
+    source: String @doc("A Yoru `tool { ... }` declaration. You can declare multiple tools in one call. Use the FS / Path / Crypto / HTTP / Fuzzy / Diff providers in the fn run body, and declare `effect: [...]` listing every provider namespace the body calls (e.g. `effect: [FS, Path]`)."),
   }
   output: [String]
   effect: []

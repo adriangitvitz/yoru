@@ -7,14 +7,12 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// ActorMessage is the envelope sent to an actor's mailbox.
 type ActorMessage struct {
 	Method  string
 	Args    map[string]Value
-	ReplyCh chan Value // nil for fire-and-forget, non-nil for ask()
+	ReplyCh chan Value
 }
 
-// Actor is the runtime representation of a spawned actor goroutine.
 type Actor struct {
 	name    string
 	decl    *parser.ActorDecl
@@ -22,11 +20,10 @@ type Actor struct {
 	done    chan struct{}
 	state   *Environment
 	interp  *Interpreter
-	ref     *ActorRef                          // back-pointer for crash identification
-	onCrash func(ref *ActorRef, reason string) // nil for unsupervised actors
+	ref     *ActorRef
+	onCrash func(ref *ActorRef, reason string)
 }
 
-// spawnActor creates an unsupervised actor and starts its goroutine.
 func (interp *Interpreter) spawnActor(decl *parser.ActorDecl, args map[string]Value) *ActorRef {
 	return interp.spawnSupervisedActor(decl, args, nil)
 }
@@ -76,13 +73,10 @@ func (interp *Interpreter) spawnSupervisedActor(
 	return ref
 }
 
-// run is the actor's main loop — processes messages sequentially.
-// Panics are recovered: unsupervised actors exit cleanly, supervised actors
-// notify their supervisor via onCrash.
 func (a *Actor) run() {
 	defer func() {
 		r := recover()
-		close(a.done) // always signal completion before crash callback
+		close(a.done)
 		if r != nil {
 			reason := fmt.Sprintf("%v", r)
 			if a.onCrash != nil {
@@ -98,7 +92,6 @@ func (a *Actor) run() {
 	}
 }
 
-// handleMessage finds the matching receive block and evaluates it.
 func (a *Actor) handleMessage(msg ActorMessage) Value {
 	for _, rb := range a.decl.Receives {
 		if rb.MessageType == msg.Method {
@@ -127,8 +120,6 @@ func (a *Actor) evalReceive(rb *parser.ReceiveBlock, args map[string]Value) Valu
 	return result
 }
 
-// AskActor sends a synchronous message to an actor and waits for a reply.
-// This is the Go-bridge equivalent of actor.ask(MessageType) in Yoru code.
 func (interp *Interpreter) AskActor(ref Value, method string, args map[string]Value) (Value, error) {
 	actorRef, ok := ref.(*ActorRef)
 	if !ok {
@@ -152,12 +143,8 @@ func (interp *Interpreter) AskActor(ref Value, method string, args map[string]Va
 	}
 }
 
-// AskTimeout is the maximum duration an `actor.ask(Message)` call will wait for
-// a reply before returning a Result.Err{kind: "ask_timeout"}. Exported as a var
-// so tests can shorten it; production code should leave the default.
 var AskTimeout = 5 * time.Second
 
-// actorSelf proxies field access/update to the actor's state environment.
 type actorSelf struct {
 	state *Environment
 }
@@ -166,12 +153,10 @@ func (s *actorSelf) Type() string        { return "Self" }
 func (s *actorSelf) Inspect() string     { return "<self>" }
 func (s *actorSelf) Equals(o Value) bool { return s == o }
 
-// GetField reads from actor state.
 func (s *actorSelf) GetField(name string) (Value, bool) {
 	return s.state.Get(name)
 }
 
-// SetField updates actor state.
 func (s *actorSelf) SetField(name string, val Value) {
 	s.state.Update(name, val)
 }

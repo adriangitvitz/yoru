@@ -1,11 +1,8 @@
-// Bytes Type
-// Demonstrates the Bytes value type: creation, encoding, slicing, indexing.
 
 fn main() {
   println("=== Bytes Type ===")
   println("")
 
-  // --- Construction ---
   println("-- Construction --")
 
   let from_str = Bytes.from("Hello, Yoru!")
@@ -27,7 +24,6 @@ fn main() {
   println("  to_hex     = " + zeroed.to_hex())
   println("")
 
-  // --- Slicing ---
   println("-- Slicing --")
 
   let data = Bytes.from("abcdefghij")
@@ -40,7 +36,6 @@ fn main() {
   println("slice(7, 10)   = " + last3.to_string())
   println("")
 
-  // --- Index Access ---
   println("-- Index Access (byte values) --")
 
   let abc = Bytes.from("ABC")
@@ -50,7 +45,6 @@ fn main() {
   println("  [2] = " + to_string(abc[2]) + " (C = 67)")
   println("")
 
-  // --- Concatenation ---
   println("-- Concatenation --")
 
   let part1 = Bytes.from("Hello")
@@ -62,7 +56,6 @@ fn main() {
   println("  hex    = " + full.to_hex())
   println("")
 
-  // --- Equality ---
   println("-- Equality --")
 
   let a = Bytes.from("test")
@@ -73,7 +66,6 @@ fn main() {
   println("different not-equal?     " + to_string(a != c))
   println("")
 
-  // --- Hex Round-Trip ---
   println("-- Hex Round-Trip --")
 
   let original = "Yoru Programming Language"

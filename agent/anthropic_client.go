@@ -13,13 +13,11 @@ import (
 
 const anthropicAPIURL = "https://api.anthropic.com/v1/messages"
 
-// AnthropicClient implements LLMClient using the Anthropic Messages API via net/http.
 type AnthropicClient struct {
 	apiKey     string
 	httpClient *http.Client
 }
 
-// NewAnthropicClient creates a client that reads ANTHROPIC_API_KEY from the environment.
 func NewAnthropicClient() *AnthropicClient {
 	return &AnthropicClient{
 		apiKey:     os.Getenv("ANTHROPIC_API_KEY"),
@@ -27,7 +25,6 @@ func NewAnthropicClient() *AnthropicClient {
 	}
 }
 
-// Complete sends a completion request to the Anthropic API.
 func (c *AnthropicClient) Complete(req CompletionRequest) (CompletionResponse, error) {
 	apiReq := buildAPIRequest(req)
 
@@ -68,8 +65,6 @@ func (c *AnthropicClient) Complete(req CompletionRequest) (CompletionResponse, e
 
 	return convertAPIResponse(apiResp), nil
 }
-
-// --- API wire types (unexported) ---
 
 type apiRequest struct {
 	Model     string             `json:"model"`
@@ -120,8 +115,6 @@ type apiErrorResponse struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
-
-// --- Helpers ---
 
 func buildAPIRequest(req CompletionRequest) apiRequest {
 	ar := apiRequest{

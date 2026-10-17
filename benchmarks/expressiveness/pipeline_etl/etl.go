@@ -13,7 +13,6 @@ type AggResult struct {
 	LossCount int
 }
 
-// source stage: produces events
 func source(events []int) <-chan Event {
 	out := make(chan Event)
 	go func() {
@@ -25,7 +24,6 @@ func source(events []int) <-chan Event {
 	return out
 }
 
-// filter stage: removes zero events
 func filterNonZero(in <-chan Event) <-chan Event {
 	out := make(chan Event)
 	go func() {
@@ -42,18 +40,15 @@ func filterNonZero(in <-chan Event) <-chan Event {
 func main() {
 	raw := []int{100, -30, 0, 200, -50, 0, 125, 0}
 
-	// Build pipeline: source -> filter -> aggregate
 	events := source(raw)
 	filtered := filterNonZero(events)
 
-	// Count filtered events (need to tee the channel)
 	var filteredEvents []Event
 	for e := range filtered {
 		filteredEvents = append(filteredEvents, e)
 	}
 	fmt.Printf("Filtered events: %d\n", len(filteredEvents))
 
-	// Aggregate
 	result := AggResult{}
 	for _, e := range filteredEvents {
 		if e.Amount > 0 {

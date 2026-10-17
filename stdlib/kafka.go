@@ -13,32 +13,14 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
-// KafkaProvider implements the Kafka effect namespace using kafka-go
-// (pure Go, no cgo, no librdkafka required).
-//
-// The provider keeps:
-//   - One Writer per topic (cached, used by write_message)
-//   - One Reader per (topic, group_id) pair (cached, used by read_message)
-//   - A map of opaque ack_ids back to the underlying kafka-go Message
-//     objects so commit can resolve which offset to write
-//
-// Reads use a consumer group: each call to Kafka.read_message blocks
-// until a message is available (bounded by ReadTimeout, default 5s) and
-// returns Delivery { body, key, ack_id }. The offset is NOT auto-
-// committed — the caller must call Kafka.commit(ack_id) for at-least-once
-// semantics. A process crash before commit causes the partition to be
-// reassigned and the message to be redelivered to another consumer in
-// the same group.
-//
-// Failures surface as Result.Err{kind: "kafka_failed" | "kafka_bad_args"}.
 type KafkaProvider struct {
 	Brokers     []string
 	ReadTimeout time.Duration
 
 	mu        sync.Mutex
-	writers   map[string]*kafka.Writer       // topic -> writer
-	readers   map[string]*kafka.Reader       // "topic|group" -> reader
-	messages  map[string]kafkaPending        // ack_id -> pending message
+	writers   map[string]*kafka.Writer
+	readers   map[string]*kafka.Reader
+	messages  map[string]kafkaPending
 	nextAckID int
 }
 
@@ -47,8 +29,6 @@ type kafkaPending struct {
 	Message kafka.Message
 }
 
-// NewKafkaProvider builds a provider configured against a comma-separated
-// list of broker host:port addresses (e.g. "127.0.0.1:9092,b2:9092").
 func NewKafkaProvider(brokers string) *KafkaProvider {
 	parts := strings.Split(brokers, ",")
 	clean := make([]string, 0, len(parts))
@@ -70,11 +50,6 @@ func (p *KafkaProvider) EffectName() string { return "Kafka" }
 
 func (p *KafkaProvider) Methods() map[string]interpreter.Value {
 	return map[string]interpreter.Value{
-		// write_message(topic, key, value) -> "ok"
-		//
-		// Key is used for partition routing (same key always lands on the
-		// same partition, preserving per-key ordering). Pass "" for a
-		// round-robin partition assignment.
 		"write_message": &interpreter.BuiltinVal{Name: "Kafka.write_message", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) != 3 {
 				return kafkaErr("kafka_bad_args", "Kafka.write_message(topic, key, value) takes 3 arguments"), nil
@@ -102,11 +77,6 @@ func (p *KafkaProvider) Methods() map[string]interpreter.Value {
 			return &interpreter.StringVal{V: "ok"}, nil
 		}},
 
-		// read_message(topic, group_id) -> Delivery { body, key, ack_id }
-		//
-		// Blocks up to ReadTimeout waiting for the next message in the
-		// consumer group. Returns empty body / empty ack_id on timeout
-		// so polling loops can detect drained topics.
 		"read_message": &interpreter.BuiltinVal{Name: "Kafka.read_message", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			topic, group, err := twoStrings("Kafka.read_message", args)
 			if err != nil {
@@ -133,11 +103,6 @@ func (p *KafkaProvider) Methods() map[string]interpreter.Value {
 			}, nil
 		}},
 
-		// commit(ack_id) -> "ok"
-		//
-		// Commits the offset for the message identified by ack_id.
-		// Mirrors SQS.delete_message / Rabbit.ack semantics: only after
-		// commit is the message considered durably processed.
 		"commit": &interpreter.BuiltinVal{Name: "Kafka.commit", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) != 1 {
 				return kafkaErr("kafka_bad_args", "Kafka.commit(ack_id) takes 1 argument"), nil
@@ -163,10 +128,6 @@ func (p *KafkaProvider) Methods() map[string]interpreter.Value {
 			return &interpreter.StringVal{V: "ok"}, nil
 		}},
 
-		// create_topic(name, partitions) -> "ok"
-		//
-		// Creates the topic if missing. Useful for demos and tests; in
-		// production topics are usually pre-provisioned.
 		"create_topic": &interpreter.BuiltinVal{Name: "Kafka.create_topic", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) != 2 {
 				return kafkaErr("kafka_bad_args", "Kafka.create_topic(name, partitions) takes 2 arguments"), nil
@@ -185,7 +146,6 @@ func (p *KafkaProvider) Methods() map[string]interpreter.Value {
 			return &interpreter.StringVal{V: "ok"}, nil
 		}},
 
-		// ping() -> "ok"
 		"ping": &interpreter.BuiltinVal{Name: "Kafka.ping", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(p.Brokers) == 0 {
 				return kafkaErr("kafka_failed", "no brokers configured"), nil
@@ -203,7 +163,6 @@ func (p *KafkaProvider) Methods() map[string]interpreter.Value {
 	}
 }
 
-// writerFor returns (and caches) a Writer for the given topic.
 func (p *KafkaProvider) writerFor(topic string) *kafka.Writer {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -213,7 +172,7 @@ func (p *KafkaProvider) writerFor(topic string) *kafka.Writer {
 	w := &kafka.Writer{
 		Addr:                   kafka.TCP(p.Brokers...),
 		Topic:                  topic,
-		Balancer:               &kafka.Hash{}, // key-based routing when key != ""
+		Balancer:               &kafka.Hash{},
 		AllowAutoTopicCreation: true,
 		BatchTimeout:           50 * time.Millisecond,
 	}
@@ -221,7 +180,6 @@ func (p *KafkaProvider) writerFor(topic string) *kafka.Writer {
 	return w
 }
 
-// readerFor returns (and caches) a Reader for the (topic, group_id) pair.
 func (p *KafkaProvider) readerFor(topic, group string) *kafka.Reader {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -235,13 +193,12 @@ func (p *KafkaProvider) readerFor(topic, group string) *kafka.Reader {
 		GroupID:        group,
 		MinBytes:       1,
 		MaxBytes:       10e6,
-		CommitInterval: 0, // disable auto-commit; we commit explicitly per message
+		CommitInterval: 0,
 	})
 	p.readers[key] = r
 	return r
 }
 
-// storeMessage records a fetched message under an opaque ack_id.
 func (p *KafkaProvider) storeMessage(r *kafka.Reader, m kafka.Message) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -251,9 +208,6 @@ func (p *KafkaProvider) storeMessage(r *kafka.Reader, m kafka.Message) string {
 	return id
 }
 
-// createTopic uses the kafka-go controller API to create a topic if it
-// does not already exist. Idempotent in the sense that "already exists"
-// errors are treated as success.
 func (p *KafkaProvider) createTopic(name string, partitions int) error {
 	if len(p.Brokers) == 0 {
 		return fmt.Errorf("no brokers configured")
@@ -286,7 +240,6 @@ func (p *KafkaProvider) createTopic(name string, partitions int) error {
 	return nil
 }
 
-// emptyKafkaDelivery is the "no message available" sentinel.
 func emptyKafkaDelivery() interpreter.Value {
 	return &interpreter.ObjectVal{
 		TypeName: "Delivery",

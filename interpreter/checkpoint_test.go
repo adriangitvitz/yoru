@@ -63,7 +63,6 @@ func TestCheckpoint_RoundTrip_MapPreservesOrder(t *testing.T) {
 }
 
 func TestCheckpoint_Deterministic(t *testing.T) {
-	// Same value → same bytes (so a checkpoint file is reproducible).
 	v := &ObjectVal{TypeName: "T", Fields: map[string]Value{"z": &IntVal{V: 1}, "a": &StringVal{V: "x"}}}
 	d1, err := SnapshotValue(v)
 	require.NoError(t, err)
@@ -73,13 +72,11 @@ func TestCheckpoint_Deterministic(t *testing.T) {
 }
 
 func TestCheckpoint_RejectsLiveHandles(t *testing.T) {
-	// A closure cannot be serialized — fail loud, don't silently drop it.
 	fn := &FunctionVal{Name: "f"}
 	_, err := SnapshotValue(fn)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot checkpoint a Function value")
 
-	// Nested inside a container is caught too.
 	_, err = SnapshotValue(&ListVal{Elements: []Value{&IntVal{V: 1}, fn}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "Function")

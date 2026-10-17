@@ -91,8 +91,6 @@ func TestInterp_AuditTrail_RecordsApprovalOutcome(t *testing.T) {
 	interp := NewInterpreter()
 	interp.SetAuditTrail(tr)
 
-	// An approval gate with no channel denies (channel_not_configured) —
-	// exercises the recording without needing an LLM or a live channel.
 	decl := &parser.AgentDecl{
 		Name:     "Agent1",
 		Approval: &parser.ApprovalConfig{OnTools: []string{"Fetch"}, Channel: ""},
@@ -102,7 +100,6 @@ func TestInterp_AuditTrail_RecordsApprovalOutcome(t *testing.T) {
 	d := gate(agent.ApprovalRequest{ToolName: "Fetch"})
 	assert.False(t, d.Allow, "no channel → denied")
 
-	// A tool NOT in on_tools is not gated → no approval outcome recorded.
 	d2 := gate(agent.ApprovalRequest{ToolName: "Other"})
 	assert.True(t, d2.Allow)
 
@@ -115,11 +112,9 @@ func TestInterp_AuditTrail_RecordsApprovalOutcome(t *testing.T) {
 	assert.True(t, tr.Verify())
 }
 
-// --- Item 5: static→runtime binding (manifest enforcement) ---
 
 func TestInterp_Manifest_UndeclaredEffect_HardFault(t *testing.T) {
 	interp := NewInterpreter()
-	// Manifest says Fetch may perform only DB — but its body performs HTTP.
 	interp.BindManifest(&manifest.Manifest{
 		Constructs: []manifest.Construct{{Kind: "tool", Name: "Fetch", Effects: []string{"DB"}}},
 	})
@@ -141,7 +136,7 @@ Fetch.run(url: "u")
 
 func TestInterp_Manifest_MissingEntry_HardFault(t *testing.T) {
 	interp := NewInterpreter()
-	interp.BindManifest(&manifest.Manifest{}) // empty — no entry for a governed tool
+	interp.BindManifest(&manifest.Manifest{})
 	assert.PanicsWithValue(t,
 		"runtime error: governed tool 'Fetch' has no manifest entry",
 		func() {
@@ -199,9 +194,6 @@ Echo.run(x: "hi")
 	assert.Equal(t, "hi", res.LastValue.(*StringVal).V)
 }
 
-// Verify (P0-B): a tool invoked as a VALUE (`let t = Tool; t.run(...)`)
-// pushes the same manifest frame as the special-form call — a one-indirection
-// governance bypass otherwise.
 func TestInterp_Manifest_ValueCallTool_HardFault(t *testing.T) {
 	interp := NewInterpreter()
 	interp.BindManifest(&manifest.Manifest{
@@ -224,9 +216,6 @@ t.run(url: "u")
 		})
 }
 
-// Verify (P0-A): child interpreters (service handlers, pipeline transforms,
-// actor receives all use cloneForChild) inherit the governance fields, so
-// effects they perform stay enforced and audited.
 func TestInterp_CloneForChild_PropagatesGovernance(t *testing.T) {
 	interp := NewInterpreter()
 	tr := audit.New("c")
@@ -242,15 +231,11 @@ func TestInterp_CloneForChild_PropagatesGovernance(t *testing.T) {
 	assert.Empty(t, child.constructScope, "child starts with a fresh construct scope")
 }
 
-// Verify follow-up: a service handler's DIRECT effects are bound to the
-// service's manifest entry — not just tools it invokes.
 func TestInterp_ServiceHandler_DirectEffect_HardFault(t *testing.T) {
 	interp := NewInterpreter()
 	interp.BindManifest(&manifest.Manifest{
 		Constructs: []manifest.Construct{{Kind: "service", Name: "S", Effects: []string{"DB"}}},
 	})
-	// Raw eval skips the typechecker so the handler can perform HTTP without
-	// declaring it — the runtime frame must still catch it.
 	_, err := interp.EvalSourceRaw(`fn handler(req: Request) -> String { HTTP.get("u") }`)
 	require.NoError(t, err)
 	h, ok := interp.env.Get("handler")
@@ -270,21 +255,16 @@ func TestInterp_ServiceHandler_UngovernedService_Runs(t *testing.T) {
 	_, err := interp.EvalSourceRaw(`fn handler(req: Request) -> String { "ok" }`)
 	require.NoError(t, err)
 	fn, _ := interp.env.Get("handler")
-	// Empty declared set → ungoverned service → handler runs unrestricted.
 	res, err := interp.CallGovernedHandler(fn.(*FunctionVal), map[string]Value{}, "S", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "ok", res.(*StringVal).V)
 }
 
-// Verify follow-up: a pipeline's source/sink direct effects are bound to the
-// pipeline's manifest entry.
 func TestInterp_Pipeline_SourceEffect_HardFault(t *testing.T) {
 	interp := NewInterpreter()
 	interp.BindManifest(&manifest.Manifest{
 		Constructs: []manifest.Construct{{Kind: "pipeline", Name: "P", Effects: []string{"DB"}}},
 	})
-	// Declares [DB, HTTP] (so static passes) but the manifest allows only DB;
-	// the source performs HTTP → runtime frame fault.
 	assert.PanicsWithValue(t,
 		"runtime error: pipeline 'P' performed effect 'HTTP' not in its manifest",
 		func() {
@@ -299,17 +279,12 @@ P.run()
 		})
 }
 
-// Verify P0 (senior review): the effect ceiling must be TRANSITIVE — a
-// governed construct cannot escape its ceiling by delegating an effect to a
-// tool. Service S (ceiling {DB}) calls tool Inner (does HTTP); Inner's HTTP
-// must still be denied against S's ceiling.
 func TestInterp_Manifest_ToolDelegationBypass_Closed(t *testing.T) {
 	interp := NewInterpreter()
 	interp.BindManifest(&manifest.Manifest{Constructs: []manifest.Construct{
 		{Kind: "service", Name: "S", Effects: []string{"DB"}},
 		{Kind: "tool", Name: "Inner", Effects: []string{"HTTP"}},
 	}})
-	// Raw eval skips the typechecker so we exercise the runtime ceiling.
 	_, err := interp.EvalSourceRaw(`
 tool Inner {
   description: "d"
@@ -331,8 +306,6 @@ fn handler(req: Request) -> String { Inner.run(url: "u") }
 		})
 }
 
-// The legitimate case still works: when S's ceiling covers the delegated
-// effect, the tool call runs.
 func TestInterp_Manifest_ToolDelegation_WithinCeiling_OK(t *testing.T) {
 	interp := NewInterpreter()
 	interp.BindManifest(&manifest.Manifest{Constructs: []manifest.Construct{

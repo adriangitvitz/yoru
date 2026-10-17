@@ -6,14 +6,6 @@ import (
 	"github.com/adriangitvitz/yoru/audit"
 )
 
-// BenchmarkAudit_GovernedToolCalls measures the per-entry cost of the audit
-// trail on a governed tool-call loop — the durability-critical path when
-// YORU_AUDIT_FILE is set (AppendAndFlush fsyncs per entry) versus the
-// in-memory path. A >5% regression vs the no-trail baseline means the
-// batching window in design D3 needs revisiting.
-//
-// Run: go test ./interpreter/ -bench BenchmarkAudit -benchtime 5x -run ^$
-
 const auditBenchSrc = `
 capability bench_cap {}
 tool BenchTool {

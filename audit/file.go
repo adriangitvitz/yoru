@@ -9,9 +9,6 @@ import (
 	"os"
 )
 
-// LoadTrailFile reads a persisted trail file. It accepts both the current
-// JSONL format (one entry object per line, written by AppendAndFlush) and
-// the legacy exit-time format (a single JSON array of entries).
 func LoadTrailFile(path string) ([]Entry, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -20,7 +17,6 @@ func LoadTrailFile(path string) ([]Entry, error) {
 	return ParseTrail(data)
 }
 
-// ParseTrail parses trail bytes in either JSONL or legacy-array form.
 func ParseTrail(data []byte) ([]Entry, error) {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 {
@@ -57,9 +53,6 @@ func ParseTrail(data []byte) ([]Entry, error) {
 	return entries, nil
 }
 
-// VerifyEntries re-walks a loaded chain and returns the sequence number of
-// the first broken entry (bad seq, prev-hash link, or hash), or -1 when the
-// chain is intact.
 func VerifyEntries(entries []Entry) int {
 	prev := ""
 	for i, e := range entries {
@@ -74,8 +67,6 @@ func VerifyEntries(entries []Entry) int {
 	return -1
 }
 
-// VerifyFile loads a trail file and verifies its hash chain. Returns the
-// first broken sequence number (-1 = intact).
 func VerifyFile(path string) (int, error) {
 	entries, err := LoadTrailFile(path)
 	if err != nil {

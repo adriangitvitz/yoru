@@ -11,10 +11,6 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// registerMesh exposes `<MeshName>.run(prompt)` in the interpreter's
-// environment. Mirrors the Supervisor.new exposure pattern. Each call
-// to .run freshly spawns the agents in the pipeline — no shared mesh
-// state across runs.
 func (interp *Interpreter) registerMesh(decl *parser.MeshDecl) {
 	ns := &ObjectVal{TypeName: decl.Name, Fields: map[string]Value{}}
 	ns.Fields["run"] = &BuiltinVal{
@@ -116,13 +112,6 @@ func (interp *Interpreter) runMeshStage(
 	return propagateAsMeshErr(stageIdx, agentName, lastErr)
 }
 
-// meshStageInput coerces a stage's output Value into the next stage's
-// prompt String:
-//
-//   - Bare StringVal → .V verbatim.
-//   - Degraded envelope (circuit fallback) → unwrap .reply, recurse.
-//   - ObjectVal (typed Output) → JSON-serialize.
-//   - Other types → Inspect() best-effort.
 func meshStageInput(v Value) string {
 	if v == nil {
 		return ""
@@ -137,7 +126,6 @@ func meshStageInput(v Value) string {
 			}
 			return v.Inspect()
 		}
-		// Typed Output — serialize to JSON for the next agent's prompt.
 		g := yoruValueToGo(v)
 		raw, err := json.Marshal(g)
 		if err != nil {
@@ -159,8 +147,6 @@ func shouldRetryMeshKind(kind string) bool {
 	return true
 }
 
-// errKind extracts the `kind` field from a Result.Err's nested error
-// ObjectVal. Returns "" if the shape is unexpected.
 func errKind(ev *EnumVal) string {
 	errObj, ok := ev.Fields["error"].(*ObjectVal)
 	if !ok {
@@ -173,9 +159,6 @@ func errKind(ev *EnumVal) string {
 	return kind.V
 }
 
-// makeMeshErr builds a Result.Err carrying a MeshError ObjectVal with
-// the stage / agent / kind / reason fields so callers can pattern
-// match on which stage failed and why.
 func makeMeshErr(stage int, agent, kind, reason string) Value {
 	return &EnumVal{
 		TypeName: "Result",
@@ -194,10 +177,6 @@ func makeMeshErr(stage int, agent, kind, reason string) Value {
 	}
 }
 
-// propagateAsMeshErr converts a Result.Err from an agent (or a
-// spawn-time error) into a MeshError preserving the original kind +
-// reason so users can still discriminate on `agent_error`,
-// `approval_denied`, etc.
 func propagateAsMeshErr(stage int, agentName string, errVal Value) Value {
 	ev, ok := errVal.(*EnumVal)
 	if !ok {
@@ -208,10 +187,6 @@ func propagateAsMeshErr(stage int, agentName string, errVal Value) Value {
 		return makeMeshErr(stage, agentName, "mesh_internal", "stage Err missing error field")
 	}
 	kind, _ := errObj.Fields["kind"].(*StringVal)
-	// The canonical Error shape carries the explanation in "message";
-	// read "reason" as a fallback for legacy shapes. (Found via the
-	// agent-to-agent debugging showcase: max_turns exhaustion propagated
-	// with an empty MeshError.reason because this read the wrong field.)
 	reason, _ := errObj.Fields["message"].(*StringVal)
 	if reason == nil || reason.V == "" {
 		reason, _ = errObj.Fields["reason"].(*StringVal)
@@ -227,18 +202,11 @@ func propagateAsMeshErr(stage int, agentName string, errVal Value) Value {
 	return makeMeshErr(stage, agentName, kindStr, reasonStr)
 }
 
-// meshTelemetry emits one line to stderr per stage transition,
-// preserving the visible behavior of the hand-rolled multi_agent.yr
-// pattern this feature replaces.
 func meshTelemetry(meshName string, stageIdx, total int, agent, status string, elapsed time.Duration) {
 	fmt.Fprintf(os.Stderr, "[mesh %s stage %d/%d %s] %s in %s\n",
 		meshName, stageIdx+1, total, agent, status, elapsed)
 }
 
-// evalAgentChatRaw is a programmatic variant of evalAgentChat used by
-// the mesh runtime. Sends a chat message with the given prompt string
-// and waits up to ChatTimeout for the reply. Always returns a
-// Result-shaped Value (Ok or Err).
 func (interp *Interpreter) evalAgentChatRaw(ref *ActorRef, prompt string) Value {
 	replyCh := make(chan Value, 1)
 	ref.Mailbox <- ActorMessage{

@@ -8,10 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Error payload enrichment (agent-observability, D5): agent-produced Error
-// objects gain optional context fields (turns, tool) alongside kind and
-// message. Existing e.kind / e.message access is unchanged.
-
 func TestMakeErrResult_WithFields_AttachesContext(t *testing.T) {
 	ev := makeErrResultWithFields("agent_output_invalid",
 		"agent reply could not be validated",
@@ -25,7 +21,6 @@ func TestMakeErrResult_WithFields_AttachesContext(t *testing.T) {
 	errObj, ok := ev.Fields["error"].(*ObjectVal)
 	require.True(t, ok)
 
-	// Original fields intact.
 	kind, ok := errObj.Fields["kind"].(*StringVal)
 	require.True(t, ok)
 	assert.Equal(t, "agent_output_invalid", kind.V)
@@ -34,7 +29,6 @@ func TestMakeErrResult_WithFields_AttachesContext(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, msg.V, "could not be validated")
 
-	// New context fields present.
 	turns, ok := errObj.Fields["turns"].(*IntVal)
 	require.True(t, ok, "turns field must be an Int")
 	assert.Equal(t, int64(3), turns.V)
@@ -53,15 +47,12 @@ func TestMakeErrResult_Plain_HasNoContextFields(t *testing.T) {
 }
 
 func TestAgentOutputInvalid_CarriesTurnCount(t *testing.T) {
-	// The output-invalid exhaustion site attaches the turn count at which
-	// retries ran out (bridge passes turns through errField).
 	enriched := makeErrResultWithFields("agent_output_invalid", "x", errField{"turns", &IntVal{V: 4}})
 	errObj := enriched.Fields["error"].(*ObjectVal)
 	turns := errObj.Fields["turns"].(*IntVal)
 	assert.Equal(t, int64(4), turns.V)
 }
 
-// failingOutputClient returns prose that can never satisfy an output schema.
 type failingOutputClient struct{}
 
 func (failingOutputClient) Complete(req agent.CompletionRequest) (agent.CompletionResponse, error) {

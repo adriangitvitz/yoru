@@ -8,8 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// mockEffect is a test effect provider that echoes its first argument and
-// counts how many times it was actually performed.
 type mockEffect struct {
 	name  string
 	calls *int
@@ -35,7 +33,6 @@ func TestEffectBroker_AllowedEffect_PerformedAndTrailed(t *testing.T) {
 	tr := audit.New("sdk-run")
 	interp.SetAuditTrail(tr)
 
-	// An SDK tool that declared effect [Widget].
 	broker := NewEffectBroker(interp, "PyTool", []string{"Widget"})
 	res, ok := broker.Request("Widget", "echo", []Value{&StringVal{V: "hi"}})
 
@@ -58,8 +55,6 @@ func TestEffectBroker_UndeclaredEffect_DeniedAndTrailed(t *testing.T) {
 	tr := audit.New("sdk-run")
 	interp.SetAuditTrail(tr)
 
-	// The SDK tool did NOT declare Widget — the broker must deny it, and the
-	// native provider must NOT run (a Python body cannot bypass the gate).
 	broker := NewEffectBroker(interp, "PyTool", []string{"HTTP"})
 	res, ok := broker.Request("Widget", "echo", []Value{&StringVal{V: "hi"}})
 

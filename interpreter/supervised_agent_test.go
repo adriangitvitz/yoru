@@ -11,13 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Supervised agents — supervisor watches LLM-driven children too
-// ---------------------------------------------------------------------------
 
-// panickyClient is an LLMClient whose Complete() panics on the N-th call.
-// Used to verify the supervisor catches panics in the agent goroutine and
-// restarts the child cleanly.
 type panickyClient struct {
 	mu          sync.Mutex
 	calls       int
@@ -40,12 +34,10 @@ func (c *panickyClient) Complete(req agent.CompletionRequest) (agent.CompletionR
 func Test_SupervisedAgent_RestartsAfterCrash(t *testing.T) {
 	interp := NewInterpreter()
 	interp.SetLLMClient(&panickyClient{
-		panicOn:    1, // crash on the first chat
+		panicOn:    1,
 		okResponse: agent.CompletionResponse{Content: []agent.ContentBlock{{Type: "text", Text: "ok"}}, StopReason: "end_turn"},
 	})
 
-	// Register the agent declaration on the interpreter so the supervisor's
-	// restart path can re-spawn it from agentDecls.
 	decl := &parser.AgentDecl{
 		Name:   "Panicky",
 		Model:  "test",
@@ -64,13 +56,10 @@ func Test_SupervisedAgent_RestartsAfterCrash(t *testing.T) {
 	require.NoError(t, sup.Start())
 	defer sup.Stop()
 
-	// Capture the original ref before the crash.
 	originalRefs := sup.Children()
 	require.Len(t, originalRefs, 1)
 	originalRef := originalRefs[0]
 
-	// Send a chat that will trigger panicOn=1 inside the agent's goroutine.
-	// The supervisor's onCrash handler should restart the agent.
 	replyCh := make(chan Value, 1)
 	originalRef.Mailbox <- ActorMessage{
 		Method:  "chat",
@@ -78,8 +67,6 @@ func Test_SupervisedAgent_RestartsAfterCrash(t *testing.T) {
 		ReplyCh: replyCh,
 	}
 
-	// We expect the goroutine to panic before sending a reply — no value lands
-	// on replyCh. Wait briefly for the supervisor to swap in a fresh ref.
 	deadline := time.Now().Add(2 * time.Second)
 	var restartedRef *ActorRef
 	for time.Now().Before(deadline) {
@@ -92,7 +79,6 @@ func Test_SupervisedAgent_RestartsAfterCrash(t *testing.T) {
 	}
 	require.NotNil(t, restartedRef, "supervisor did not restart agent after crash within 2s")
 
-	// The fresh agent should respond to chat normally.
 	replyCh2 := make(chan Value, 1)
 	restartedRef.Mailbox <- ActorMessage{
 		Method:  "chat",

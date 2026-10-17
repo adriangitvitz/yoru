@@ -1,20 +1,3 @@
-// Tier 4 Pass 3 — three-agent research pipeline across three vendors.
-//
-//   Agent A (Claude)         → extracts a structured research plan
-//   Agent B (Llama 3.2 1B)   → turns the plan into a structured outline
-//                              (1B is too small to follow strict JSON —
-//                               we expect agent_output_invalid here)
-//   Agent C (Llama 3.3 70B)  → renders the outline into prose
-//                              (should never run — runtime stops the chain
-//                               at B's validation failure)
-//
-// Each handoff goes through a typed `<AgentName>.Output` object, so a
-// downstream agent never sees malformed JSON from its upstream — the
-// runtime retries on bad output and surfaces `agent_output_invalid`
-// before the next stage even runs.
-//
-// Run:
-//   OPENROUTER_API_KEY=... go run ./cmd/yoru run examples/realworld/agent_research_chain.yr
 
 agent Researcher {
   model:  "anthropic/claude-3.5-haiku"
@@ -56,7 +39,6 @@ let writer     = spawn Writer()
 
 let request = "How are small open-source AI projects sustaining themselves in 2026? Brief for an indie developer thinking about going full-time on one."
 
-// ---- Agent A: Claude
 println("=== Agent A (Claude) — Researcher ===")
 match researcher.chat(request) {
   Err(e) => {
@@ -77,7 +59,6 @@ match researcher.chat(request) {
       "- scope: " + plan.scope_note + "\n\n" +
       "Produce a 3-section outline."
 
-    // ---- Agent B: Llama 1B (expected to fail strict JSON)
     println("=== Agent B (Llama 3.2 1B) — Outliner ===")
     match outliner.chat(plan_brief) {
       Err(e) => {
@@ -104,7 +85,6 @@ match researcher.chat(request) {
           "Section 3: " + outline.section_3_title + " — " + outline.section_3_takeaway + "\n\n" +
           "Write the brief now."
 
-        // ---- Agent C: Llama
         println("=== Agent C (Llama 3.3 70B) — Writer ===")
         match writer.chat(outline_brief) {
           Err(e) => {

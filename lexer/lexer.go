@@ -1,23 +1,20 @@
 package lexer
 
-// Lexer performs lexical analysis on Yoru source code.
 type Lexer struct {
 	input   string
-	pos     int  // current position (points to current char)
-	readPos int  // next read position (after current char)
-	ch      byte // current char under examination
-	line    int  // current line number (1-based)
-	col     int  // current column number (1-based)
+	pos     int
+	readPos int
+	ch      byte
+	line    int
+	col     int
 }
 
-// New creates a new Lexer for the given input string.
 func New(input string) *Lexer {
 	l := &Lexer{input: input, line: 1, col: 0}
 	l.readChar()
 	return l
 }
 
-// readChar advances the lexer by one character.
 func (l *Lexer) readChar() {
 	if l.readPos >= len(l.input) {
 		l.ch = 0
@@ -29,7 +26,6 @@ func (l *Lexer) readChar() {
 	l.col++
 }
 
-// peekChar returns the next character without advancing.
 func (l *Lexer) peekChar() byte {
 	if l.readPos >= len(l.input) {
 		return 0
@@ -37,7 +33,6 @@ func (l *Lexer) peekChar() byte {
 	return l.input[l.readPos]
 }
 
-// NextToken reads and returns the next token from the input.
 func (l *Lexer) NextToken() Token {
 	l.skipWhitespace()
 
@@ -55,7 +50,6 @@ func (l *Lexer) NextToken() Token {
 		l.col = 0
 		l.readChar()
 		return tok
-	// Operators
 	case '-':
 		if l.peekChar() == '>' {
 			l.readChar()
@@ -153,7 +147,6 @@ func (l *Lexer) NextToken() Token {
 		}
 	case '%':
 		tok = Token{Type: PERCENT, Literal: "%", Line: startLine, Col: startCol}
-	// Delimiters
 	case '(':
 		tok = Token{Type: LPAREN, Literal: "(", Line: startLine, Col: startCol}
 	case ')':
@@ -174,7 +167,6 @@ func (l *Lexer) NextToken() Token {
 		tok = Token{Type: SEMICOLON, Literal: ";", Line: startLine, Col: startCol}
 	case '@':
 		tok = Token{Type: AT, Literal: "@", Line: startLine, Col: startCol}
-	// String literals
 	case '"':
 		lit := l.readString()
 		tok = Token{Type: STRING_LIT, Literal: lit, Line: startLine, Col: startCol}
@@ -198,23 +190,19 @@ func (l *Lexer) NextToken() Token {
 	return tok
 }
 
-// skipWhitespace skips spaces and tabs (not newlines).
 func (l *Lexer) skipWhitespace() {
 	for l.ch == ' ' || l.ch == '\t' || l.ch == '\r' {
 		l.readChar()
 	}
 }
 
-// skipSingleLineComment skips from // to end of line.
 func (l *Lexer) skipSingleLineComment() {
 	for l.ch != '\n' && l.ch != 0 {
 		l.readChar()
 	}
 }
 
-// skipMultiLineComment skips from /* to */.
 func (l *Lexer) skipMultiLineComment() {
-	// skip past /*
 	l.readChar()
 	l.readChar()
 	for {
@@ -226,15 +214,14 @@ func (l *Lexer) skipMultiLineComment() {
 			l.col = 0
 		}
 		if l.ch == '*' && l.peekChar() == '/' {
-			l.readChar() // skip *
-			l.readChar() // skip /
+			l.readChar()
+			l.readChar()
 			return
 		}
 		l.readChar()
 	}
 }
 
-// readIdentifier reads an identifier (letters, digits, underscores).
 func (l *Lexer) readIdentifier() string {
 	start := l.pos
 	for isLetter(l.ch) || isDigit(l.ch) {
@@ -243,10 +230,6 @@ func (l *Lexer) readIdentifier() string {
 	return l.input[start:l.pos]
 }
 
-// readNumber reads an integer, float, or duration literal. The duration
-// suffix is consumed only when it's a recognized unit (ns/us/ms/s/m/h)
-// AND is not followed by another identifier character — so `1seconds`
-// still lexes as `1` + IDENT(seconds), not as a malformed duration.
 func (l *Lexer) readNumber() (string, TokenType) {
 	start := l.pos
 	for isDigit(l.ch) {
@@ -254,7 +237,7 @@ func (l *Lexer) readNumber() (string, TokenType) {
 	}
 	isFloat := false
 	if l.ch == '.' && isDigit(l.peekChar()) {
-		l.readChar() // skip the dot
+		l.readChar()
 		for isDigit(l.ch) {
 			l.readChar()
 		}
@@ -272,9 +255,6 @@ func (l *Lexer) readNumber() (string, TokenType) {
 	return l.input[start:l.pos], INT_LIT
 }
 
-// peekDurationSuffix returns the length of a valid duration unit
-// (1 for s/m/h, 2 for ns/us/ms) starting at l.ch, or 0 if the next chars
-// do not form a unit followed by a non-identifier boundary.
 func (l *Lexer) peekDurationSuffix() int {
 	if l.pos >= len(l.input) {
 		return 0
@@ -284,8 +264,6 @@ func (l *Lexer) peekDurationSuffix() int {
 	if l.pos+1 < len(l.input) {
 		next = l.input[l.pos+1]
 	}
-	// Two-char units: ns, us, ms. Followed-by guard prevents `1msx` →
-	// "1ms" + IDENT(x); we want INT(1) + IDENT(msx) for safety.
 	if (ch == 'n' || ch == 'u' || ch == 'm') && next == 's' {
 		boundary := byte(0)
 		if l.pos+2 < len(l.input) {
@@ -295,7 +273,6 @@ func (l *Lexer) peekDurationSuffix() int {
 			return 2
 		}
 	}
-	// Single-char units: s, m, h. Same followed-by guard.
 	if ch == 's' || ch == 'm' || ch == 'h' {
 		if !isLetter(next) && !isDigit(next) {
 			return 1
@@ -304,14 +281,12 @@ func (l *Lexer) peekDurationSuffix() int {
 	return 0
 }
 
-// readString reads a double-quoted string literal (returns content without quotes).
-// Supports escape sequences: \" \\ \n \t \r
 func (l *Lexer) readString() string {
-	l.readChar() // skip opening quote
+	l.readChar()
 	var buf []byte
 	for l.ch != '"' && l.ch != 0 {
 		if l.ch == '\\' {
-			l.readChar() // consume char after backslash
+			l.readChar()
 			switch l.ch {
 			case '"':
 				buf = append(buf, '"')
@@ -324,7 +299,6 @@ func (l *Lexer) readString() string {
 			case 'r':
 				buf = append(buf, '\r')
 			default:
-				// Unknown escape: keep backslash + char verbatim
 				buf = append(buf, '\\', l.ch)
 			}
 		} else {
@@ -332,7 +306,7 @@ func (l *Lexer) readString() string {
 		}
 		l.readChar()
 	}
-	l.readChar() // skip closing quote
+	l.readChar()
 	return string(buf)
 }
 
@@ -344,7 +318,6 @@ func isDigit(ch byte) bool {
 	return ch >= '0' && ch <= '9'
 }
 
-// CollectAll reads all tokens from the lexer into a slice.
 func CollectAll(l *Lexer) []Token {
 	var tokens []Token
 	for {

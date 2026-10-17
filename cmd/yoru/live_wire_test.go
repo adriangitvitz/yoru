@@ -11,10 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Live wire-dump test: runs a real agent turn against OpenRouter and asserts
-// the YORU_LLM_DEBUG file contains parseable request/response JSONL entries.
-// Gated on YORU_LIVE_OPENROUTER (value = model, e.g. "stealth/ox-alpha") and
-// OPENROUTER_API_KEY; skipped by default so the suite stays hermetic.
 func TestLiveRun_WireDebug_CapturesRequestAndResponse(t *testing.T) {
 	model := os.Getenv("YORU_LIVE_OPENROUTER")
 	if model == "" || os.Getenv("OPENROUTER_API_KEY") == "" {

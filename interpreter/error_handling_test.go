@@ -8,15 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Tier A — Silent Error Fixes
-//
-// These tests assert that division-by-zero, modulo-by-zero, actor ask timeout,
-// and index-out-of-bounds all produce Result.Err values rather than silent
-// NilVal or uncatchable Go panics. The `?` operator propagates them; the `??`
-// operator allows fallback.
-// ---------------------------------------------------------------------------
-
 func assertErrResult(t *testing.T, v Value, wantKind string) {
 	t.Helper()
 	ev, ok := v.(*EnumVal)
@@ -35,10 +26,6 @@ func assertErrResult(t *testing.T, v Value, wantKind string) {
 		assert.Equal(t, wantKind, kindStr.V)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// A1: Division & Modulo by Zero
-// ---------------------------------------------------------------------------
 
 func Test_DivByZero_Int_ReturnsErrResult(t *testing.T) {
 	v := evalOK(t, `10 / 0`)
@@ -77,10 +64,6 @@ func Test_DivByNonZero_StillReturnsInt(t *testing.T) {
 	assert.Equal(t, int64(1), evalInt(t, `10 % 3`))
 }
 
-// ---------------------------------------------------------------------------
-// A2: Actor Ask Timeout
-// ---------------------------------------------------------------------------
-
 func Test_ActorAsk_NormalReply_ReturnsValue(t *testing.T) {
 	src := `
 actor Counter {
@@ -96,15 +79,10 @@ c.ask(Get) ?? -1
 }
 
 func Test_ActorAsk_Timeout_ReturnsErrResult(t *testing.T) {
-	// Shorten the ask timeout so the test runs in milliseconds rather than seconds.
 	old := AskTimeout
 	AskTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { AskTimeout = old })
 
-	// `BusyForever` never replies — its receive runs an infinite loop, so
-	// the ReplyCh stays empty and the ask must time out via AskTimeout. A
-	// pure-Yoru busy loop avoids needing the stdlib Time provider in this
-	// fresh interpreter.
 	src := `
 actor BusyForever {
   state n: Int = 0
@@ -121,9 +99,6 @@ s.ask(Get)
 }
 
 func Test_ActorAsk_TimeoutDistinguishableFromNilReply(t *testing.T) {
-	// An actor that explicitly replies nil should produce Result.Ok(nil),
-	// NOT Result.Err. The Ok wrapping keeps the timeout case (Err) distinct
-	// from a legitimate nil reply.
 	src := `
 actor NilReplier {
   receive Get -> Nil { nil }
@@ -139,10 +114,6 @@ n.ask(Get)
 	_, isNil := ev.Fields["value"].(*NilVal)
 	require.True(t, isNil, "Ok payload should be NilVal")
 }
-
-// ---------------------------------------------------------------------------
-// A3: Index Out of Bounds — no Go panic
-// ---------------------------------------------------------------------------
 
 func Test_ListIndex_InBounds_StillWorks(t *testing.T) {
 	assert.Equal(t, int64(2), evalInt(t, `[1, 2, 3][1]`))

@@ -13,14 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Tier G — HTTP Effect Provider
-//
-// HTTP.get / HTTP.post return a Response object with status, headers, and
-// body. Errors (timeout, bad URL, connection refused) come back as
-// Result.Err so the `??` operator and pattern matching work uniformly.
-// ---------------------------------------------------------------------------
-
 func newHTTPInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -168,7 +160,6 @@ func Test_HTTP_Post_SendsBody(t *testing.T) {
 }
 
 func Test_HTTP_Get_HeaderEcho(t *testing.T) {
-	// Test that the response carries headers back as a Map.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Custom", "from-server")
 		w.WriteHeader(200)
@@ -183,7 +174,6 @@ func Test_HTTP_Get_HeaderEcho(t *testing.T) {
 	obj := v.(*interpreter.ObjectVal)
 	headers, ok := obj.Fields["headers"].(*interpreter.MapVal)
 	require.True(t, ok, "headers should be a MapVal, got %T", obj.Fields["headers"])
-	// Header keys in net/http are canonical; we expose them as-is.
 	custom, ok := headers.Entries["X-Custom"]
 	require.True(t, ok, "expected X-Custom header in response, got %v", headers.Order)
 	assert.Equal(t, "from-server", custom.(*interpreter.StringVal).V)
@@ -196,7 +186,6 @@ func Test_HTTP_BadURL_ReturnsErrResult(t *testing.T) {
 }
 
 func Test_HTTP_ConnectionRefused_ReturnsErrResult(t *testing.T) {
-	// Pick a port that's almost certainly not listening.
 	interp := newHTTPInterp(t)
 	v := evalRaw(t, interp, `HTTP.get("http://127.0.0.1:1/nope")`)
 	assertErrResult(t, v, "http_request_failed")
@@ -210,7 +199,6 @@ func Test_HTTP_Timeout_ReturnsErrResult(t *testing.T) {
 	defer srv.Close()
 
 	interp := interpreter.NewInterpreter()
-	// 50ms timeout — much shorter than the server's 500ms.
 	interp.InstallProvider(&HTTPProvider{Client: &http.Client{Timeout: 50 * time.Millisecond}})
 	interp.Env().Set("url", &interpreter.StringVal{V: srv.URL})
 
@@ -231,7 +219,6 @@ func Test_HTTP_NonStringURL_ReturnsErr(t *testing.T) {
 }
 
 func Test_HTTP_Post_DefaultsToEmptyBody(t *testing.T) {
-	// Calling POST with only a URL should still work (empty body).
 	var receivedBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)

@@ -12,8 +12,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// CryptoProvider implements the Crypto effect namespace.
-// Backed by crypto/hmac, crypto/sha256, encoding/base64, crypto/subtle, crypto/rand.
 type CryptoProvider struct{}
 
 func (p *CryptoProvider) EffectName() string { return "Crypto" }

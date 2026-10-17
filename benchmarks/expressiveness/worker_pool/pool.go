@@ -29,25 +29,21 @@ func main() {
 
 	var wg sync.WaitGroup
 
-	// Start workers
 	for i := range numWorkers {
 		wg.Add(1)
 		go worker(i, jobs, results, &wg)
 	}
 
-	// Send jobs
 	for i := 1; i <= numJobs; i++ {
 		jobs <- i
 	}
 	close(jobs)
 
-	// Wait for workers to finish, then close results
 	go func() {
 		wg.Wait()
 		close(results)
 	}()
 
-	// Collect results
 	total := 0
 	count := 0
 	for r := range results {

@@ -6,13 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// ---------------------------------------------------------------------------
-// Tier D — break / continue statements
-//
-// Both early-exit primitives are caught by the innermost enclosing loop.
-// Outside a loop they are parse errors.
-// ---------------------------------------------------------------------------
-
 func Test_Break_ExitsWhileLoop(t *testing.T) {
 	src := `
 mut i = 0
@@ -38,7 +31,6 @@ sum
 }
 
 func Test_Continue_SkipsIterationInWhile(t *testing.T) {
-	// Sum 0..10 of even numbers using continue to skip odd.
 	src := `
 mut i = 0
 mut sum = 0
@@ -49,7 +41,6 @@ while i < 10 {
 }
 sum
 `
-	// even numbers from 1..10 (inclusive after increment): 2 + 4 + 6 + 8 + 10 = 30
 	assert.Equal(t, int64(30), evalInt(t, src))
 }
 
@@ -62,13 +53,10 @@ for n in [1, 2, 3, 4, 5, 6] {
 }
 sum
 `
-	// 2 + 4 + 6 = 12
 	assert.Equal(t, int64(12), evalInt(t, src))
 }
 
 func Test_Break_AffectsOnlyInnermostLoop(t *testing.T) {
-	// Inner loop breaks at j==1. Outer keeps going. Count total successful
-	// inner-body executions across the outer loop.
 	src := `
 mut total = 0
 for i in [10, 20, 30] {
@@ -79,7 +67,6 @@ for i in [10, 20, 30] {
 }
 total
 `
-	// inner runs once per outer iteration before break; 3 outer * 1 = 3
 	assert.Equal(t, int64(3), evalInt(t, src))
 }
 
@@ -94,7 +81,6 @@ for i in [1, 2, 3] {
 }
 count
 `
-	// Inner runs 3 iterations, skips 1 each time → 2 successful * 3 outer = 6
 	assert.Equal(t, int64(6), evalInt(t, src))
 }
 

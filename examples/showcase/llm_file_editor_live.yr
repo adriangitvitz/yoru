@@ -1,47 +1,11 @@
-// LLM File Editor (live) — sibling of llm_file_editor.yr that drives
-// the same agent surface with a real model instead of synchronous tool
-// calls. Requires OPENROUTER_API_KEY or ANTHROPIC_API_KEY.
-//
-// What this proves end-to-end: the LLM sees PatchOp as a faithful
-// anyOf+kind JSON schema (Session 21), constructs typed variants, and
-// the Yoru runtime reconstructs them into the corresponding EnumVal
-// before any file touches happen. Sandbox (Session 22), read-before
-// -edit tracker (Session 23), and the fuzzy/regex/diff edit pipeline
-// (Session 24) all execute under the LLM's direction.
-//
-// Two modes, picked by CLI args:
-//
-//   yoru run llm_file_editor_live.yr
-//     → seeded /tmp/yoru_editor_live demo; sandbox enforced. Safe to
-//       run anywhere — never touches the caller's files.
-//
-//   yoru run llm_file_editor_live.yr "Read /tmp/foo/notes.txt and fix the typo"
-//     → all args concatenated into the prompt. Path lives inside the
-//       prompt. Sandbox opens to / (filesystem root) so paths the user
-//       mentions just work. Same blast radius as your shell — the agent
-//       only touches what the prompt names.
-//
-// As a compiled binary:
-//   yoru build --target cli --output live_agent llm_file_editor_live.yr
-//   ./live_agent "Read /tmp/foo/notes.txt and ..."
-//
-// Not added to the CLI regression suite because it needs network +
-// a key. Run manually:
-//   OPENROUTER_API_KEY=... yoru run examples/showcase/llm_file_editor_live.yr
 
 let cli = args()
 let use_default = len(cli) == 0
 
-// Default mode keeps the sandbox tight; prompt mode opens it to /
-// because the user has already named what they want the agent to
-// touch.
 let workspace = if use_default { "/tmp/yoru_editor_live" } else { "/" }
 
 let default_prompt = "In " + workspace + "/notes.txt: rename the function 'farewell' to 'say_goodbye' and replace the string \"bye\" with \"see you soon\". Use the ApplyPatches tool with appropriate PatchOp variants."
 
-// Concatenate every CLI arg into one prompt so quoting is optional:
-//   ./live_agent Read /tmp/foo/x
-//   ./live_agent "Read /tmp/foo/x"
 let user_prompt = if use_default { default_prompt } else { join(cli, " ") }
 
 enum PatchOp {
@@ -55,9 +19,6 @@ fn within_workspace(path: String) -> Bool effect [Path] {
   Path.is_within(path, workspace)
 }
 
-// Resolve a path the agent supplied. Absolute paths are taken as-is;
-// relative paths are joined to the workspace so the LLM can refer to
-// files by their plain names without knowing the workspace prefix.
 fn resolve_in_workspace(path: String) -> String {
   if starts_with(path, "/") {
     path

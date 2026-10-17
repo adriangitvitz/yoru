@@ -15,29 +15,10 @@ import (
 	"github.com/adriangitvitz/yoru/agent"
 )
 
-// approvalChannel is the runtime adapter for one configured approval
-// channel kind (CLI / Program / Webhook). Implementations BLOCK on
-// request(); the calling agent gate is responsible for racing the
-// blocking call against the configured approval timeout.
-//
-// Implementations must be safe to invoke concurrently from multiple
-// agent goroutines — even when sharing a single physical resource
-// (stdin for CLI). CLI uses a mutex; the others are stateless modulo
-// their dependencies.
 type approvalChannel interface {
 	request(req agent.ApprovalRequest) agent.ApprovalDecision
 }
 
-// ---------------------------------------------------------------------------
-// CLI channel
-// ---------------------------------------------------------------------------
-
-// cliApprovalChannel prompts a human at a TTY-like reader/writer.
-// Reads a single line from `in`; writes the prompt to `out`. "approve",
-// "yes", "y" (case-insensitive) → Allow; anything else → Deny.
-//
-// Concurrent approvals across multiple spawns would interleave on
-// stdin; the mutex serializes reads.
 type cliApprovalChannel struct {
 	mu  *sync.Mutex
 	in  io.Reader
@@ -79,14 +60,6 @@ func (c *cliApprovalChannel) request(req agent.ApprovalRequest) agent.ApprovalDe
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Program channel — Yoru-side handler
-// ---------------------------------------------------------------------------
-
-// programApprovalChannel calls a Yoru function registered via
-// `set_approval_handler(fn(req) => "approve" | "deny")`. The handler
-// runs on a child interpreter (cloneForChild) so block-scoped env
-// mutation doesn't race the parent.
 type programApprovalChannel struct {
 	interp *Interpreter
 }
@@ -151,8 +124,6 @@ func (c *programApprovalChannel) request(req agent.ApprovalRequest) (decision ag
 	}
 }
 
-// jsonRawToValue lifts a json.RawMessage into a Yoru Value so the Yoru
-// approval handler can match on args fields naturally.
 func jsonRawToValue(raw json.RawMessage) Value {
 	if len(raw) == 0 {
 		return &ObjectVal{TypeName: "Object", Fields: map[string]Value{}}
@@ -164,22 +135,6 @@ func jsonRawToValue(raw json.RawMessage) Value {
 	return jsonValueToYoruValue(v)
 }
 
-// ---------------------------------------------------------------------------
-// Webhook channel — synchronous HTTP POST
-// ---------------------------------------------------------------------------
-
-// webhookApprovalChannel POSTs an approval request to the configured
-// URL and reads the decision from the response body.
-//
-// Response shape: `{"decision": "approve" | "deny", "reason"?: "..."}`.
-//
-//   - Non-2xx status → deny with status in reason.
-//   - Malformed body / missing decision → deny.
-//   - Transport error → reason starts with "approval_transport_error"
-//     so the caller knows to fire the on_timeout policy instead of a
-//     plain deny.
-//   - Bounded by http.Client.Timeout (set to the approval timeout for
-//     a single source of truth).
 type webhookApprovalChannel struct {
 	url     string
 	client  *http.Client

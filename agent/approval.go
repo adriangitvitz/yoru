@@ -9,11 +9,7 @@ type ApprovalRequest struct {
 	Labels    []string
 }
 
-// ApprovalDecision is the channel's response. Allow=true runs the tool
-// normally; Allow=false short-circuits with an error tool_result block
-// that the LLM sees ("approval denied: <reason>"). Reason is also used
-// for telemetry / debug.
 type ApprovalDecision struct {
 	Allow  bool
-	Reason string // for Deny
+	Reason string
 }

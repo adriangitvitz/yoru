@@ -17,7 +17,6 @@ python3 -m http.server 8000
 ```
 web/
 ├── index.html                # landing page (hero, code tabs, features)
-├── docs/index.html           # single-page documentation
 └── assets/
     ├── css/style.css         # dark + light themes, validated palette
     ├── js/main.js            # theme toggle, code tabs, TOC scroll-spy
@@ -35,14 +34,8 @@ web/
 
 ## Editing content
 
-The documentation is one large file: `docs/index.html`. Sections are
-addressable by anchor IDs (`#effects`, `#agents`, …) and the left sidebar
-plus right-side overview both link to those anchors. Adding a section
-means:
+The site is a single landing page. The documentation lives in the mdBook
+under `docs/book/`, and the landing links to its chapters on GitHub.
 
-1. Add the `<h2 id="...">` heading and content under the `docs-content` main.
-2. Add a `<li><a href="#...">…</a></li>` to the relevant `<aside class="toc-sidebar">` group.
-3. Optionally add to `<aside class="toc-right">`.
-
-The scroll-spy in `main.js` highlights whichever sidebar entry matches the
-section currently in view, with no extra wiring needed.
+The code tabs on the landing are real Yoru programs. After editing one,
+copy its text into a `.yr` file and run `yoru check` on it.

@@ -11,12 +11,37 @@ Everything you do during development goes through one binary.
 | `yoru build --target mcp  --output <path> <file.yr>` | Standalone MCP server binary speaking JSON-RPC 2.0 on stdio. |
 | `yoru build --target http --output <path> <file.yr>` | Standalone HTTP service binary. |
 | `yoru build --target cli  --output <path> <file.yr>` | Standalone CLI binary. Forwards its own `os.Args[1:]` into `args()` and mirrors the LLM-client env-var selection. |
+| `yoru eval <file\|dir> [--json <file>] [--junit <file>]` | Run `eval` declarations and report pass rates. See [Evals](../agents/evals.md). |
+| `yoru journal <verify\|show> <file>` | Check or list an effect journal. See [Durable execution](../governance/durable-execution.md). |
+| `yoru audit <verify\|show> <file>` | Check the hash chain of a governance trail, or list its decisions. See [Debugging agents](../agents/debugging.md). |
+| `yoru mcp lock [--update] <file.yr>` | Pin the tools of every `mcp_import` into `yoru.mcp.lock`; `--update` shows a diff and re-pins. See [Importing MCP tools](../agents/mcp-import.md). |
 | `yoru version` | Print the version. |
 
-> The build subcommand takes `--target <mcp|http>` and `--output <path>`.
+> The build subcommand takes `--target <mcp|http|cli>` and `--output <path>`.
 > The short `-o` flag is **not** recognised — using it silently writes
 > the binary to the default location (`./<basename>`) in the current
 > working directory. Always use `--output`.
+
+## Environment variables
+
+| Variable | Effect |
+|----------|--------|
+| `OPENROUTER_API_KEY` | LLM client uses OpenRouter. Takes precedence. |
+| `ANTHROPIC_API_KEY` | LLM client uses Anthropic directly, when `OPENROUTER_API_KEY` is unset. |
+| `DB_URL` | Selects the `DB` driver (`sqlite://<path>`, `postgres://...` or `postgresql://...`). A broken URL fails loudly instead of falling back to the in-memory mock. |
+| `YORU_AUDIT` | Records a hash-chained governance trail; the value is the correlation id (`1` or `true` mean `cli`). |
+| `YORU_AUDIT_FILE` | Streams the trail to a JSONL file. An existing trail is continued, not truncated. |
+| `YORU_JOURNAL` | Records every effect result and LLM completion to a journal file. |
+| `YORU_REPLAY` | Replays a journal, then resumes live and keeps appending to it. |
+| `YORU_PRICES` | JSON file with per-model prices, required by `budget { usd: ... }`. |
+| `YORU_SIGNING_KEY` | Hex 32-byte Ed25519 seed that `yoru build` uses to sign the governance manifest. Without it, each build uses an ephemeral key. |
+| `YORU_LLM_DEBUG` | Dumps every LLM request and response as JSONL to a file or `stderr`. |
+| `YORU_AGENT_DEBUG` | Per-turn token usage and tool-call traces on stderr. |
+| `YORU_MCP_DEBUG` | Logs every outbound JSON-RPC frame when running as an MCP server. |
+| `YORU_MOD_PATH` | Path to a Yoru source checkout, used by `yoru build` when the binary is installed outside the repository. |
+
+Every variable is read by `yoru run` and by built binaries alike, except
+`YORU_SIGNING_KEY` and `YORU_MOD_PATH`, which only `yoru build` reads.
 
 ## Patterns you will repeat
 

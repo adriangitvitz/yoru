@@ -3,7 +3,6 @@ from dataclasses import dataclass, field, asdict
 from typing import Any
 
 
-# --- Data types ---
 
 @dataclass
 class Customer:
@@ -18,7 +17,6 @@ class OrderSummary:
     status: str
 
 
-# --- Tool base ---
 
 class Tool:
     name: str = ""
@@ -31,7 +29,6 @@ class Tool:
         raise NotImplementedError
 
 
-# --- LookupCustomer ---
 
 class LookupCustomerTool(Tool):
     name = "LookupCustomer"
@@ -50,7 +47,6 @@ class LookupCustomerTool(Tool):
         return Customer(name="Alice", tier="pro")
 
 
-# --- SearchOrders ---
 
 class SearchOrdersTool(Tool):
     name = "SearchOrders"
@@ -73,7 +69,6 @@ class SearchOrdersTool(Tool):
         ]
 
 
-# --- RefundOrder ---
 
 class RefundOrderTool(Tool):
     name = "RefundOrder"
@@ -93,7 +88,6 @@ class RefundOrderTool(Tool):
         return f"Refund issued for {order_id}: {reason}"
 
 
-# --- Tool Registry ---
 
 class ToolRegistry:
     def __init__(self):
@@ -118,7 +112,6 @@ class ToolRegistry:
         ]
 
 
-# --- Agent config ---
 
 @dataclass
 class AgentConfig:
@@ -129,7 +122,6 @@ class AgentConfig:
     budget_tokens: int = 8192
 
 
-# --- MCP server skeleton ---
 
 class MCPServer:
     def __init__(self, name: str, version: str, registry: ToolRegistry):
@@ -159,13 +151,11 @@ class MCPServer:
 
 
 def main():
-    # Build registry
     registry = ToolRegistry()
     registry.register(LookupCustomerTool())
     registry.register(SearchOrdersTool())
     registry.register(RefundOrderTool())
 
-    # Direct tool invocation
     customer = registry.call("LookupCustomer", email="alice@example.com")
     print(f"Customer: {customer.name} ({customer.tier})")
 

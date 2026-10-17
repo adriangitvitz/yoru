@@ -7,13 +7,6 @@ import (
 	"github.com/adriangitvitz/yoru/manifest"
 )
 
-// CheckManifestDivergence compares the statically-bound manifest (pre-eval,
-// from the import AST walk) with the runtime-collected set (BuildManifest
-// after evaluation). Any divergence means the static view missed something
-// — the enforcement ceiling may have been wrong — so it panics loudly
-// naming the first difference (close-governance-bypasses, task 4.3).
-//
-// Called by the CLI after EvalProgram in multi-file mode.
 func CheckManifestDivergence(runtime, staticBound *manifest.Manifest) {
 	rk := constructKeySet(runtime)
 	sk := constructKeySet(staticBound)
@@ -66,7 +59,6 @@ func grantKeySet(m *manifest.Manifest) []string {
 	return keys
 }
 
-// manifestsEqual is a test-friendly boolean wrapper.
 func manifestsEqual(a, b *manifest.Manifest) bool {
 	if len(a.Constructs) != len(b.Constructs) || len(a.Capabilities) != len(b.Capabilities) {
 		return false

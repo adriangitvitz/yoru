@@ -1,4 +1,3 @@
-// Loop sum benchmark — sum 1..1,000,000 with while loop
 
 fn main() {
   mut total = 0

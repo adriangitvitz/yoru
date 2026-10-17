@@ -1,4 +1,3 @@
-// shapes.yr — export with objects and functions
 
 export object Circle {
   radius: Int,
@@ -10,7 +9,6 @@ export object Rectangle {
 }
 
 export fn circle_area(c: Circle) -> Int {
-  // Approximate: PI * r^2 using integer math (314 * r * r / 100)
   314 * c.radius * c.radius / 100
 }
 
@@ -18,5 +16,4 @@ export fn rect_area(r: Rectangle) -> Int {
   r.width * r.height
 }
 
-// Not exported: internal constant
 let PRECISION = 100

@@ -9,7 +9,6 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// topLevelKeywords are keywords that start top-level declarations.
 var topLevelKeywords = map[string]bool{
 	"fn": true, "object": true, "enum": true, "actor": true,
 	"pipeline": true, "tool": true, "protocol": true, "impl": true,
@@ -23,7 +22,6 @@ func fmtCmd(filename string) int {
 	}
 	src := string(data)
 
-	// Validate: parse to ensure source is valid
 	l := lexer.New(src)
 	p := parser.New(l)
 	p.ParseProgram()
@@ -53,7 +51,6 @@ func formatSource(src string) string {
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 
-		// Blank lines: preserve single blank lines, collapse multiple
 		if trimmed == "" {
 			if !prevWasBlank && len(result) > 0 {
 				result = append(result, "")
@@ -63,7 +60,6 @@ func formatSource(src string) string {
 		}
 		prevWasBlank = false
 
-		// Dedent for closing brace
 		if strings.HasPrefix(trimmed, "}") {
 			depth--
 			if depth < 0 {
@@ -71,29 +67,24 @@ func formatSource(src string) string {
 			}
 		}
 
-		// Insert blank line between top-level declarations
 		if depth == 0 && i > 0 && len(result) > 0 {
 			firstWord := strings.Fields(trimmed)[0]
 			if topLevelKeywords[firstWord] && !prevWasBlank {
-				// Check if previous non-blank line was also at depth 0
 				if prevDepth == 0 {
 					result = append(result, "")
 				}
 			}
 		}
 
-		// Build indented line
 		indented := strings.Repeat("  ", depth) + trimmed
 		result = append(result, indented)
 		prevDepth = depth
 
-		// Indent for opening brace at end of line
 		if strings.HasSuffix(trimmed, "{") {
 			depth++
 		}
 	}
 
-	// Ensure trailing newline
 	out := strings.Join(result, "\n")
 	if !strings.HasSuffix(out, "\n") {
 		out += "\n"

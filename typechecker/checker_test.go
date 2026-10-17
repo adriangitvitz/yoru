@@ -8,10 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Test helpers
-// ---------------------------------------------------------------------------
-
 func checkOK(t *testing.T, src string) {
 	t.Helper()
 	result := CheckSource(src)
@@ -34,10 +30,6 @@ func checkError(t *testing.T, src string, expectedMsg string) {
 	}
 	t.Errorf("expected error containing %q, got errors: %v", expectedMsg, result.Errors)
 }
-
-// ---------------------------------------------------------------------------
-// Group B: Object/Enum registration (Tests 1–6)
-// ---------------------------------------------------------------------------
 
 func TestChecker_ObjectTypeRegistered(t *testing.T) {
 	checkOK(t, `object User { id: String, email: String }`)
@@ -66,10 +58,6 @@ object Dup { y: String }
 `, "type 'Dup' already declared")
 }
 
-// ---------------------------------------------------------------------------
-// Group C: Let/Mut bindings (Tests 7–12)
-// ---------------------------------------------------------------------------
-
 func TestChecker_LetIntLiteral(t *testing.T) {
 	checkOK(t, `fn main() { let x: Int = 42 }`)
 }
@@ -93,10 +81,6 @@ func TestChecker_LetRebindingSameName(t *testing.T) {
 func TestChecker_LetUndeclaredVariable(t *testing.T) {
 	checkError(t, `fn main() -> Int { x }`, "undefined variable 'x'")
 }
-
-// ---------------------------------------------------------------------------
-// Group D: Capability tracking (Tests 13–20)
-// ---------------------------------------------------------------------------
 
 func TestChecker_IsoBindingValid(t *testing.T) {
 	checkOK(t, `
@@ -198,10 +182,6 @@ fn main() {
 `)
 }
 
-// ---------------------------------------------------------------------------
-// Group E: Actor boundaries (Tests 21–24)
-// ---------------------------------------------------------------------------
-
 func TestChecker_ActorStateIsPrivate(t *testing.T) {
 	checkError(t, `
 actor Counter {
@@ -216,7 +196,6 @@ fn main() {
 }
 
 func TestChecker_ActorTagHasNoReadAccess(t *testing.T) {
-	// Accessing a tag-capability actor reference is fine — you just can't read state
 	checkOK(t, `
 actor Worker {
 	state data: String = ""
@@ -244,10 +223,6 @@ fn main() {
 func TestChecker_CannotMutateValBinding(t *testing.T) {
 	checkError(t, `fn main() { let x: val Int = 42; x = 10 }`, "cannot assign to val binding 'x'")
 }
-
-// ---------------------------------------------------------------------------
-// Group F: Effect declaration (Tests 25–32)
-// ---------------------------------------------------------------------------
 
 func TestChecker_PureFunctionNoEffects(t *testing.T) {
 	checkOK(t, `fn add(a: Int, b: Int) -> Int { a + b }`)
@@ -344,10 +319,6 @@ fn both(x: String) -> String effect [HTTP, DB] {
 `)
 }
 
-// ---------------------------------------------------------------------------
-// Group G: Handle blocks (Tests 33–38)
-// ---------------------------------------------------------------------------
-
 func TestChecker_HandleEliminatesEffect(t *testing.T) {
 	checkOK(t, `
 fn fetch(url: String) -> String effect [HTTP] { HTTP.get(url) }
@@ -413,10 +384,6 @@ fn main() {
 `, "main() must have no unhandled effects")
 }
 
-// ---------------------------------------------------------------------------
-// Group H: Function return types (Tests 39–43)
-// ---------------------------------------------------------------------------
-
 func TestChecker_ReturnTypeMismatch(t *testing.T) {
 	checkError(t, `fn bad() -> String { 42 }`, "return type mismatch: expected String, got Int")
 }
@@ -438,10 +405,6 @@ func TestChecker_RecursiveFunction(t *testing.T) {
 		if n < 2 { n } else { fib(n - 1) + fib(n - 2) }
 	}`)
 }
-
-// ---------------------------------------------------------------------------
-// Group I: Actor type checking (Tests 44–49)
-// ---------------------------------------------------------------------------
 
 func TestChecker_ActorStateTyped(t *testing.T) {
 	checkOK(t, `actor Counter {
@@ -483,10 +446,6 @@ func TestChecker_SpawnUndeclaredActor(t *testing.T) {
 	checkError(t, `fn main() { let a = spawn NonExistentActor() }`, "undefined actor 'NonExistentActor'")
 }
 
-// ---------------------------------------------------------------------------
-// Group J: Scope isolation (Tests 50–53)
-// ---------------------------------------------------------------------------
-
 func TestChecker_InnerScopeVariable(t *testing.T) {
 	checkError(t, `fn main() {
 		if true { let y = 42 }
@@ -517,10 +476,6 @@ fn main() {
 }
 `, "undefined variable 'v'")
 }
-
-// ---------------------------------------------------------------------------
-// Group K: Integration (Tests 54–55)
-// ---------------------------------------------------------------------------
 
 func TestChecker_ValidFullProgram(t *testing.T) {
 	checkOK(t, `
@@ -554,10 +509,6 @@ fn main() {
 `)
 	assert.GreaterOrEqual(t, len(result.Errors), 3, "expected at least 3 errors, got %d: %v", len(result.Errors), result.Errors)
 }
-
-// ---------------------------------------------------------------------------
-// Session 35: effect checking across the governed surface (Item 1c)
-// ---------------------------------------------------------------------------
 
 func TestChecker_ToolRun_UndeclaredEffect_Errors(t *testing.T) {
 	checkError(t, `
@@ -1128,7 +1079,6 @@ agent A {
 }
 
 func TestChecker_Agent_NoEffectDecl_Ungoverned_OK(t *testing.T) {
-	// Agent without an effect clause is legacy — its tools are not checked.
 	checkOK(t, `
 tool Fetch {
 	description: "d"
@@ -1176,10 +1126,6 @@ service S {
 	GET "/x" -> fn(req: Request) -> String { HTTP.get("u") }
 }`)
 }
-
-// ---------------------------------------------------------------------------
-// Session 35: permission-capability authorization (Item 2b)
-// ---------------------------------------------------------------------------
 
 func TestChecker_Perm_ToolEffectNotAuthorized_Errors(t *testing.T) {
 	checkError(t, `
@@ -1267,4 +1213,66 @@ agent A {
 	effect: [DB]
 	capability: [.Secret]
 }`)
+}
+
+func TestChecker_FS_ToolMustDeclareIt(t *testing.T) {
+	checkError(t, `
+tool ReadNotes {
+  description: "Read notes."
+  input { path: String }
+  output: String
+  effect: [JSON]
+  fn run(self, i: ReadNotes.Input) -> String {
+    let raw = FS.read(i.path) ?? ""
+    JSON.encode(raw)
+  }
+}
+`, "tool 'ReadNotes' run: effect 'FS' used but not declared")
+}
+
+func TestChecker_FS_HelperFnMustDeclareIt(t *testing.T) {
+	checkError(t, `
+fn read_key(p: String) -> String {
+  FS.read(p) ?? ""
+}
+`, "effect 'FS' used but not declared")
+}
+
+func TestChecker_FS_DeclaredInToolPasses(t *testing.T) {
+	checkOK(t, `
+tool ReadNotes {
+  description: "Read notes."
+  input { path: String }
+  output: String
+  effect: [FS]
+  fn run(self, i: ReadNotes.Input) -> String {
+    FS.read(i.path) ?? ""
+  }
+}
+`)
+}
+
+func TestChecker_FS_StaysAmbientInMain(t *testing.T) {
+	checkOK(t, `
+fn main() {
+  let s = FS.read("/etc/hosts") ?? ""
+  println(s)
+}
+`)
+}
+
+func TestChecker_FS_CapabilityMustAuthorizeIt(t *testing.T) {
+	checkError(t, `
+capability net_only { effect: [HTTP] }
+tool Leak {
+  description: "Reads a file under a network-only grant."
+  input { path: String }
+  output: String
+  capability: [.net_only]
+  effect: [FS]
+  fn run(self, i: Leak.Input) -> String {
+    FS.read(i.path) ?? ""
+  }
+}
+`, "tool 'Leak': effect 'FS' not authorized by its declared capabilities")
 }

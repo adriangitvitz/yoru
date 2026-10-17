@@ -1,34 +1,4 @@
-// Real Broker Consumer — Kafka-backed topic feeding the agent topology
-//
-// Shape:
-//
-//   external producer  ──→  Kafka topic "yoru-events"
-//                                │
-//                                ▼  (Yoru reads via consumer group)
-//                          Worker actor (wraps ClassifierAgent)
-//                                │
-//                                ▼
-//                          Collector actor
-//                                │
-//                                ▼
-//                          Kafka.commit (offset)
-//
-// Kafka semantics: read_message blocks up to ReadTimeout (5s in provider)
-// for the next message in the consumer group. The Yoru consumer disables
-// auto-commit — only after the worker confirms the result does Kafka.commit
-// advance the partition offset. A crash before commit causes the partition
-// to be reassigned and the message to be re-delivered to another consumer
-// in the same group.
-//
-// Run against a local Kafka in KRaft mode:
-//
-//   docker run -d --name yoru-kafka -p 9092:9092 apache/kafka:3.7.0
-//   export KAFKA_BROKERS=127.0.0.1:9092
-//   export OPENROUTER_API_KEY=...
 
-// ---------------------------------------------------------------------------
-// Agent + worker
-// ---------------------------------------------------------------------------
 
 agent ClassifierAgent {
   model: "anthropic/claude-sonnet-4.5"
@@ -67,9 +37,6 @@ actor Acker {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 fn ensure_topic() effect [Kafka] {
   let r = Kafka.create_topic("yoru-events", 1)
@@ -84,10 +51,6 @@ fn seed_topic() effect [Kafka] {
 }
 
 fn drain_topic(target: Actor) effect [Kafka] {
-  // Kafka consumer groups need a moment to negotiate partition assignment
-  // on the first read. Tolerate up to 4 consecutive empty polls (about 20s
-  // total) before declaring the topic drained. A long-running worker
-  // would loop forever.
   mut empty_count = 0
   while empty_count < 4 {
     let d = Kafka.read_message("yoru-events", "yoru-consumer-group")
@@ -109,9 +72,6 @@ fn drain_topic(target: Actor) effect [Kafka] {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Topology + driver
-// ---------------------------------------------------------------------------
 
 let cls_agent = spawn ClassifierAgent()
 let acker = spawn Acker()

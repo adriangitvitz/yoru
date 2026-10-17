@@ -9,5 +9,18 @@
 
 # Local tool state
 .crush/
-.claude/settings.local.json
+.claude/
+CLAUDE.md
+tasks/
+pin.md
+web/validate_palette.py
 yoru_flaky_trail.jsonl
+
+# Compiled artifacts
+__pycache__/
+*.pyc
+*.elc
+examples/mcp_server
+AGENT-SUBSTRATE.md
+examples/middleware/
+openspec/

@@ -4,23 +4,10 @@ import (
 	"time"
 )
 
-// circuitBreaker is the orchestration-layer breaker that wraps an agent
-// declaration's .chat() calls with Acquire/Release semantics. One instance
-// per *parser.AgentDecl, lazily created on first spawn — state is shared
-// across every ref the user spawns from that declaration.
-//
-// The breaker is internal Go-side machinery, not a user-facing Yoru actor.
-// Typed channels keep the hot path allocation-free (no Value marshalling)
-// and the serialized receive loop gives us the same ITP guarantees as a
-// real actor for the state transitions.
 type circuitBreaker struct {
-	cfg   breakerCfg
-	clock Clock
-	// name identifies the breaker in transition events (the agent name).
-	name string
-	// onTransition is invoked (from the breaker goroutine) on every state
-	// change: name, from, to. Nil-safe — nil means no events. Must never
-	// block or panic; the interpreter installs a stderr+metric emitter.
+	cfg          breakerCfg
+	clock        Clock
+	name         string
 	onTransition func(name, from, to string)
 
 	acquireCh chan breakerAcquire
@@ -29,17 +16,13 @@ type circuitBreaker struct {
 	closeCh   chan struct{}
 }
 
-// breakerCfg is the Go-side projection of parser.CircuitConfig.
 type breakerCfg struct {
 	threshold      int
 	cooldown       time.Duration
-	fallbackAgent  string // sibling agent name, "" if unset
-	fallbackCached string // literal cached text, "" if unset
+	fallbackAgent  string
+	fallbackCached string
 }
 
-// breakerState enumerates the four states. csProbeInFlight is the
-// intermediate state that prevents the half-open TOCTOU race: while a
-// probe is outstanding, every other Acquire is treated as if open.
 type breakerState int
 
 const (
@@ -48,21 +31,20 @@ const (
 	csProbeInFlight
 )
 
-// breakerDecisionKind is the response to an Acquire.
 type breakerDecisionKind int
 
 const (
-	bdProceed  breakerDecisionKind = iota // run the LLM call
-	bdReject                              // short-circuit with Result.Err{circuit_open}
-	bdFallback                            // route to fallback agent
-	bdCached                              // return literal cached text
+	bdProceed breakerDecisionKind = iota
+	bdReject
+	bdFallback
+	bdCached
 )
 
 type breakerDecision struct {
 	kind     breakerDecisionKind
-	isProbe  bool   // true iff this Proceed was a half-open probe
-	fallback string // fallback agent name (bdFallback)
-	cached   string // cached text (bdCached)
+	isProbe  bool
+	fallback string
+	cached   string
 }
 
 type breakerAcquire struct {
@@ -78,8 +60,6 @@ type breakerReset struct {
 	reply chan struct{}
 }
 
-// newCircuitBreaker spawns the breaker goroutine. Caller must invoke
-// close() to release the goroutine when the owning interpreter shuts down.
 func newCircuitBreaker(cfg breakerCfg, clock Clock) *circuitBreaker {
 	if clock == nil {
 		clock = realClock{}
@@ -96,9 +76,6 @@ func newCircuitBreaker(cfg breakerCfg, clock Clock) *circuitBreaker {
 	return b
 }
 
-// transition fires the onTransition hook. Called only from the breaker
-// goroutine; the hook itself must be non-blocking (the interpreter's
-// emitter does a select/default on the metric channel).
 func (b *circuitBreaker) transition(from, to breakerState) {
 	if b.onTransition == nil {
 		return
@@ -165,14 +142,6 @@ func (b *circuitBreaker) run() {
 		}
 	}
 
-	// drainReleases applies every release already buffered. Called before
-	// deciding an acquire: release() is fire-and-forget, and select picks
-	// RANDOMLY among ready cases — without this, a caller's
-	// release-then-acquire could be processed in reverse order and the
-	// acquire decided on stale state (the Session 34 flake). A release
-	// sent before an acquire on the same goroutine is guaranteed to be
-	// buffered by the time the acquire is received, so draining restores
-	// program-order semantics.
 	drainReleases := func() {
 		for {
 			select {
@@ -191,12 +160,7 @@ func (b *circuitBreaker) run() {
 
 		case acq := <-b.acquireCh:
 			drainReleases()
-			// Opportunistic state advance: open → half_open if cooldown
-			// elapsed. We do this lazily on Acquire rather than scheduling
-			// a timer, which keeps the goroutine cheap and means
-			// FakeClock.Advance() is enough to drive transitions in tests.
 			if state == csOpen && b.clock.Now().Sub(openedAt) >= b.cfg.cooldown {
-				// Move directly to probe_in_flight by handing out a probe.
 				b.transition(state, csProbeInFlight)
 				state = csProbeInFlight
 				acq.reply <- breakerDecision{kind: bdProceed, isProbe: true}
@@ -224,37 +188,25 @@ func (b *circuitBreaker) run() {
 	}
 }
 
-// acquire blocks until the breaker hands back a decision. Single mailbox
-// round-trip. Caller MUST follow with release() exactly when the decision
-// is bdProceed; otherwise the breaker state machine never advances.
 func (b *circuitBreaker) acquire() breakerDecision {
 	reply := make(chan breakerDecision, 1)
 	b.acquireCh <- breakerAcquire{reply: reply}
 	return <-reply
 }
 
-// release reports the outcome of a Proceed-token call. isProbe must match
-// the corresponding decision.isProbe; pass false for non-probe (normal)
-// proceeds.
 func (b *circuitBreaker) release(isProbe, success bool) {
 	b.releaseCh <- breakerRelease{isProbe: isProbe, success: success}
 }
 
-// reset force-closes the breaker. Synchronous so callers know the state
-// has actually transitioned before they proceed.
 func (b *circuitBreaker) reset() {
 	reply := make(chan struct{})
 	b.resetCh <- breakerReset{reply: reply}
 	<-reply
 }
 
-// close stops the breaker goroutine. Idempotent: subsequent calls panic
-// only if invoked twice concurrently — typical usage is one tear-down per
-// interpreter shutdown.
 func (b *circuitBreaker) close() {
 	select {
 	case <-b.closeCh:
-		// already closed
 	default:
 		close(b.closeCh)
 	}

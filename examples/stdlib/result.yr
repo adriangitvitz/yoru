@@ -1,4 +1,3 @@
-// Result/Option combinators
 fn map_result(r, f) {
   match r {
     Ok(v) => Result.Ok(f(v)),
@@ -20,7 +19,6 @@ fn option_to_result(opt, err_msg) {
   }
 }
 
-// --- Demo ---
 let ok_val = Result.Ok(10)
 let err_val = Result.Err("oops")
 

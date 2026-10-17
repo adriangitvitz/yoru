@@ -8,21 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-// Durable execution — value serialization (governance Item 6).
-//
-// The hard wall: a Yoru Value can be a live handle (a FunctionVal closing
-// over an *Environment, an ActorRef holding channels, a BuiltinVal wrapping a
-// Go func) that cannot be serialized. So a checkpoint captures only the
-// SERIALIZABLE DATA subset — primitives plus lists/maps/objects/enums/bytes
-// of serializable values — and fails LOUDLY on anything else, rather than
-// silently dropping state. A resumed workflow recovers its behavior from the
-// (unchanged) source and its data from the checkpoint; live handles are
-// recreated fresh on resume, never restored from bytes.
-//
-// The format is TAGGED so types round-trip faithfully: an ObjectVal restores
-// as an ObjectVal (not a MapVal), an EnumVal keeps its variant, Bytes stay
-// Bytes. json.Marshal sorts map keys, so the same value yields the same bytes.
-
 type snapNode struct {
 	T      string              `json:"t"`
 	Name   string              `json:"name,omitempty"`
@@ -35,8 +20,6 @@ type snapNode struct {
 	Enc    string              `json:"enc,omitempty"`
 }
 
-// SnapshotValue serializes a Value into deterministic, tagged JSON bytes, or
-// returns an error naming the first non-serializable (live-handle) value.
 func SnapshotValue(v Value) ([]byte, error) {
 	node, err := toSnap(v)
 	if err != nil {
@@ -45,7 +28,6 @@ func SnapshotValue(v Value) ([]byte, error) {
 	return json.Marshal(node)
 }
 
-// RestoreValue reconstructs a Value from bytes produced by SnapshotValue.
 func RestoreValue(data []byte) (Value, error) {
 	var node snapNode
 	if err := json.Unmarshal(data, &node); err != nil {

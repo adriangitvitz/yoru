@@ -1,30 +1,4 @@
-// kurai_browser_router — MCP server that fronts Kurai (search + extract)
-// and falls back to agentbrowser (WKWebView) for JS-rendered pages.
-//
-// Strategy:
-//   - WebSearch / NewsSearch     → always Kurai (server-side, fast, ranked)
-//   - ReadUrl                    → Kurai extract_content first; if empty
-//                                  / JS-shell, fall back to agentbrowser
-//   - SnapshotUrl                → always agentbrowser (gives ARIA tree
-//                                  with refs an LLM can act on)
-//
-// Env:
-//   KURAI_API_KEY         — Bearer token issued by `kurai gen-key`
-//   KURAI_BASE_URL        — defaults to http://localhost:8080
-//   AGENTBROWSER_BIN      — absolute path to the `agentbrowser` CLI
-//                           (defaults to /usr/local/bin/agentbrowser)
-//   AGENTBROWSER_WAIT_S   — seconds to wait after navigate before
-//                           snapshot (default "5")
-//
-// Build:
-//   ./yoru build --target mcp -o kurai-browser-router \
-//     examples/kurai_browser_router/router.yr
-//
-// Wire into Claude Code:
-//   claude mcp add --scope user --transport stdio kurai-browser \
-//     -- /absolute/path/to/kurai-browser-router
 
-// --- Config helpers ---------------------------------------------------------
 
 fn kurai_base() -> String {
   let v = env("KURAI_BASE_URL")
@@ -59,12 +33,6 @@ fn auth_headers() -> Map {
   Map.of("Authorization", "Bearer " + kurai_key())
 }
 
-// --- agentbrowser shim ------------------------------------------------------
-//
-// Spawns `agentbrowser fetch <url>` which does navigate + snapshot in one
-// subprocess call (see Sources/agentbrowsercli/main.swift `runFetch`).
-// Returns "rendered text from the page" as a String, or an empty string
-// on any error so the caller can degrade gracefully.
 
 fn browser_fetch(url: String) -> String effect [Subprocess, JSON] {
   let result = Subprocess.run(
@@ -81,8 +49,6 @@ fn browser_fetch(url: String) -> String effect [Subprocess, JSON] {
       let page_text = JSON.get(parsed, "page_text")
       let title = JSON.get(parsed, "title")
       let resolved_url = JSON.get(parsed, "url")
-      // Compose a Markdown-shaped summary so it slots into the same LLM
-      // context that Kurai's content_markdown would have filled.
       "# " + to_string(title) + "\n\n" +
       "Source: " + to_string(resolved_url) + "\n\n" +
       to_string(page_text)
@@ -90,18 +56,12 @@ fn browser_fetch(url: String) -> String effect [Subprocess, JSON] {
   }
 }
 
-// --- Empty-shell detection --------------------------------------------------
-//
-// Kurai is happy to return content_markdown even when trafilatura got an
-// empty SPA shell — there'll just be ~50 bytes of OG title and nothing
-// useful. We catch that here and trigger the fallback.
 
 fn is_empty_shell(text: String, word_count: Int) -> Bool {
   if word_count < 200 { true }
   else { false }
 }
 
-// --- Tools ------------------------------------------------------------------
 
 tool WebSearch {
   description: "Search the web via Kurai (BM25 + RRF + MMR ranked). Returns a Markdown list of {title, url, snippet}."
@@ -190,7 +150,6 @@ tool SnapshotUrl {
   }
 }
 
-// --- MCP server -------------------------------------------------------------
 
 mcp KuraiBrowserRouter {
   name: "kurai-browser-router"

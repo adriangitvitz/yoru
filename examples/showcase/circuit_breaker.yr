@@ -1,22 +1,3 @@
-// Circuit Breaker — declarative agent resilience (Session 29)
-//
-// In earlier Yoru this pattern required a user-space CircuitBreaker actor
-// the caller had to wire into every .chat() site. Now the breaker is
-// declared on the agent itself: threshold + cooldown + optional fallback
-// in the config block, and the orchestrator handles state transitions
-// automatically.
-//
-// Three failure modes are observable from Yoru code:
-//   - Result.Err{kind: "circuit_open"}         — breaker open, no fallback
-//   - Result.Ok(Degraded { reply, ... })       — fallback agent took over
-//   - Result.Ok(Degraded { reply: "...", ... }) — `.cached(...)` literal
-//
-// The `degraded(value)` builtin distinguishes a fallback reply from a
-// normal one without breaking back-compat: callers that don't know about
-// degradation continue to receive bare String / Output values.
-//
-// To force-close the breaker (ops escape hatch, integration tests):
-//   agent_circuit_reset("Researcher")
 
 agent Researcher {
   model: "anthropic/claude-sonnet-4.5"
@@ -24,9 +5,9 @@ agent Researcher {
   tools: []
   config {
     circuit {
-      threshold: 3            // open after 3 consecutive failures
-      cooldown: 30s           // half-open probe allowed after 30s
-      fallback: Backup        // route to sibling agent while open
+      threshold: 3
+      cooldown: 30s
+      fallback: Backup
     }
   }
 }
@@ -37,9 +18,6 @@ agent Backup {
   tools: []
 }
 
-// Alternative shape: a literal cached response when the primary is open.
-// Useful when you'd rather serve a stale-but-safe answer than spend on a
-// backup model.
 agent Pricer {
   model: "anthropic/claude-sonnet-4.5"
   system: "Price a quote."
@@ -53,8 +31,6 @@ agent Pricer {
   }
 }
 
-// Demonstration handler — run with an LLM client configured.
-// Without one, every .chat() returns Result.Err{llm_not_configured}.
 fn ask(name: String, prompt: String) -> String {
   let r = spawn Researcher()
   let result = r.chat(prompt)
@@ -78,7 +54,5 @@ fn ask(name: String, prompt: String) -> String {
 }
 
 fn main() {
-  // In production this is driven by user traffic. Here we just show the
-  // syntax — actual transitions need a working LLM client.
   println(ask("Researcher", "Who wrote Hamlet?"))
 }

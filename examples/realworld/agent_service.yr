@@ -1,26 +1,4 @@
-// Agent Service — production-shape REST endpoint that spawns an agent per request
-//
-// What this demonstrates:
-//   - Real HTTP service binding a port
-//   - Each request spawns a fresh agent (isolated state, independent timeouts)
-//   - Agent uses HTTP.get to fetch from a real upstream API (Wikipedia)
-//   - Capability scoping: /admin/* routes wrap the agent in with_capability(...)
-//   - Errors from any layer (tool, agent, LLM) surface as JSON to the caller
-//
-// Run with:
-//   OPENROUTER_API_KEY=... yoru run examples/realworld/agent_service.yr
-//
-// Then in another terminal:
-//   curl -s -X POST http://127.0.0.1:8090/research \
-//        -H 'content-type: application/json' \
-//        -d '{"topic":"Linux"}'
-//   curl -s -X POST http://127.0.0.1:8090/admin/archive \
-//        -H 'content-type: application/json' \
-//        -d '{"topic":"Tokyo"}'
 
-// ---------------------------------------------------------------------------
-// Tools available to the agent
-// ---------------------------------------------------------------------------
 
 tool LookupTopic {
   description: "Look up a topic on Wikipedia and return its summary text. Pass the canonical English title (e.g. 'Linux', 'Tokyo')."
@@ -48,8 +26,6 @@ tool LookupTopic {
   }
 }
 
-// Authority-only permission-capability grant (Session 35); gates the
-// privileged ArchiveTopic tool, granted at runtime via with_capability.
 capability archive_admin {}
 
 tool ArchiveTopic {
@@ -62,15 +38,11 @@ tool ArchiveTopic {
   capability: .archive_admin
   effect: []
   fn run(self, i: ArchiveTopic.Input) -> String {
-    // Stand-in for a real write to a knowledge base.
     println("[archive] topic=" + i.topic + " notes=" + i.notes)
     "archived: " + i.topic
   }
 }
 
-// ---------------------------------------------------------------------------
-// Agent
-// ---------------------------------------------------------------------------
 
 agent ResearchAgent {
   model: "anthropic/claude-sonnet-4.5"
@@ -82,9 +54,6 @@ agent ResearchAgent {
   }
 }
 
-// ---------------------------------------------------------------------------
-// HTTP handlers
-// ---------------------------------------------------------------------------
 
 fn research(req: Request, body: Object) -> Response {
   let topic = body.topic
@@ -112,9 +81,6 @@ fn archive(req: Request, body: Object) -> Response {
 
 object ResearchResult { topic: String, summary: String }
 
-// ---------------------------------------------------------------------------
-// HTTP service — two routes, one privileged
-// ---------------------------------------------------------------------------
 
 service ResearchService {
   POST "/research"       -> research

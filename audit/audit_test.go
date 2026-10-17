@@ -35,7 +35,6 @@ func TestTrail_TamperBreaksChain(t *testing.T) {
 	tr.Append(Entry{Tool: "B", Decision: Allowed})
 	require.True(t, tr.Verify())
 
-	// Edit a stored entry in place (simulating post-hoc tampering).
 	tr.entries[0].Tool = "EVIL"
 	assert.False(t, tr.Verify(), "editing a recorded entry must break the chain")
 }
@@ -62,11 +61,9 @@ func TestTrail_DoesNotRecordInterpretability(t *testing.T) {
 	var m map[string]any
 	require.NoError(t, json.Unmarshal(raw, &m))
 
-	// Positively records authority/decision...
 	assert.Contains(t, m, "decision")
 	assert.Contains(t, m, "tool")
 	assert.Contains(t, m, "context")
-	// ...and NEVER model interpretability.
 	for _, banned := range []string{"prompt", "reasoning", "rationale", "logits", "messages", "why"} {
 		assert.NotContains(t, m, banned, "trail must not record model interpretability")
 	}

@@ -18,15 +18,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// FSProvider implements the FS effect namespace. All operations are
-// backed by Go's os/filepath — no shelling out. Failures surface as
-// Result.Err{kind: "fs_*"} so callers can pattern-match the same way
-// they do for HTTP, DB, Redis, etc.
-//
-// Interp is optional. When set (via WithInterp or InstallAll), the
-// tracker-aware methods (with_session, write_tracked) become usable;
-// otherwise they error with `fs_no_interpreter`. Plain reads/writes
-// work either way.
 type FSProvider struct {
 	Interp *interpreter.Interpreter
 }
@@ -63,10 +54,6 @@ func (p *FSProvider) Methods() map[string]interpreter.Value {
 func builtin(name string, fn func([]interpreter.Value) (interpreter.Value, error)) *interpreter.BuiltinVal {
 	return &interpreter.BuiltinVal{Name: name, Fn: fn}
 }
-
-// ---------------------------------------------------------------------------
-// read / read_lines
-// ---------------------------------------------------------------------------
 
 func (p *FSProvider) read(args []interpreter.Value) (interpreter.Value, error) {
 	path, err := strArg(args, 0, "FS.read(path)")
@@ -142,10 +129,6 @@ func (p *FSProvider) isBinary(args []interpreter.Value) (interpreter.Value, erro
 	return &interpreter.BoolVal{V: isBinaryContent(data)}, nil
 }
 
-// isBinaryContent applies the standard heuristic: a null byte
-// disqualifies text, and anything that isn't valid UTF-8 counts as
-// binary. Catches PNG/zip/etc. (null bytes early) and broken text
-// files (garbled encoding) without a domain-specific allowlist.
 func isBinaryContent(data []byte) bool {
 	if bytes.IndexByte(data, 0) >= 0 {
 		return true
@@ -153,8 +136,6 @@ func isBinaryContent(data []byte) bool {
 	return !utf8.Valid(data)
 }
 
-// read_lines(path, offset, limit). offset is 0-indexed; limit=0 means
-// "to end". Returns Object{content, total_lines, lines_returned, offset}.
 func (p *FSProvider) readLines(args []interpreter.Value) (interpreter.Value, error) {
 	if len(args) != 3 {
 		return fsErr("fs_bad_args", "FS.read_lines(path, offset, limit) takes 3 arguments"), nil
@@ -223,10 +204,6 @@ func (p *FSProvider) readLines(args []interpreter.Value) (interpreter.Value, err
 	}, nil
 }
 
-// ---------------------------------------------------------------------------
-// write / write_with
-// ---------------------------------------------------------------------------
-
 func (p *FSProvider) write(args []interpreter.Value) (interpreter.Value, error) {
 	path, content, err := twoStringArgs(args, "FS.write(path, content)")
 	if err != nil {
@@ -243,9 +220,6 @@ func (p *FSProvider) write(args []interpreter.Value) (interpreter.Value, error) 
 	return &interpreter.IntVal{V: int64(n)}, nil
 }
 
-// write_with(path, content, opts). opts is an Object with optional
-// fields: backup (Bool), no_overwrite (Bool). Returns Object
-// {bytes_written, created, backup_path}.
 func (p *FSProvider) writeWith(args []interpreter.Value) (interpreter.Value, error) {
 	if len(args) != 3 {
 		return fsErr("fs_bad_args", "FS.write_with(path, content, opts) takes 3 arguments"), nil
@@ -299,10 +273,6 @@ func (p *FSProvider) writeWith(args []interpreter.Value) (interpreter.Value, err
 	}, nil
 }
 
-// ---------------------------------------------------------------------------
-// exists / stat
-// ---------------------------------------------------------------------------
-
 func (p *FSProvider) exists(args []interpreter.Value) (interpreter.Value, error) {
 	path, err := strArg(args, 0, "FS.exists(path)")
 	if err != nil {
@@ -322,10 +292,6 @@ func (p *FSProvider) stat(args []interpreter.Value) (interpreter.Value, error) {
 	}
 	return statToObject(info), nil
 }
-
-// ---------------------------------------------------------------------------
-// list / list_recursive
-// ---------------------------------------------------------------------------
 
 func (p *FSProvider) list(args []interpreter.Value) (interpreter.Value, error) {
 	path, err := strArg(args, 0, "FS.list(path)")
@@ -349,9 +315,6 @@ func (p *FSProvider) list(args []interpreter.Value) (interpreter.Value, error) {
 	return &interpreter.ListVal{Elements: elems}, nil
 }
 
-// list_recursive(path, max_depth). max_depth=0 means single level, so it
-// behaves like list() but returns relative paths. Depths > 0 descend
-// max_depth levels below the root.
 func (p *FSProvider) listRecursive(args []interpreter.Value) (interpreter.Value, error) {
 	if len(args) != 2 {
 		return fsErr("fs_bad_args", "FS.list_recursive(path, max_depth) takes 2 arguments"), nil
@@ -383,10 +346,6 @@ func (p *FSProvider) listRecursive(args []interpreter.Value) (interpreter.Value,
 			return nil
 		}
 		rel, _ := filepath.Rel(root, p)
-		// max_depth N means "descend N directory levels": include any
-		// entry whose parent directory has ≤ N path components, where
-		// the parent's depth is the number of separators in the entry's
-		// relative path.
 		slashes := strings.Count(rel, string(os.PathSeparator))
 		if slashes > maxDepth {
 			return nil
@@ -408,10 +367,6 @@ func (p *FSProvider) listRecursive(args []interpreter.Value) (interpreter.Value,
 	}
 	return &interpreter.ListVal{Elements: elems}, nil
 }
-
-// ---------------------------------------------------------------------------
-// delete / mkdir / copy
-// ---------------------------------------------------------------------------
 
 func (p *FSProvider) delete(args []interpreter.Value) (interpreter.Value, error) {
 	path, err := strArg(args, 0, "FS.delete(path)")
@@ -446,10 +401,6 @@ func (p *FSProvider) copy(args []interpreter.Value) (interpreter.Value, error) {
 	}
 	return &interpreter.IntVal{V: n}, nil
 }
-
-// ---------------------------------------------------------------------------
-// Tracker-aware operations
-// ---------------------------------------------------------------------------
 
 func (p *FSProvider) withSession(args []interpreter.Value) (interpreter.Value, error) {
 	if p.Interp == nil {
@@ -502,13 +453,9 @@ func (p *FSProvider) writeTrackedWith(args []interpreter.Value) (interpreter.Val
 	if pre := p.precheckTracked(path.V); pre != nil {
 		return pre, nil
 	}
-	// Reuse the unchecked path now that the tracker gate has cleared.
 	return p.writeWith([]interpreter.Value{path, content, opts})
 }
 
-// precheckTracked returns a Result.Err value when the tracker says
-// "no" or nil to proceed. Centralizes the no_session / not_read /
-// stale checks so write_tracked and write_tracked_with stay one-liners.
 func (p *FSProvider) precheckTracked(path string) interpreter.Value {
 	sess := p.currentSession()
 	if sess == nil {
@@ -520,7 +467,6 @@ func (p *FSProvider) precheckTracked(path string) interpreter.Value {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		// Tracker recorded a hash; file is now unreadable. Treat as stale.
 		return fsErr("fs_stale_read", "could not re-read tracked path: "+err.Error())
 	}
 	if sha256Hex(data) != rec.Hash {
@@ -541,19 +487,12 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 type fsKindError struct {
 	kind, msg string
 }
 
 func (e fsKindError) Error() string { return e.msg }
 
-// atomicWrite writes to a sibling tempfile and renames over the target.
-// Auto-creates parent dirs. Rename is atomic on POSIX, which is how every
-// other reasonable language ships "atomic file write."
 func atomicWrite(path, content string) (int, bool, error) {
 	dir := filepath.Dir(path)
 	if dir != "" && dir != "." {

@@ -10,23 +10,12 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// CollectImportASTs performs a PARSE-ONLY walk of a program's transitive
-// import graph (close-governance-bypasses, design D1). It resolves paths
-// exactly as eval-time ProcessImports does — same relative resolution,
-// .yr appending, directory expansion, cycle detection — but never
-// evaluates anything. The returned slice contains the entry program
-// followed by every transitively imported program, deduplicated by
-// resolved path.
-//
-// This is the gate for multi-file typechecking and pre-eval manifest
-// binding: both need the full declaration surface before anything runs.
 func (interp *Interpreter) CollectImportASTs(entry *parser.Program) ([]*parser.Program, error) {
 	c := &astCollector{
 		fileReader: interp.fileReader,
 		baseDir:    interp.baseDir,
 		seen:       map[string]bool{},
 	}
-	// The entry program is always part of the collected surface.
 	c.programs = append(c.programs, entry)
 	if err := c.collect(entry, interp.baseDir); err != nil {
 		return nil, err
@@ -69,17 +58,9 @@ func (c *astCollector) collectImport(imp *parser.ImportStatement, callerDir stri
 		resolvedPath += ".yr"
 	}
 
-	// Dedup: an already-collected module contributes nothing new.
 	if c.seen[resolvedPath] {
 		return nil
 	}
-
-	// Cycle detection mirrors resolveImport's importStack semantics: a
-	// file currently being collected that re-imports itself is a cycle.
-	// (Dedup above handles diamond imports; this catches true cycles.)
-	// Since we mark seen BEFORE recursing, a back-edge lands on seen and
-	// returns here — which is exactly cycle-tolerant behavior for a
-	// parse-only pass (no infinite recursion, no false error).
 
 	src, err := c.fileReader.ReadFile(resolvedPath)
 	if err != nil {
@@ -96,8 +77,6 @@ func (c *astCollector) collectImport(imp *parser.ImportStatement, callerDir stri
 	c.seen[resolvedPath] = true
 	c.programs = append(c.programs, prog)
 
-	// Recurse into the imported file's own imports, resolving relative
-	// to ITS directory.
 	return c.collect(prog, filepath.Dir(resolvedPath))
 }
 
@@ -106,7 +85,6 @@ func (c *astCollector) collectDirectory(dirPath string) error {
 	if err != nil {
 		return fmt.Errorf("cannot read directory: %s", dirPath)
 	}
-	// Deterministic order (ListDir order is filesystem-dependent).
 	slices.Sort(files)
 	for _, f := range files {
 		if !strings.HasSuffix(f, ".yr") {

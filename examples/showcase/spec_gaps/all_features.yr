@@ -1,6 +1,3 @@
-// All Five Spec Gap Features — Combined Demo
-// Uses lambda shorthand, spread/rest, super/delegate, and Bytes in one program.
-// (Export demonstrated separately in export_demo/ since it requires multi-file.)
 
 protocol Serializable {
   fn serialize(self) -> String
@@ -28,7 +25,6 @@ impl Serializable for AuthHeader {
   }
 }
 
-// --- Utility functions using arrow lambdas ---
 
 fn map_list(items: [Int], f: Function) -> [Int] {
   mut result = []
@@ -60,7 +56,6 @@ fn main() {
   println("=== Combined: All Five Spec Gap Features ===")
   println("")
 
-  // 1. Lambda shorthand for data transforms
   println("-- 1. Lambda Shorthand --")
   let data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   let doubled = map_list(data, fn(x: Int) => x * 2)
@@ -72,7 +67,6 @@ fn main() {
   println("sum     = " + to_string(total))
   println("")
 
-  // 2. Spread/rest for list manipulation
   println("-- 2. Spread/Rest --")
   let [first, second, ...rest] = data
   println("first  = " + to_string(first))
@@ -85,7 +79,6 @@ fn main() {
   println("bookends = " + to_string(bookends))
   println("")
 
-  // 3. Bytes for binary data handling
   println("-- 3. Bytes Type --")
   let secret = "my-secret-key"
   let key_bytes = Bytes.from(secret)
@@ -103,7 +96,6 @@ fn main() {
   println("padded[4]  = " + to_string(first_byte) + " (0xDE = 222)")
   println("")
 
-  // 4. Super/delegate composition
   println("-- 4. Super + Delegate --")
   let plain = Header { key: "Content-Type", value: "application/json" }
   let auth = AuthHeader {
@@ -117,7 +109,6 @@ fn main() {
   println("auth.value        = " + auth.value + " (forwarded via delegate)")
   println("")
 
-  // 5. String escape sequences
   println("-- 5. String Escapes --")
   println("quote: \"hello\"")
   println("tab:\tbetween")
@@ -125,7 +116,6 @@ fn main() {
   println("backslash: path\\to\\file")
   println("")
 
-  // 6. Everything together: build a packet
   println("-- 6. Combined: Build a Packet --")
   let header_bytes = Bytes.from(auth.key + "=" + auth.value)
   let payload_bytes = Bytes.from("data:" + to_string(total))
@@ -137,7 +127,6 @@ fn main() {
   println("hex     = " + packet.to_hex())
   println("length  = " + to_string(packet.len()) + " bytes")
 
-  // Verify round-trip
   let hex_encoded = packet.to_hex()
   let round_trip = Bytes.from_hex(hex_encoded)
   println("round-trip match = " + to_string(packet == round_trip))

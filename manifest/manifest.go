@@ -1,13 +1,3 @@
-// Package manifest builds, signs, and verifies the governance manifest: the
-// durable, tamper-evident record of every governed construct's declared
-// effect set and permission-capability set (governance Item 3).
-//
-// The manifest records the DECLARED sets (the contract the typechecker
-// verified in Items 1-2), not the runtime-observed sets — the declared set
-// is the authority the runtime binds against in Item 5. It is built from a
-// type-checked program's AST, canonicalized (deterministic ordering),
-// stamped with a schema version, and signed with Ed25519 so a post-hoc edit
-// is detectable.
 package manifest
 
 import (
@@ -23,9 +13,6 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// SchemaVersion is stamped into every manifest. The runtime refuses a
-// manifest whose version it does not support (Item 5). Bump on any
-// breaking change to the Construct/Grant shape.
 const SchemaVersion = "1"
 
 type Construct struct {
@@ -55,8 +42,6 @@ func FromProgram(prog *parser.Program) *Manifest {
 	return FromPrograms([]*parser.Program{prog})
 }
 
-// FromSource lexes, parses, and builds a manifest. It does NOT type-check —
-// callers that need validation run the typechecker separately.
 func FromSource(src string) (*Manifest, error) {
 	p := parser.New(lexer.New(src))
 	prog := p.ParseProgram()
@@ -66,18 +51,12 @@ func FromSource(src string) (*Manifest, error) {
 	return FromProgram(prog), nil
 }
 
-// canonicalBytes returns the deterministic byte encoding used for signing
-// and verification: the manifest with an empty Signature field.
 func (m *Manifest) canonicalBytes() ([]byte, error) {
 	clone := *m
 	clone.Signature = ""
 	return json.Marshal(clone)
 }
 
-// Sign stamps the manifest with the public key and an Ed25519 signature over
-// its canonical bytes. When seed is nil an ephemeral key is generated (the
-// build's public key becomes the trust anchor for that build); otherwise the
-// caller-provided key is used (deployer-managed authenticity).
 func (m *Manifest) Sign(priv ed25519.PrivateKey) error {
 	m.PublicKey = hex.EncodeToString(priv.Public().(ed25519.PublicKey))
 	m.Signature = ""
@@ -89,10 +68,6 @@ func (m *Manifest) Sign(priv ed25519.PrivateKey) error {
 	return nil
 }
 
-// Verify reports whether the signature is valid for the embedded public key.
-// It proves integrity (the manifest was not edited after signing); authenticity
-// against a maliciously regenerated key is the runtime's job in Item 5, which
-// checks the public key against a binary-embedded trust anchor.
 func (m *Manifest) Verify() bool {
 	pub, err := hex.DecodeString(m.PublicKey)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
@@ -109,15 +84,11 @@ func (m *Manifest) Verify() bool {
 	return ed25519.Verify(ed25519.PublicKey(pub), body, sig)
 }
 
-// NewEphemeralKey generates a fresh Ed25519 private key for signing.
 func NewEphemeralKey() (ed25519.PrivateKey, error) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	return priv, err
 }
 
-// KeyFromSeedHex builds an Ed25519 private key from a hex-encoded 32-byte
-// seed (the YORU_SIGNING_KEY form). Returns an error on a malformed seed so a
-// typo fails loudly rather than silently falling back to an ephemeral key.
 func KeyFromSeedHex(seedHex string) (ed25519.PrivateKey, error) {
 	seed, err := hex.DecodeString(seedHex)
 	if err != nil {
@@ -129,12 +100,10 @@ func KeyFromSeedHex(seedHex string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// Marshal returns the indented JSON encoding written alongside the binary.
 func (m *Manifest) Marshal() ([]byte, error) {
 	return json.MarshalIndent(m, "", "  ")
 }
 
-// Load reads and parses a manifest file without verifying it.
 func Load(path string) (*Manifest, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -147,12 +116,6 @@ func Load(path string) (*Manifest, error) {
 	return &m, nil
 }
 
-// LoadAndVerify reads a manifest and FAILS CLOSED unless every check passes:
-// the schema version is supported, the signature verifies, and — when
-// expectedPubKeyHex is non-empty — the manifest's public key matches that
-// binary-embedded trust anchor (so a manifest re-signed with a different key
-// is rejected, not merely one that was edited). This is the runtime's gate
-// in governance Item 5.
 func LoadAndVerify(path, expectedPubKeyHex string) (*Manifest, error) {
 	m, err := Load(path)
 	if err != nil {
@@ -170,7 +133,6 @@ func LoadAndVerify(path, expectedPubKeyHex string) (*Manifest, error) {
 	return m, nil
 }
 
-// sortedCopy returns a sorted copy of s (nil stays nil so omitempty works).
 func sortedCopy(s []string) []string {
 	if len(s) == 0 {
 		return nil

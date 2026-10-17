@@ -1,4 +1,3 @@
-// Actor pub/sub with topic-based routing
 actor PubSub {
   state last_msg: String = ""
   state count: Int = 0
@@ -22,7 +21,6 @@ actor PubSub {
   }
 }
 
-// --- Demo ---
 let bus = spawn PubSub()
 bus <- Publish(msg: "event-1")
 print("last after 1 publish: " + (bus.ask(GetLast) ?? ""))
@@ -37,7 +35,6 @@ bus <- Reset
 print("after reset - last: '" + (bus.ask(GetLast) ?? "") + "'")
 print("after reset - count: " + to_string(bus.ask(GetCount) ?? -1))
 
-// Topic isolation with separate actors
 let topic_a = spawn PubSub()
 let topic_b = spawn PubSub()
 topic_a <- Publish(msg: "alpha")

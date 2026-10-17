@@ -2,8 +2,6 @@ package main
 
 import "fmt"
 
-// --- Interfaces for dependency injection ---
-
 type HTTPClient interface {
 	Get(path string) string
 }
@@ -16,19 +14,15 @@ type Logger interface {
 	Info(msg string) string
 }
 
-// --- Production implementations ---
-
 type RealHTTP struct{}
 
 func (h RealHTTP) Get(path string) string {
-	// Real HTTP call would go here
 	return "real-data"
 }
 
 type RealDB struct{}
 
 func (d RealDB) Exec(sql string, args []string) int {
-	// Real DB call would go here
 	return 1
 }
 
@@ -38,8 +32,6 @@ func (l RealLogger) Info(msg string) string {
 	fmt.Println(msg)
 	return msg
 }
-
-// --- Mock implementations ---
 
 type MockHTTP struct {
 	GetFunc func(path string) string
@@ -64,8 +56,6 @@ type MockLogger struct {
 func (m MockLogger) Info(msg string) string {
 	return m.InfoFunc(msg)
 }
-
-// --- Business logic with injected dependencies ---
 
 type UserService struct {
 	http HTTPClient
@@ -94,7 +84,6 @@ func (s *UserService) SyncUser(id string) string {
 }
 
 func main() {
-	// Test 1: Happy path
 	svc := NewUserService(
 		MockHTTP{GetFunc: func(path string) string { return "user-data-from-api" }},
 		MockDB{ExecFunc: func(sql string, args []string) int { return 1 }},
@@ -103,7 +92,6 @@ func main() {
 	result := svc.SyncUser("u-123")
 	fmt.Println(result)
 
-	// Test 2: Error path — different mock
 	svc2 := NewUserService(
 		MockHTTP{GetFunc: func(path string) string { return "not found" }},
 		MockDB{ExecFunc: func(sql string, args []string) int { return 1 }},

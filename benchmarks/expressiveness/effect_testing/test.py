@@ -39,7 +39,6 @@ class UserService:
 
 
 def main():
-    # Test 1: Happy path with mocks
     http_mock = MagicMock(spec=HTTPClient)
     http_mock.get.return_value = "user-data-from-api"
 
@@ -53,7 +52,6 @@ def main():
     result = svc.sync_user("u-123")
     print(result)
 
-    # Test 2: Error path — different mock
     http_err = MagicMock(spec=HTTPClient)
     http_err.get.return_value = "not found"
 

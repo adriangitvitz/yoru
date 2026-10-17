@@ -2,19 +2,16 @@ from typing import Iterator
 
 
 def source(events: list[int]) -> Iterator[int]:
-    """Source stage: yield events."""
     yield from events
 
 
 def filter_nonzero(stream: Iterator[int]) -> Iterator[int]:
-    """Filter stage: remove zero events."""
     for e in stream:
         if e != 0:
             yield e
 
 
 def aggregate(events: list[int]) -> dict:
-    """Aggregate stage: tally revenue vs losses."""
     result = {"revenue": 0, "losses": 0, "rev_count": 0, "loss_count": 0}
     for e in events:
         if e > 0:
@@ -29,12 +26,10 @@ def aggregate(events: list[int]) -> dict:
 def main():
     raw = [100, -30, 0, 200, -50, 0, 125, 0]
 
-    # Build pipeline: source -> filter -> collect
     pipeline = source(raw)
     filtered = list(filter_nonzero(pipeline))
     print(f"Filtered events: {len(filtered)}")
 
-    # Aggregate
     result = aggregate(filtered)
     net = result["revenue"] - result["losses"]
 

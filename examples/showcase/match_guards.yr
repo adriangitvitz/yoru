@@ -1,9 +1,3 @@
-// Match Guards — `pattern if condition => body`
-//
-// Tier E change: a `match` arm can carry a guard clause that runs after the
-// pattern binds. If the guard is false, fall through to the next arm.
-// Bare lowercase identifiers in pattern position now bind the whole subject,
-// matching Rust/ML conventions and enabling the guard idiom below.
 
 fn classify_temp(c: Int) -> String {
   match c {

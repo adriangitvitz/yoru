@@ -10,18 +10,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// CheckpointProvider implements the Checkpoint effect namespace (governance
-// Item 6). It persists the serializable-data subset of a Yoru value to disk
-// so a long-running, governed workflow can be recovered after a crash and
-// resume without repeating already-committed work.
-//
-//	Checkpoint.save(path, value) -> Result[Nil, Error]   // fails loud on a
-//	                                                       // non-serializable value
-//	Checkpoint.load(path)        -> Option[value]         // None when absent
-//
-// Because it is an effect namespace, checkpointing is itself governed: a tool
-// that checkpoints must declare `effect: [Checkpoint]` and hold a capability
-// authorizing it, exactly like any other effect.
 type CheckpointProvider struct{}
 
 func (p *CheckpointProvider) EffectName() string { return "Checkpoint" }
@@ -40,8 +28,6 @@ func (p *CheckpointProvider) Methods() map[string]interpreter.Value {
 			if err != nil {
 				return interpreter.MakeErrResult("checkpoint_unserializable", err.Error()), nil
 			}
-			// Atomic write: temp + rename, so a crash mid-write never leaves a
-			// half-written checkpoint that would fail to restore.
 			dir := filepath.Dir(path.V)
 			tmp, err := os.CreateTemp(dir, ".ck-*")
 			if err != nil {
@@ -73,7 +59,7 @@ func (p *CheckpointProvider) Methods() map[string]interpreter.Value {
 			}
 			data, err := os.ReadFile(path.V)
 			if errors.Is(err, fs.ErrNotExist) {
-				return interpreter.MakeOkResult(optionNone()), nil // no checkpoint yet → fresh start
+				return interpreter.MakeOkResult(optionNone()), nil
 			}
 			if err != nil {
 				return interpreter.MakeErrResult("checkpoint_read_failed", err.Error()), nil

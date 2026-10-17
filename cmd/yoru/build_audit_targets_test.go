@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// HTTP + MCP target audit-trail coverage (spec binary-audit-trail).
 
 func TestCLI_Build_HTTPTarget_EmitsAuditTrail(t *testing.T) {
 	if testing.Short() {

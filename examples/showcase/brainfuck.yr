@@ -1,5 +1,3 @@
-// Brainfuck interpreter — Turing completeness proof for Yoru
-// Demonstrates: while loops, Map, mut, char_at, string builtins
 
 fn brainfuck(program: String, input: String) -> String {
     mut tape = Map.new()
@@ -8,7 +6,6 @@ fn brainfuck(program: String, input: String) -> String {
     mut ic = 0
     mut output = ""
 
-    // Initialize tape cells
     mut init = 0
     while init < 30000 {
         tape = tape.set(to_string(init), 0)
@@ -48,7 +45,6 @@ fn brainfuck(program: String, input: String) -> String {
             if code == nil {
                 output = output + " "
             } else {
-                // Map common ASCII codes to characters
                 if code == 72 { output = output + "H" }
                 if code == 101 { output = output + "e" }
                 if code == 108 { output = output + "l" }
@@ -103,7 +99,6 @@ fn brainfuck(program: String, input: String) -> String {
     output
 }
 
-// "Hello World!" in brainfuck
 let hello = "++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++."
 let result = brainfuck(hello, "")
 println(result)

@@ -1,5 +1,3 @@
-// Super Expression + Delegate Composition
-// Demonstrates delegate field forwarding, protocol/impl, and super keyword.
 
 protocol Describable {
   fn describe(self) -> String
@@ -9,7 +7,6 @@ protocol Priceable {
   fn price(self) -> Int
 }
 
-// Base: a generic product
 object Product {
   name: String,
   base_price: Int,
@@ -27,7 +24,6 @@ impl Priceable for Product {
   }
 }
 
-// DiscountedProduct delegates to Product, overrides price
 object DiscountedProduct {
   delegate product: Product,
   discount_pct: Int,
@@ -46,7 +42,6 @@ impl Priceable for DiscountedProduct {
   }
 }
 
-// BundleItem: wraps a discounted product with a quantity
 object BundleItem {
   delegate item: DiscountedProduct,
   quantity: Int,
@@ -73,13 +68,11 @@ fn main() {
   println("=== Super + Delegate Composition ===")
   println("")
 
-  // Base product
   let laptop = Product { name: "Laptop", base_price: 1000 }
   println("-- Base Product --")
   print_item("laptop", laptop.describe(), laptop.price())
   println("")
 
-  // Discounted product — delegates to Product
   let sale_laptop = DiscountedProduct {
     product: Product { name: "Laptop", base_price: 1000 },
     discount_pct: 20,
@@ -91,7 +84,6 @@ fn main() {
   println("  sale_laptop.discount_pct = " + to_string(sale_laptop.discount_pct) + " (own field)")
   println("")
 
-  // Bundle item — delegates to DiscountedProduct
   let bundle = BundleItem {
     item: DiscountedProduct {
       product: Product { name: "Mouse", base_price: 50 },
@@ -107,7 +99,6 @@ fn main() {
   println("  bundle.base_price   = " + to_string(bundle.base_price) + " (2-level forwarding)")
   println("")
 
-  // Direct delegate access via super is transparent
   let headphones = DiscountedProduct {
     product: Product { name: "Headphones", base_price: 200 },
     discount_pct: 50,

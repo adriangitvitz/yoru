@@ -1,11 +1,5 @@
 package service
 
-// /metrics endpoint + Metrics middleware tests (Sprint 34, T7).
-//
-// Cardinality rule under test everywhere: the `route` label is always the
-// ROUTE PATTERN (/users/:id), never the raw path (/users/42) — raw paths
-// would mint one series per distinct URL and blow the cardinality cap.
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -19,8 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// metricsTestServer builds a server whose interp has the full stdlib
-// (Metric provider included) installed.
 func metricsTestServer(t *testing.T, src string) (*httptest.Server, *Server) {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -71,7 +63,7 @@ service API {
 	assert.Equal(t, 200, status)
 	assert.Contains(t, headers.Get("Content-Type"), "text/plain",
 		"Prometheus scrapers expect the text exposition content type")
-	_ = body // empty registry is a valid (empty) exposition
+	_ = body
 }
 
 func TestMetricsEndpoint_DisabledByDeclKey(t *testing.T) {
@@ -134,9 +126,6 @@ service API {
 }
 
 func TestMetricsMiddleware_PanicStillCounted_As500(t *testing.T) {
-	// A middleware below Metrics panics. Metrics must record the 500 on
-	// the way out (defer + re-panic) and Recover must still produce the
-	// HTTP 500 — ordering [Recover, Metrics, Bomb].
 	RegisterMiddleware("Bomb", func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware {
 		return func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

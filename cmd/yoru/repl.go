@@ -30,7 +30,6 @@ func replCmd(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 		}
 
 		if !scanner.Scan() {
-			// EOF
 			if buffer.Len() > 0 {
 				evalREPL(interp, buffer.String(), stdout, stderr)
 			}
@@ -40,7 +39,6 @@ func replCmd(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 
 		line := scanner.Text()
 
-		// Handle commands at depth 0
 		if depth == 0 {
 			trimmed := strings.TrimSpace(line)
 			if trimmed == ":exit" {
@@ -63,7 +61,6 @@ func replCmd(stdin io.Reader, stdout io.Writer, stderr io.Writer) int {
 		buffer.WriteString(line)
 		buffer.WriteString("\n")
 
-		// Track brace depth
 		depth += strings.Count(line, "{") - strings.Count(line, "}")
 
 		if depth <= 0 {
@@ -80,7 +77,6 @@ func evalREPL(interp *interpreter.Interpreter, src string, stdout io.Writer, std
 		return
 	}
 
-	// Catch panics from runtime errors
 	defer func() {
 		if r := recover(); r != nil {
 			_, _ = fmt.Fprintf(stderr, "runtime error: %v\n", r)

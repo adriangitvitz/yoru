@@ -1,5 +1,3 @@
-// Production API — auth + rate limiting + SSE streaming
-// All in Yoru. Zero external Go libraries.
 
 object User { id: String, email: String, role: String }
 object LoginInput { email: String, password: String }

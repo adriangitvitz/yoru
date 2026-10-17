@@ -1,10 +1,5 @@
 package stdlib
 
-// DB driver benchmarks (Sprint 34, T8). Correctness is asserted inside
-// every loop — see benchmarks/README.md for recorded baselines.
-//
-// Run: go test ./stdlib/ -bench BenchmarkDB -run ^$
-
 import (
 	"fmt"
 	"path/filepath"

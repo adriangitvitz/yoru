@@ -78,10 +78,6 @@ func writeTempFile(t *testing.T, name, content string) string {
 	return path
 }
 
-// ---------------------------------------------------------------------------
-// VERSION (Tests 1-2)
-// ---------------------------------------------------------------------------
-
 func TestCLI_Version_PrintsVersion(t *testing.T) {
 	r := runYoru(t, []string{"version"}, "")
 	assert.Equal(t, 0, r.exitCode)
@@ -98,10 +94,6 @@ func TestCLI_NoArgs_PrintsUsage(t *testing.T) {
 	assert.Contains(t, r.stderr, "repl")
 	assert.Contains(t, r.stderr, "fmt")
 }
-
-// ---------------------------------------------------------------------------
-// CHECK (Tests 3-8)
-// ---------------------------------------------------------------------------
 
 func TestCLI_Check_ValidProgram(t *testing.T) {
 	f := writeTempFile(t, "valid.yr", `
@@ -212,10 +204,6 @@ object B {
 	assert.Contains(t, r.stderr, "FakeType1")
 	assert.Contains(t, r.stderr, "FakeType2")
 }
-
-// ---------------------------------------------------------------------------
-// RUN (Tests 9-18)
-// ---------------------------------------------------------------------------
 
 func TestCLI_Run_HelloWorld(t *testing.T) {
 	f := writeTempFile(t, "hello.yr", `
@@ -350,8 +338,6 @@ fn main() {
 }
 
 func TestCLI_Run_IndexOutOfBounds_ReturnsErrResult(t *testing.T) {
-	// As of Tier A, out-of-bounds indexing no longer crashes — it produces a
-	// Result.Err value the program can pattern-match. The CLI exits cleanly.
 	f := writeTempFile(t, "oob.yr", `
 fn main() {
 	let items = [1, 2, 3]
@@ -371,10 +357,6 @@ func TestCLI_Run_FileNotFound(t *testing.T) {
 	assert.Equal(t, 1, r.exitCode)
 	assert.NotEmpty(t, r.stderr)
 }
-
-// ---------------------------------------------------------------------------
-// REPL (Tests 19-24)
-// ---------------------------------------------------------------------------
 
 func TestCLI_REPL_SingleExpression(t *testing.T) {
 	r := runYoru(t, []string{"repl"}, "42\n")
@@ -396,7 +378,6 @@ func TestCLI_REPL_MultiLineSession(t *testing.T) {
 }
 
 func TestCLI_REPL_ErrorDoesNotCrashREPL(t *testing.T) {
-	// Use an error without braces so it doesn't trap subsequent input
 	input := "!!!\n2 + 2\n"
 	r := runYoru(t, []string{"repl"}, input)
 	assert.Equal(t, 0, r.exitCode)
@@ -413,17 +394,12 @@ func TestCLI_REPL_HelpCommand(t *testing.T) {
 }
 
 func TestCLI_REPL_ResetCommand(t *testing.T) {
-	// After reset, defining x again should work (no "already declared" error)
 	input := "let x = 42\n:reset\nlet x = 99\nx\n"
 	r := runYoru(t, []string{"repl"}, input)
 	assert.Equal(t, 0, r.exitCode)
 	assert.Contains(t, r.stderr, "Environment reset")
 	assert.Contains(t, r.stdout, "99")
 }
-
-// ---------------------------------------------------------------------------
-// FMT (Tests 25-28)
-// ---------------------------------------------------------------------------
 
 func TestCLI_Fmt_IndentationNormalized(t *testing.T) {
 	f := writeTempFile(t, "indent.yr", `fn main() {
@@ -469,7 +445,6 @@ fn bar() {
 	data, err := os.ReadFile(f)
 	require.NoError(t, err)
 	content := string(data)
-	// Should have a blank line between the two function declarations
 	assert.Contains(t, content, "}\n\nfn bar")
 }
 
@@ -479,17 +454,11 @@ func TestCLI_Fmt_InvalidFileProducesError(t *testing.T) {
 	r := runYoru(t, []string{"fmt", f}, "")
 	assert.Equal(t, 2, r.exitCode)
 	assert.Contains(t, r.stderr, "parse error")
-	// File should not have been modified
 	after, _ := os.ReadFile(f)
 	assert.Equal(t, string(original), string(after))
 }
 
-// ---------------------------------------------------------------------------
-// INTEGRATION (Tests 29-30)
-// ---------------------------------------------------------------------------
-
 func TestCLI_Run_ExampleCounter(t *testing.T) {
-	// Find examples relative to the test binary source
 	examplesDir := findExamplesDir(t)
 	f := filepath.Join(examplesDir, "counter.yr")
 	r := runYoru(t, []string{"run", f}, "")
@@ -555,12 +524,6 @@ fn main() {
 	assert.Equal(t, "alpha\nbeta\ngamma\n", string(out))
 }
 
-// YORU_MOD_PATH lets users who installed the yoru binary outside the
-// source tree (e.g. ~/.local/bin/yoru) point builds at the module root
-// directly, instead of relying on the cwd-walk or GOPATH fallbacks
-// inside findYoruModPath(). Without the override, invoking
-// `yoru build --target ...` from a cwd that isn't under the yoru repo
-// fails with "cannot locate yoru module root".
 func TestCLI_Build_YoruModPathEnvVar_LocatesModuleWhenLookupsFail(t *testing.T) {
 	repoRoot := findYoruRoot(t)
 
@@ -570,13 +533,6 @@ func TestCLI_Build_YoruModPathEnvVar_LocatesModuleWhenLookupsFail(t *testing.T) 
 	require.NoError(t, os.WriteFile(srcPath, []byte(src), 0o644))
 	binPath := filepath.Join(tmp, "hello")
 
-	// Run from a cwd with no ancestor go.mod so the cwd-walk strategy
-	// can't find the module. Strategy 1 (exe walk) already fails because
-	// yoruBin lives in a TestMain tempdir. The negative leg additionally
-	// points GOPATH at a fresh tempdir so the GOPATH/src/... probe can't
-	// hit a stale local clone — the positive leg leaves GOPATH inherited
-	// so `go mod tidy` can reuse the real module cache (a t.TempDir
-	// GOPATH leaks read-only files cleanup can't remove).
 	isolatedCwd := t.TempDir()
 	fakeGopath := t.TempDir()
 
@@ -601,9 +557,6 @@ func TestCLI_Build_YoruModPathEnvVar_LocatesModuleWhenLookupsFail(t *testing.T) 
 		return out
 	}
 
-	// 1. Without YORU_MOD_PATH and with all fallbacks defanged, build
-	//    must fail with the locate error — this is exactly the user-
-	//    reported scenario from `which yoru` -> ~/.local/bin/yoru.
 	cmd := exec.Command(yoruBin, "build", "--target", "cli", "--output", binPath, srcPath)
 	cmd.Dir = isolatedCwd
 	cmd.Env = append(scrubYoruAndGopath(), "GOPATH="+fakeGopath)
@@ -611,8 +564,6 @@ func TestCLI_Build_YoruModPathEnvVar_LocatesModuleWhenLookupsFail(t *testing.T) 
 	require.Error(t, err, "expected failure without YORU_MOD_PATH; got: %s", string(out))
 	require.Contains(t, string(out), "cannot locate yoru module root")
 
-	// 2. With YORU_MOD_PATH set to the actual repo root, the build
-	//    succeeds even though the cwd-walk and exe-walk strategies fail.
 	cmd = exec.Command(yoruBin, "build", "--target", "cli", "--output", binPath, srcPath)
 	cmd.Dir = isolatedCwd
 	cmd.Env = append(scrubYoru(), "YORU_MOD_PATH="+repoRoot)
@@ -621,10 +572,6 @@ func TestCLI_Build_YoruModPathEnvVar_LocatesModuleWhenLookupsFail(t *testing.T) 
 	require.FileExists(t, binPath)
 }
 
-// YORU_MOD_PATH must point at a directory that actually contains a
-// go.mod for the yoru module — otherwise we should fail loudly with the
-// same "cannot locate" error rather than silently regressing to the
-// other strategies and giving a confusing downstream error.
 func TestCLI_Build_YoruModPathEnvVar_InvalidPath_FailsWithLocateError(t *testing.T) {
 	tmp := t.TempDir()
 	src := "fn main() { println(\"ok\") }\n"
@@ -632,7 +579,7 @@ func TestCLI_Build_YoruModPathEnvVar_InvalidPath_FailsWithLocateError(t *testing
 	require.NoError(t, os.WriteFile(srcPath, []byte(src), 0o644))
 	binPath := filepath.Join(tmp, "hello")
 
-	bogus := t.TempDir() // no go.mod inside
+	bogus := t.TempDir()
 
 	scrubbedEnv := func() []string {
 		var out []string
@@ -653,11 +600,6 @@ func TestCLI_Build_YoruModPathEnvVar_InvalidPath_FailsWithLocateError(t *testing
 	require.Contains(t, string(out), "cannot locate yoru module root")
 }
 
-// Showcase regression: the llm_file_editor demo exercises every
-// primitive added across sessions 21-25 (tagged-enum tool input,
-// FS+Path, FS.with_session tracker, Fuzzy / Diff / replace_regex,
-// binary detection). If any of those silently break, the demo's
-// end-to-end output drifts and this test fails.
 func TestCLI_Run_ShowcaseLLMFileEditor(t *testing.T) {
 	examplesDir := findExamplesDir(t)
 	f := filepath.Join(examplesDir, "showcase", "llm_file_editor.yr")
@@ -693,11 +635,6 @@ func TestCLI_Run_ShowcasePromptInjectionBlocked(t *testing.T) {
 	}, lines)
 }
 
-// Showcase regression: sqlite_todos drives the Sprint 34 DB stack end to
-// end — DB_URL driver selection, real SQLite file I/O, the tx handle's
-// commit/rollback semantics, and the db_* error taxonomy. The same program
-// must produce identical output on the default in-memory driver, proving
-// drivers are substitutable (the conformance suite's contract).
 func TestCLI_Run_ShowcaseSQLiteTodos(t *testing.T) {
 	examplesDir := findExamplesDir(t)
 	f := filepath.Join(examplesDir, "showcase", "sqlite_todos.yr")
@@ -713,7 +650,6 @@ func TestCLI_Run_ShowcaseSQLiteTodos(t *testing.T) {
 		assert.Contains(t, stdout, "query failed with kind: db_query_failed")
 	}
 
-	// Real SQLite via DB_URL (runYoru inherits this process's env).
 	dbPath := filepath.Join(t.TempDir(), "todos.db")
 	t.Setenv("DB_URL", "sqlite://"+dbPath)
 	r := runYoru(t, []string{"run", f}, "")
@@ -722,7 +658,6 @@ func TestCLI_Run_ShowcaseSQLiteTodos(t *testing.T) {
 	_, err := os.Stat(dbPath)
 	require.NoError(t, err, "DB_URL=sqlite:// must create a real database file")
 
-	// Default in-memory driver: same program, same output, no env.
 	t.Setenv("DB_URL", "")
 	r = runYoru(t, []string{"run", f}, "")
 	require.Equal(t, 0, r.exitCode, "exit %d, stderr: %s", r.exitCode, r.stderr)
@@ -731,7 +666,6 @@ func TestCLI_Run_ShowcaseSQLiteTodos(t *testing.T) {
 
 func findExamplesDir(t *testing.T) string {
 	t.Helper()
-	// Walk up from the test working directory to find examples/
 	dir, err := os.Getwd()
 	require.NoError(t, err)
 	for {
@@ -747,7 +681,6 @@ func findExamplesDir(t *testing.T) string {
 	}
 }
 
-// findYoruRoot walks up from the test directory to find the repo root.
 func findYoruRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -766,10 +699,6 @@ func findYoruRoot(t *testing.T) string {
 		dir = parent
 	}
 }
-
-// ---------------------------------------------------------------------------
-// BUILD --target http (Tests 32-35)
-// ---------------------------------------------------------------------------
 
 const orderAPISrc = `
 fn list_orders(req: Request) -> Response {
@@ -818,7 +747,6 @@ func TestCLI_Build_HTTP_RespondsToRequests(t *testing.T) {
 	srcDir := t.TempDir()
 	srcFile := filepath.Join(srcDir, "api.yr")
 
-	// Use a dynamic port to avoid conflicts
 	src := `
 fn list_orders(req: Request) -> Response {
   ok("orders list")
@@ -837,7 +765,6 @@ service OrderAPI {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "yoru build failed: %s", string(out))
 
-	// Start server
 	srvCmd := exec.Command(outBin)
 	require.NoError(t, srvCmd.Start())
 	defer func() {
@@ -845,7 +772,6 @@ service OrderAPI {
 		_ = srvCmd.Wait()
 	}()
 
-	// Wait for server to be ready
 	var resp *http.Response
 	for range 50 {
 		time.Sleep(100 * time.Millisecond)
@@ -914,10 +840,6 @@ service OrderAPI {
 	assert.Equal(t, "3.0.0", spec["openapi"])
 }
 
-// ---------------------------------------------------------------------------
-// RUN with service auto-start (Tests 36-37)
-// ---------------------------------------------------------------------------
-
 func TestCLI_Run_ServiceAutoStart_RespondsToRequests(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping service auto-start test in short mode")
@@ -934,7 +856,6 @@ service HelloSvc {
 }
 `)
 
-	// Start yoru run as a subprocess (it should auto-start the HTTP server)
 	cmd := exec.Command(yoruBin, "run", srcFile)
 	stderrPipe, err := cmd.StderrPipe()
 	require.NoError(t, err)
@@ -944,14 +865,12 @@ service HelloSvc {
 		_ = cmd.Wait()
 	}()
 
-	// Read stderr in background to avoid pipe blocking
 	stderrCh := make(chan string, 1)
 	go func() {
 		data, _ := io.ReadAll(stderrPipe)
 		stderrCh <- string(data)
 	}()
 
-	// Wait for server to be ready
 	var resp *http.Response
 	for range 50 {
 		time.Sleep(100 * time.Millisecond)
@@ -1030,7 +949,6 @@ func TestCLI_Build_HTTP_InvalidHandlerErrors(t *testing.T) {
 	srcDir := t.TempDir()
 	srcFile := filepath.Join(srcDir, "bad.yr")
 
-	// Reference a handler that doesn't exist
 	src := `
 service BadAPI {
   GET "/orders" -> nonexistent_handler
@@ -1044,19 +962,13 @@ service BadAPI {
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
 
-	// Should fail because handler doesn't exist
 	assert.Error(t, err, "expected build to fail")
 	assert.Contains(t, string(out), "unknown handler")
-	// Suppress unused variable lint
 	_ = fmt.Sprintf("%v", err)
 }
 
-// Session 35 / governance Item 1d: `yoru build` type-checks the governed
-// surface before building, so an under-declared effect fails the build
-// (previously build ran only the interpreter and shipped it unchecked).
 func TestCLI_Build_TypeChecksGovernedSurface(t *testing.T) {
 	tmp := t.TempDir()
-	// Tool declares [HTTP] but its run body performs a DB effect.
 	src := `
 tool Bad {
   description: "d"
@@ -1078,9 +990,6 @@ fn main() { println("unreachable") }
 	assert.NoFileExists(t, binPath, "no binary should be produced on a failed type check")
 }
 
-// Session 35 / governance Item 3: `yoru build` emits a signed, versioned
-// governance manifest alongside the binary, recording each governed
-// construct's declared effect + permission-capability sets.
 func TestCLI_Build_EmitsSignedManifest(t *testing.T) {
 	tmp := t.TempDir()
 	src := `
@@ -1122,7 +1031,6 @@ fn main() { println("hi") }
 	assert.Equal(t, "Web", m.Capabilities[0].Name)
 }
 
-// A malformed YORU_SIGNING_KEY fails the build loudly (no silent fallback).
 func TestCLI_Build_BadSigningKey_FailsLoudly(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "s.yr")
@@ -1176,9 +1084,6 @@ let ok = with_capability("phi_read", fn() => ReadPHI.run(mrn: "M-2"))
 	assert.NotEmpty(t, entries[1].Hash)
 }
 
-// Session 35 / governance Item 5: a built binary loads + verifies its signed
-// manifest and binds it as the runtime enforcement ceiling; a tampered
-// manifest makes it fail closed (it does not run ungoverned).
 func TestCLI_Build_BinaryLoadsAndEnforcesManifest(t *testing.T) {
 	tmp := t.TempDir()
 	src := `
@@ -1202,12 +1107,10 @@ fn main() { println("ok-governed") }
 	manifestPath := binPath + ".manifest.json"
 	require.FileExists(t, manifestPath)
 
-	// Valid manifest → the binary runs.
 	out, err := exec.Command(binPath).CombinedOutput()
 	require.NoError(t, err, "binary should run with a valid manifest: %s", out)
 	assert.Contains(t, string(out), "ok-governed")
 
-	// Tamper the manifest → the binary must fail closed.
 	raw, err := os.ReadFile(manifestPath)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(manifestPath, []byte(strings.Replace(string(raw), `"HTTP"`, `"DB"`, 1)), 0o644))
@@ -1221,8 +1124,6 @@ fn main() { println("ok-governed") }
 	assert.Contains(t, stderr.String(), "signature")
 }
 
-// Session 35 / governance Item 6: a governed workflow checkpoints its
-// progress and, on resume, does not repeat already-committed work.
 func TestCLI_Run_CheckpointResume(t *testing.T) {
 	tmp := t.TempDir()
 	ck := filepath.Join(tmp, "ck.json")
@@ -1266,17 +1167,10 @@ fn main() { println(with_capability("Durable", fn() => Advance.run())) }
 	assert.NotContains(t, r2.stdout, "committing", "committed step must not repeat on resume")
 }
 
-// Governance (verify follow-up): a MULTI-FILE (import) program is now bound to
-// the merged manifest at `yoru run`, so a governed tool whose body exceeds its
-// declared effects hard-faults at runtime — previously multi-file skipped both
-// the typecheck AND the manifest binding, leaving it ungoverned.
 func TestCLI_Run_MultiFile_ManifestEnforced(t *testing.T) {
 	tmp := t.TempDir()
-	// A trivial module just to make the entry program multi-file.
 	require.NoError(t, os.WriteFile(filepath.Join(tmp, "lib.yr"),
 		[]byte("export fn helper() -> Int { 1 }\n"), 0o644))
-	// Entry: imports lib (→ multi-file path) and defines a governed tool that
-	// declares [DB] but performs HTTP.
 	entry := `
 import "./lib"
 
@@ -1295,14 +1189,9 @@ fn main() { println(Bad.run(url: "u")) }
 
 	r := runYoru(t, []string{"run", entryPath}, "")
 	assert.NotEqual(t, 0, r.exitCode, "multi-file governed tool exceeding its manifest must fault; stderr=%s", r.stderr)
-	// With multi-file static typechecking (close-governance-bypasses),
-	// the effect violation is now caught at CHECK time — earlier and with
-	// a better message than the old runtime manifest fault.
 	assert.Contains(t, r.stderr, "tool 'Bad' run: effect 'HTTP' used but not declared")
 }
 
-// Positive: a multi-file governed tool that stays within its declared effects
-// runs clean (no false fault).
 func TestCLI_Run_MultiFile_WithinManifest_OK(t *testing.T) {
 	tmp := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(tmp, "lib.yr"),

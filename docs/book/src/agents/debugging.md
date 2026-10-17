@@ -17,7 +17,7 @@ to one without this chapter.
 | `YORU_LLM_DEBUG=<file\|stderr>` | **Full wire dump**: every LLM request and response body as JSONL — system prompt, messages, tool definitions, the model's raw reply, usage. |
 | `YORU_MCP_DEBUG=1` | Logs every outbound JSON-RPC frame (`[mcp >]`) when running as an MCP server. |
 | `YORU_AUDIT=<id>` | Records a hash-chained governance trail for the run (`1`/`true` → correlation id `cli`). |
-| `YORU_AUDIT_FILE=<path>` | Streams the trail to a file as JSONL (fsync per entry — a crashed run keeps its trail). Without it, a summary goes to stderr at exit. |
+| `YORU_AUDIT_FILE=<path>` | Streams the trail to a file as JSONL (fsync per entry — a crashed run keeps its trail). An existing trail is continued, so runs that share the file form one chain. Without it, a summary goes to stderr at exit. |
 
 ### LLM wire dump
 
@@ -87,6 +87,10 @@ seq=1 ts=2026-08-21T05:28:28Z tool=ReadPHI decision=allowed agent=cli
   the model chose it. Model interpretability is out of scope by design.
 - Because entries are fsynced as they are recorded, a killed run leaves a
   verifiable trail up to its last governed action.
+- Runs that point `YORU_AUDIT_FILE` at an existing trail continue its
+  chain instead of truncating it. The run refuses to start (exit 1) when
+  the file holds a broken chain or a legacy JSON-array trail, rather than
+  extending a record that can no longer be verified.
 
 See [Governance runtime](./governance.md) for the full entry schema and
 threat model.

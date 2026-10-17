@@ -1,13 +1,3 @@
-// Agent Mesh — declarative multi-agent pipeline (Session 32)
-//
-// Compresses N agents' worth of hand-rolled coordinator code into a
-// single `mesh M { pipeline: [...] }` block. Each stage's reply
-// auto-stringifies as the next stage's chat prompt. Telemetry lines
-// emit to stderr per stage. Circuit breakers and approval gates on
-// individual agents continue to work — the mesh just wires.
-//
-// Run with:
-//   OPENROUTER_API_KEY=... yoru run examples/showcase/mesh_briefing.yr
 
 agent Drafter {
   model: "anthropic/claude-sonnet-4.5"

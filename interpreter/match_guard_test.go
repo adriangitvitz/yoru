@@ -6,14 +6,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// ---------------------------------------------------------------------------
-// Tier E — Match Guard Clauses
-//
-// `match x { pat if condition => body ... }` — guard runs after the pattern
-// binds, with the bound vars in scope. If the guard is false, fall through
-// to the next arm.
-// ---------------------------------------------------------------------------
-
 func Test_MatchGuard_PassesAndBranchTaken(t *testing.T) {
 	src := `
 fn label(n: Int) -> String {
@@ -57,7 +49,6 @@ classify(20)
 }
 
 func Test_MatchGuard_OrderingPreserved(t *testing.T) {
-	// Multiple guards could match; the first one in source order wins.
 	src := `
 fn first_match(n: Int) -> String {
   match n {
@@ -72,7 +63,6 @@ first_match(50)
 }
 
 func Test_MatchGuard_NoGuard_StillWorks(t *testing.T) {
-	// Regression: arms without guards should be unaffected.
 	src := `
 fn label(n: Int) -> String {
   match n {

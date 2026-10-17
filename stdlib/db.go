@@ -11,13 +11,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// ---------------------------------------------------------------------------
-// DBDriver interface
-// ---------------------------------------------------------------------------
-
-// DBDriver abstracts database operations (mirrors database/sql semantics).
-// Implementations must return *DBError (db_error.go) for every failure so
-// the conformance suite's taxonomy holds across drivers.
 type DBDriver interface {
 	Query(query string, args []any) ([]map[string]any, error)
 	QueryRow(query string, args []any) (map[string]any, error)
@@ -26,8 +19,6 @@ type DBDriver interface {
 	Close() error
 }
 
-// Transaction abstracts a database transaction. Any use after Commit or
-// Rollback must fail with db_tx_done.
 type Transaction interface {
 	Query(query string, args []any) ([]map[string]any, error)
 	Exec(query string, args []any) (int64, error)
@@ -35,26 +26,18 @@ type Transaction interface {
 	Rollback() error
 }
 
-// ---------------------------------------------------------------------------
-// MemoryDriver — regex-based SQL pattern matching
-// ---------------------------------------------------------------------------
-
-// MemoryDriver is an in-memory DBDriver for testing.
-// Storage: map[table][]row where row is map[col]value.
 type MemoryDriver struct {
 	mu     sync.RWMutex
 	tables map[string][]map[string]any
 	closed bool
 }
 
-// NewMemoryDriver creates an empty MemoryDriver.
 func NewMemoryDriver() *MemoryDriver {
 	return &MemoryDriver{
 		tables: make(map[string][]map[string]any),
 	}
 }
 
-// Regex patterns for SQL parsing
 var (
 	reInsert = regexp.MustCompile(`(?i)^\s*INSERT\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)\s*$`)
 	reSelect = regexp.MustCompile(`(?i)^\s*SELECT\s+(.+?)\s+FROM\s+(\w+)(?:\s+WHERE\s+(\w+)\s*=\s*(?:\?|\$\d+))?\s*$`)
@@ -63,7 +46,6 @@ var (
 	reCreate = regexp.MustCompile(`(?i)^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+(\w+)\s*\(`)
 )
 
-// normalizePlaceholders replaces $1, $2, ... with ? for uniform handling.
 func normalizePlaceholders(query string) string {
 	re := regexp.MustCompile(`\$\d+`)
 	return re.ReplaceAllString(query, "?")
@@ -78,8 +60,6 @@ func (d *MemoryDriver) Query(query string, args []any) ([]map[string]any, error)
 	return queryTables(d.tables, query, args)
 }
 
-// queryTables runs a SELECT against a table map. Shared by the driver
-// (live tables) and transactions (workspace).
 func queryTables(tables map[string][]map[string]any, query string, args []any) ([]map[string]any, error) {
 	q := normalizePlaceholders(query)
 	m := reSelect.FindStringSubmatch(q)
@@ -96,7 +76,6 @@ func queryTables(tables map[string][]map[string]any, query string, args []any) (
 	}
 
 	if whereCol == "" {
-		// Return copies
 		result := make([]map[string]any, len(rows))
 		for i, row := range rows {
 			result[i] = copyRow(row)
@@ -128,7 +107,6 @@ func (d *MemoryDriver) QueryRow(query string, args []any) (map[string]any, error
 	return rowFromRows(rows)
 }
 
-// rowFromRows applies QueryRow's 0-or-1 contract to a result set.
 func rowFromRows(rows []map[string]any) (map[string]any, error) {
 	if len(rows) == 0 {
 		return nil, nil
@@ -148,14 +126,9 @@ func (d *MemoryDriver) Exec(query string, args []any) (int64, error) {
 	return execTables(d.tables, query, args)
 }
 
-// execTables runs INSERT/UPDATE/DELETE against a table map. Shared by the
-// driver (live tables) and transactions (workspace + commit replay).
 func execTables(tables map[string][]map[string]any, query string, args []any) (int64, error) {
 	q := normalizePlaceholders(query)
 
-	// CREATE TABLE IF NOT EXISTS — schemaless storage, so this is just a
-	// registration no-op. Lets the driver accept the conformance DDL that
-	// real SQL engines require.
 	if m := reCreate.FindStringSubmatch(q); m != nil {
 		if tables[m[1]] == nil {
 			tables[m[1]] = []map[string]any{}
@@ -163,7 +136,6 @@ func execTables(tables map[string][]map[string]any, query string, args []any) (i
 		return 0, nil
 	}
 
-	// INSERT
 	if m := reInsert.FindStringSubmatch(q); m != nil {
 		table := m[1]
 		cols := splitTrim(m[2])
@@ -179,7 +151,6 @@ func execTables(tables map[string][]map[string]any, query string, args []any) (i
 		return 1, nil
 	}
 
-	// UPDATE
 	if m := reUpdate.FindStringSubmatch(q); m != nil {
 		table := m[1]
 		setCol := m[2]
@@ -199,7 +170,6 @@ func execTables(tables map[string][]map[string]any, query string, args []any) (i
 		return affected, nil
 	}
 
-	// DELETE
 	if m := reDelete.FindStringSubmatch(q); m != nil {
 		table := m[1]
 		whereCol := m[2]
@@ -250,17 +220,6 @@ func (d *MemoryDriver) Close() error {
 	d.closed = true
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// MemoryDriver transaction
-//
-// Writes apply to a private workspace (snapshot of the tables at Begin) so
-// the transaction reads its own uncommitted writes, AND are recorded in an
-// op log. Commit replays the log against the live tables, so writes that
-// happened outside the transaction while it was open are preserved —
-// matching real-database semantics, where commit applies the transaction's
-// changes rather than restoring a snapshot of the whole database.
-// ---------------------------------------------------------------------------
 
 type txOp struct {
 	query string
@@ -326,13 +285,8 @@ func (tx *memoryTx) Rollback() error {
 		return dbErr(DBErrTxDone, "MemoryDriver: transaction already completed")
 	}
 	tx.done = true
-	// Discard workspace and log — driver tables were never touched.
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 func copyRow(row map[string]any) map[string]any {
 	c := make(map[string]any, len(row))
@@ -361,28 +315,15 @@ func deepCopyTables(tables map[string][]map[string]any) map[string][]map[string]
 	return cp
 }
 
-// ---------------------------------------------------------------------------
-// DBProvider — wraps DBDriver as EffectProvider
-// ---------------------------------------------------------------------------
-
-// DBProvider implements the DB effect namespace.
-//
-// Interp is optional. When non-nil, DB.transaction can run user-defined
-// Yoru closures (`fn(tx) => { ... }`) inside the transaction; without it,
-// only Go-side BuiltinVal callbacks work. stdlib.InstallAll wires Interp
-// automatically.
 type DBProvider struct {
 	driver DBDriver
 	Interp *interpreter.Interpreter
 }
 
-// NewDBProvider creates a DBProvider wrapping the given driver.
 func NewDBProvider(driver DBDriver) *DBProvider {
 	return &DBProvider{driver: driver}
 }
 
-// WithInterp attaches an interpreter so DB.transaction can invoke
-// user-defined Yoru closures. Returns the provider for chaining.
 func (p *DBProvider) WithInterp(interp *interpreter.Interpreter) *DBProvider {
 	p.Interp = interp
 	return p
@@ -390,9 +331,6 @@ func (p *DBProvider) WithInterp(interp *interpreter.Interpreter) *DBProvider {
 
 func (p *DBProvider) EffectName() string { return "DB" }
 
-// dbResultErr converts a driver error into the canonical Result.Err value.
-// *DBError kinds pass through; anything else falls back to the operation's
-// default kind so non-conforming errors still land in the taxonomy.
 func dbResultErr(defaultKind string, err error) interpreter.Value {
 	var de *DBError
 	if errors.As(err, &de) {
@@ -401,7 +339,6 @@ func dbResultErr(defaultKind string, err error) interpreter.Value {
 	return interpreter.MakeErrResult(defaultKind, err.Error())
 }
 
-// queryFn implements DB.query / tx.query against any query-capable target.
 func queryFn(name string, query func(string, []any) ([]map[string]any, error)) *interpreter.BuiltinVal {
 	return &interpreter.BuiltinVal{Name: name, Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 		if len(args) < 2 {
@@ -419,7 +356,6 @@ func queryFn(name string, query func(string, []any) ([]map[string]any, error)) *
 	}}
 }
 
-// queryOneFn implements DB.query_one / tx.query_one.
 func queryOneFn(name string, queryRow func(string, []any) (map[string]any, error)) *interpreter.BuiltinVal {
 	return &interpreter.BuiltinVal{Name: name, Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 		if len(args) < 2 {
@@ -440,7 +376,6 @@ func queryOneFn(name string, queryRow func(string, []any) (map[string]any, error
 	}}
 }
 
-// execFn implements DB.exec / tx.exec.
 func execFn(name string, exec func(string, []any) (int64, error)) *interpreter.BuiltinVal {
 	return &interpreter.BuiltinVal{Name: name, Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 		if len(args) < 2 {
@@ -485,13 +420,8 @@ func (p *DBProvider) Methods() map[string]interpreter.Value {
 			if len(args) < 1 {
 				return nil, fmt.Errorf("DB.transaction() takes 1 argument (fn)")
 			}
-			// Accept both Yoru closures (*FunctionVal) and Go-side
-			// callbacks (*BuiltinVal). The Yoru path requires the
-			// provider to have been wired with an interpreter via
-			// WithInterp (or via stdlib.InstallAll).
 			switch args[0].(type) {
 			case *interpreter.BuiltinVal, *interpreter.FunctionVal:
-				// ok
 			default:
 				return nil, fmt.Errorf("DB.transaction() argument must be a function")
 			}
@@ -504,11 +434,6 @@ func (p *DBProvider) Methods() map[string]interpreter.Value {
 				return dbResultErr(DBErrTxFailed, err), nil
 			}
 
-			// Closures that declare a parameter receive the tx handle —
-			// their DB work routes through the transaction. Zero-param
-			// closures run without it (any DB.* calls inside are direct
-			// and non-transactional); kept for pure bodies and
-			// backward compatibility.
 			var callArgs []interpreter.Value
 			if fnVal, isFn := args[0].(*interpreter.FunctionVal); isFn && len(fnVal.Params) >= 1 {
 				callArgs = []interpreter.Value{makeTxHandle(tx)}
@@ -535,17 +460,12 @@ func (p *DBProvider) Methods() map[string]interpreter.Value {
 				}
 			}()
 
-			// Panic path: roll back and surface as Result.Err so callers
-			// pattern-match instead of catching a Go error. Matches the
-			// rest of the stdlib's failure shape.
 			if panicReason != nil {
 				_ = tx.Rollback()
 				return interpreter.MakeErrResult(DBErrTransactionPanic,
 					fmt.Sprintf("transaction body panicked: %v", panicReason)), nil
 			}
 
-			// Closure returned Result.Err — roll back and propagate the
-			// Err verbatim (don't re-wrap).
 			if ev, ok := result.(*interpreter.EnumVal); ok && ev.TypeName == "Result" && ev.Variant == "Err" {
 				_ = tx.Rollback()
 				return ev, nil
@@ -555,11 +475,8 @@ func (p *DBProvider) Methods() map[string]interpreter.Value {
 				return dbResultErr(DBErrTxFailed, err), nil
 			}
 
-			// On success, wrap the closure's return in Result.Ok so the
-			// caller always sees a Result — same symmetric shape `.ask`
-			// adopted in Tier 2.5.
 			if ev, ok := result.(*interpreter.EnumVal); ok && ev.TypeName == "Result" {
-				return ev, nil // already Ok, pass through
+				return ev, nil
 			}
 			if result == nil {
 				result = &interpreter.NilVal{}
@@ -568,10 +485,6 @@ func (p *DBProvider) Methods() map[string]interpreter.Value {
 		}},
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Value conversion helpers
-// ---------------------------------------------------------------------------
 
 func listValToGoArgs(v interpreter.Value) []any {
 	list, ok := v.(*interpreter.ListVal)
@@ -585,8 +498,6 @@ func listValToGoArgs(v interpreter.Value) []any {
 	return result
 }
 
-// dbValueToGo extends the shared JSON converter with DB-specific types:
-// Bytes parameters must reach drivers as []byte, not a display string.
 func dbValueToGo(v interpreter.Value) any {
 	if b, ok := v.(*interpreter.BytesVal); ok {
 		return b.V
@@ -594,8 +505,6 @@ func dbValueToGo(v interpreter.Value) any {
 	return valueToGo(v)
 }
 
-// dbGoToValue extends the shared JSON converter with types real drivers
-// produce that JSON decoding never does: int64 columns and BLOBs.
 func dbGoToValue(raw any) interpreter.Value {
 	switch v := raw.(type) {
 	case int64:

@@ -11,9 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Parse-only import walker (close-governance-bypasses, D1): resolves the
-// transitive import graph exactly as eval-time ProcessImports does, but
-// never evaluates. Tests use a real filesystem via osFileReader-equivalent.
 
 type testFileReader struct{}
 
@@ -38,7 +35,6 @@ func (testFileReader) IsDir(path string) bool {
 }
 
 
-// parseSrc lexes+parses a source string, failing the test on parse errors.
 func parseSrc(t *testing.T, src string) *parser.Program {
 	t.Helper()
 	l := lexer.New(src)

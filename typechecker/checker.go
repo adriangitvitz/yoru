@@ -16,7 +16,6 @@ type CheckResult struct {
 	Warnings []string
 }
 
-// CheckSource parses and type-checks a Yoru source string.
 func CheckSource(src string) *CheckResult {
 	l := lexer.New(src)
 	p := parser.New(l)
@@ -32,15 +31,13 @@ func CheckSource(src string) *CheckResult {
 	return c.Check(prog)
 }
 
-// Binding represents a variable in scope.
 type Binding struct {
 	Type       Type
-	Capability string // iso/trn/ref/val/box/tag or ""
+	Capability string
 	Mutable    bool
 	Consumed   bool
 }
 
-// Scope is a lexical scope with parent chain.
 type Scope struct {
 	parent   *Scope
 	bindings map[string]*Binding
@@ -104,7 +101,8 @@ func defaultKnownEffects() map[string]bool {
 	}
 }
 
-// Builtin type names.
+var ambientEffects = map[string]bool{"FS": true}
+
 var builtinTypes = map[string]Type{
 	"Int":    TypeInt,
 	"Float":  TypeFloat,
@@ -144,7 +142,6 @@ func (c *Checker) popScope() {
 	c.scope = c.scope.parent
 }
 
-// resolveType converts a type expression string to a Type.
 func (c *Checker) resolveType(typeExpr string) Type {
 	if typeExpr == "" {
 		return TypeVoid
@@ -155,7 +152,6 @@ func (c *Checker) resolveType(typeExpr string) Type {
 	if t, ok := c.globalTypes[typeExpr]; ok {
 		return t
 	}
-	// List shorthand: [T]
 	if strings.HasPrefix(typeExpr, "[") && strings.HasSuffix(typeExpr, "]") {
 		inner := typeExpr[1 : len(typeExpr)-1]
 		elem := c.resolveType(inner)
@@ -163,15 +159,12 @@ func (c *Checker) resolveType(typeExpr string) Type {
 			return &ListType{Element: elem}
 		}
 	}
-	// Generic: Name[T, U]
 	if idx := strings.Index(typeExpr, "["); idx > 0 {
 		return &BuiltinType{Name: typeExpr}
 	}
 	return nil
 }
 
-// typesMatch returns true if two types are compatible.
-// UnknownType matches anything.
 func typesMatch(a, b Type) bool {
 	if a == nil || b == nil {
 		return true
@@ -191,9 +184,6 @@ func (c *Checker) Check(prog *parser.Program) *CheckResult {
 	return &CheckResult{Errors: c.errors, Warnings: c.warnings}
 }
 
-// ---------------------------------------------------------------------------
-// Pass 1: Declaration collection
-// ---------------------------------------------------------------------------
 
 func (c *Checker) collectDeclarations(prog *parser.Program) {
 	for _, stmt := range prog.Statements {
@@ -300,9 +290,6 @@ func (c *Checker) collectActorDecl(decl *parser.ActorDecl) {
 	c.globalActors[decl.Name] = actor
 }
 
-// ---------------------------------------------------------------------------
-// Pass 2: Body checking
-// ---------------------------------------------------------------------------
 
 func (c *Checker) checkBodies(prog *parser.Program) {
 	for _, stmt := range prog.Statements {
@@ -397,7 +384,6 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 	c.pushScope()
 	defer c.popScope()
 
-	// Save function context
 	prevFnName := c.currentFnName
 	prevFnReturn := c.currentFnReturn
 	prevFnEffects := c.currentFnEffects
@@ -408,7 +394,6 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 	c.currentFnEffects = decl.Effects
 	c.bodyHasReturn = false
 
-	// Bind parameters
 	for _, p := range decl.Params {
 		if p.Name == "self" {
 			continue
@@ -422,7 +407,6 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 	c.inEffectScope(func() {
 		bodyType := c.checkBlock(decl.Body)
 
-		// Check return type
 		if decl.ReturnType != "" {
 			if bodyType == nil || bodyType == TypeVoid {
 				c.addError(fmt.Sprintf("must return %s but body may not return a value", decl.ReturnType))
@@ -432,26 +416,15 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 			}
 		}
 
-		// Check effects
 		c.checkEffects(decl.Name, decl.Effects)
 	})
 
-	// Restore function context
 	c.currentFnName = prevFnName
 	c.currentFnReturn = prevFnReturn
 	c.currentFnEffects = prevFnEffects
 	c.bodyHasReturn = prevReturn
 }
 
-// ---------------------------------------------------------------------------
-// Governed-surface effect checking (Session 35, Item 1c)
-//
-// Effect discipline is enforced ONLY where a construct declares an effect
-// set. A construct with no `effect:` clause is legacy/ungoverned and left
-// unchecked — so turning governance on is opt-in and pre-existing code keeps
-// compiling. The construct-level declared set is authoritative; a run fn's
-// own effect suffix is advisory and must not diverge (D3).
-// ---------------------------------------------------------------------------
 
 func (c *Checker) checkGovernedFnBody(fn *parser.FnDecl, declared []string, ef effectErrors) map[string]bool {
 	used := map[string]bool{}
@@ -507,8 +480,6 @@ func (c *Checker) toolEffects(decl *parser.ToolDecl) []string {
 	return effects
 }
 
-// effectsUsedByExpr records the effects an expression performs (walking a
-// lambda's body via checkLambda) in a fresh effect scope.
 func (c *Checker) effectsUsedByExpr(expr parser.Expression) map[string]bool {
 	used := map[string]bool{}
 	c.inEffectScope(func() {
@@ -556,9 +527,6 @@ func (c *Checker) checkToolDecl(decl *parser.ToolDecl) {
 	}
 }
 
-// authorizedEffects returns the union of effects authorized by the named
-// perm-cap grants. onUndeclared is invoked for any name with no grant
-// (fail-closed: an undeclared reference authorizes nothing).
 func (c *Checker) authorizedEffects(capNames []string, onUndeclared func(string)) map[string]bool {
 	authorized := map[string]bool{}
 	for _, capName := range capNames {
@@ -630,7 +598,7 @@ func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 
 func (c *Checker) checkPipelineDecl(decl *parser.PipelineDecl) {
 	if len(decl.Effects) == 0 {
-		return // ungoverned pipeline
+		return
 	}
 	declaredSet := make(map[string]bool, len(decl.Effects))
 	for _, e := range decl.Effects {
@@ -651,7 +619,7 @@ func (c *Checker) checkPipelineDecl(decl *parser.PipelineDecl) {
 
 func (c *Checker) checkServiceDecl(decl *parser.ServiceDecl) {
 	if len(decl.Effects) == 0 {
-		return // ungoverned service
+		return
 	}
 	declaredSet := make(map[string]bool, len(decl.Effects))
 	for _, e := range decl.Effects {
@@ -665,13 +633,10 @@ func (c *Checker) checkServiceDecl(decl *parser.ServiceDecl) {
 					return fmt.Sprintf("service '%s' route '%s': effect '%s' used but not declared",
 						decl.Name, label, e)
 				},
-				// Per-route declared-but-unused is not meaningful (routes
-				// share the service effect set); undeclared direction only.
 				unused: nil,
 			})
 			continue
 		}
-		// Named handler: its declared effects are known from collection.
 		for _, eff := range c.knownFnEffects[route.Handler] {
 			if !declaredSet[eff] {
 				c.addError(fmt.Sprintf("service '%s' route '%s': effect '%s' used but not declared",
@@ -693,7 +658,6 @@ func (c *Checker) checkActorDecl(decl *parser.ActorDecl) {
 
 	actor := c.globalActors[decl.Name]
 
-	// Check state defaults
 	for _, sf := range decl.States {
 		if sf.Default != nil {
 			defaultType := c.inferExprType(sf.Default)
@@ -705,7 +669,6 @@ func (c *Checker) checkActorDecl(decl *parser.ActorDecl) {
 		}
 	}
 
-	// Check receive bodies
 	for _, rb := range decl.Receives {
 		c.checkReceiveBlock(&rb, actor)
 	}
@@ -715,13 +678,11 @@ func (c *Checker) checkReceiveBlock(rb *parser.ReceiveBlock, actor *ActorType) {
 	c.pushScope()
 	defer c.popScope()
 
-	// Bind self as ref to current actor
 	c.scope.define("self", &Binding{
 		Type:       actor,
 		Capability: "ref",
 	})
 
-	// Bind receive params
 	for _, p := range rb.Params {
 		c.scope.define(p.Name, &Binding{
 			Type:       c.resolveType(p.TypeExpr),
@@ -731,7 +692,6 @@ func (c *Checker) checkReceiveBlock(rb *parser.ReceiveBlock, actor *ActorType) {
 
 	bodyType := c.checkBlock(rb.Body)
 
-	// Check return type
 	if rb.ReturnType != "" {
 		declaredReturn := c.resolveType(rb.ReturnType)
 		if bodyType != nil && declaredReturn != nil && !typesMatch(declaredReturn, bodyType) {
@@ -741,7 +701,6 @@ func (c *Checker) checkReceiveBlock(rb *parser.ReceiveBlock, actor *ActorType) {
 	}
 }
 
-// checkBlock processes a block expression and returns the type of its final expression.
 func (c *Checker) checkBlock(block *parser.BlockExpression) Type {
 	if block == nil {
 		return TypeVoid
@@ -766,7 +725,6 @@ func (c *Checker) checkStatement(stmt parser.Statement) Type {
 	case *parser.ImportStatement:
 		return TypeVoid
 	case *parser.LetDestructureStatement:
-		// Phase 0: just infer value type, define all names as unknown
 		c.inferExprType(s.Value)
 		for _, name := range s.Pattern.Names {
 			c.scope.define(name, &Binding{Type: TypeUnknown, Capability: "ref"})
@@ -787,7 +745,6 @@ func (c *Checker) checkLetStatement(stmt *parser.LetStatement) Type {
 		return TypeVoid
 	}
 
-	// Check iso aliasing: if value is an identifier referencing an iso binding
 	c.checkLetValueIso(stmt.Value)
 
 	valueType := c.inferExprType(stmt.Value)
@@ -812,7 +769,6 @@ func (c *Checker) checkLetStatement(stmt *parser.LetStatement) Type {
 	return TypeVoid
 }
 
-// checkLetValueIso checks if a let statement's value tries to alias an iso variable.
 func (c *Checker) checkLetValueIso(expr parser.Expression) {
 	ident, ok := expr.(*parser.Identifier)
 	if !ok {
@@ -869,9 +825,6 @@ func (c *Checker) checkReturnStatement(stmt *parser.ReturnStatement) Type {
 	return TypeVoid
 }
 
-// ---------------------------------------------------------------------------
-// Expression type inference
-// ---------------------------------------------------------------------------
 
 func (c *Checker) inferExprType(expr parser.Expression) Type {
 	if expr == nil {
@@ -926,7 +879,7 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		return c.checkLambda(e)
 	case *parser.ListLiteral:
 		if len(e.Elements) == 0 {
-			return &UnknownType{} // empty list matches any list type
+			return &UnknownType{}
 		}
 		var elemType Type
 		for _, el := range e.Elements {
@@ -945,11 +898,6 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		}
 		bodyType := c.checkBlock(e.Body)
 		c.popScope()
-		// A for-loop as a fn's tail expression yields the loop body's type
-		// when the body can return (e.g. `for ... { if c { return Some } }`
-		// followed by a fall-through None). Returning Void here made such
-		// fns fail "may not return a value" — a pre-existing bug surfaced
-		// by multi-file typechecking of examples/app.
 		if bodyType != nil && bodyType != TypeVoid {
 			return bodyType
 		}
@@ -969,14 +917,11 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 }
 
 func (c *Checker) inferIdentifier(ident *parser.Identifier) Type {
-	// Known effect namespace (HTTP, DB, etc.)
 	if c.knownEffects[ident.Value] {
 		return &EffectNamespaceType{Name: ident.Value}
 	}
 	b, ok := c.scope.lookup(ident.Value)
 	if !ok {
-		// Uppercase identifiers not in scope are treated as external type references
-		// (constructors, message types, etc.) — Phase 0 doesn't have imports
 		if len(ident.Value) > 0 && ident.Value[0] >= 'A' && ident.Value[0] <= 'Z' {
 			return TypeUnknown
 		}
@@ -987,7 +932,6 @@ func (c *Checker) inferIdentifier(ident *parser.Identifier) Type {
 }
 
 func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
-	// Send expression: target <- message
 	if expr.Operator == "<-" {
 		c.checkSendExpression(expr)
 		return TypeVoid
@@ -1009,7 +953,6 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 }
 
 func (c *Checker) inferCall(expr *parser.CallExpression) Type {
-	// Check args
 	for _, arg := range expr.Args {
 		c.inferExprType(arg.Value)
 	}
@@ -1026,26 +969,19 @@ func (c *Checker) inferCall(expr *parser.CallExpression) Type {
 
 func (c *Checker) inferFnCall(fnName string) Type {
 	if ft, ok := c.globalFns[fnName]; ok {
-		// Propagate callee effects
 		for _, eff := range ft.Effects {
 			c.recordEffect(eff)
 		}
 		if ft.ReturnType != nil {
 			return ft.ReturnType
 		}
-		// Unresolvable return type (e.g. an enum the checker doesn't model,
-		// like Option/Result): unknown, NOT void — treating it as void made
-		// tail calls to such fns fail "must return X but body may not return
-		// a value" in multi-file checks.
 		return TypeUnknown
 	}
-	// Could be a type constructor or external function — return unknown
 	return TypeUnknown
 }
 
 func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression) Type {
 	leftType := c.inferExprType(fa.Left)
-	// Effect namespace method call (HTTP.get, DB.query, etc.)
 	if ns, ok := leftType.(*EffectNamespaceType); ok {
 		c.recordEffect(ns.Name)
 		return TypeUnknown
@@ -1056,18 +992,12 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression) Type {
 func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 	leftType := c.inferExprType(expr.Left)
 	if leftType == nil || leftType == TypeVoid {
-		// `Enum.Variant` on an enum the checker doesn't model (Option,
-		// Result, user enums declared in another file): the variant value's
-		// type is unknown, not void. Returning void here made tail
-		// expressions like a bare `Option.None` fail "may not return a
-		// value" — a pre-existing bug surfaced by multi-file typechecking.
 		if ident, ok := expr.Left.(*parser.Identifier); ok && len(ident.Value) > 0 && ident.Value[0] >= 'A' && ident.Value[0] <= 'Z' {
 			return TypeUnknown
 		}
 		return TypeVoid
 	}
 
-	// Tag access — cannot read actor state
 	if tag, ok := leftType.(*TagType); ok {
 		if actor, ok := c.globalActors[tag.ActorName]; ok {
 			if _, hasState := actor.States[expr.Field]; hasState {
@@ -1077,26 +1007,18 @@ func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 		}
 	}
 
-	// Object field access
 	if obj, ok := leftType.(*ObjectType); ok {
 		if ft, exists := obj.Fields[expr.Field]; exists {
 			return ft
 		}
 	}
 
-	// Actor self field access (inside receive blocks)
 	if actor, ok := leftType.(*ActorType); ok {
 		if st, exists := actor.States[expr.Field]; exists {
 			return st
 		}
 	}
 
-	// `Enum.Variant` where the enum isn't modeled by the checker (Option,
-	// Result, or an enum declared in another multi-file module): the left
-	// side inferred as Unknown. The variant value's type is unknown, not
-	// void — returning void made bare tails like `Option.None` fail
-	// "may not return a value" (pre-existing, surfaced by multi-file
-	// typechecking).
 	if _, unknown := leftType.(*UnknownType); unknown {
 		return TypeUnknown
 	}
@@ -1153,10 +1075,8 @@ func (c *Checker) checkHandle(expr *parser.HandleExpression) Type {
 		return TypeVoid
 	}
 
-	// Evaluate handler expression (lenient — may reference external types)
 	c.inferExprType(expr.Handler)
 
-	// Add this effect to handled set
 	prevHandled := c.handledEffects
 	newHandled := make(map[string]bool)
 	maps.Copy(newHandled, prevHandled)
@@ -1195,12 +1115,9 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 	var resultType Type
 	for _, arm := range expr.Arms {
 		c.pushScope()
-		// Destructure-pattern bindings: `Ok(value)` → value
 		for _, name := range arm.Pattern.Bindings {
 			c.scope.define(name, &Binding{Type: TypeUnknown, Capability: "ref"})
 		}
-		// Object-style destructure bindings: `Point { x, y }` binds x and y;
-		// `Point { x: bound }` binds `bound`; `Point { x: 0 }` binds nothing.
 		if arm.Pattern.Kind == "object_destructure" {
 			for _, of := range arm.Pattern.ObjectFields {
 				if of.Subpattern == nil {
@@ -1213,16 +1130,12 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 				}
 			}
 		}
-		// Bare-lowercase identifier patterns bind the whole subject — mirrors
-		// the interpreter's matchPattern (Tier E). Lets `match r { v if v.x > 0 => ... }`
-		// pass type checking; the body sees `v` as TypeUnknown.
 		if arm.Pattern.Kind == "identifier" && arm.Pattern.Value != "" {
 			first := arm.Pattern.Value[0]
 			if first >= 'a' && first <= 'z' && arm.Pattern.Value != "true" && arm.Pattern.Value != "false" {
 				c.scope.define(arm.Pattern.Value, &Binding{Type: TypeUnknown, Capability: "ref"})
 			}
 		}
-		// Guards run with the same scope; just infer to surface errors.
 		if arm.Guard != nil {
 			c.inferExprType(arm.Guard)
 		}
@@ -1240,7 +1153,6 @@ func (c *Checker) checkObjectLiteral(expr *parser.ObjectLiteral) Type {
 		c.inferExprType(f.Value)
 	}
 	if expr.Name == "" {
-		// Bare `{ k: v }` literal — typed as the generic "Object" runtime type.
 		return &BuiltinType{Name: "Object"}
 	}
 	if t, ok := c.globalTypes[expr.Name]; ok {
@@ -1265,20 +1177,13 @@ func (c *Checker) checkLambda(expr *parser.LambdaExpression) Type {
 	return bodyType
 }
 
-// ---------------------------------------------------------------------------
-// Capability enforcement
-// ---------------------------------------------------------------------------
 
 func (c *Checker) checkSendExpression(expr *parser.InfixExpression) {
-	// Evaluate target (left side)
 	c.inferExprType(expr.Left)
 
-	// Check the message (right side)
 	if ident, ok := expr.Right.(*parser.Identifier); ok {
 		b, found := c.scope.lookup(ident.Value)
 		if !found {
-			// Not a variable — likely a message type name (e.g., Ping, Increment)
-			// This is valid — no error
 			return
 		}
 		if b.Capability == "iso" {
@@ -1293,16 +1198,11 @@ func (c *Checker) checkSendExpression(expr *parser.InfixExpression) {
 			c.addError("cannot send ref capability across actor boundary")
 			return
 		}
-		// val is fine to send
 		return
 	}
-	// Non-identifier message — just evaluate
 	c.inferExprType(expr.Right)
 }
 
-// ---------------------------------------------------------------------------
-// Effect enforcement
-// ---------------------------------------------------------------------------
 
 func (c *Checker) recordEffect(effect string) {
 	if c.handledEffects[effect] {
@@ -1311,18 +1211,11 @@ func (c *Checker) recordEffect(effect string) {
 	c.usedEffects[effect] = true
 }
 
-// effectErrors builds the two effect-discipline messages for a construct.
-// The formatter carries the construct's identity so governance errors name
-// the tool/agent/pipeline/service. A formatter returning "" suppresses that
-// direction (e.g. services do not check declared-but-unused per route).
 type effectErrors struct {
-	undeclared func(effect string) string // "used but not declared"
-	unused     func(effect string) string // "declared but never used"
+	undeclared func(effect string) string
+	unused     func(effect string) string
 }
 
-// checkEffectsFormatted runs used⊆declared and declared-but-unused over the
-// current usedEffects, emitting messages via ef. Shared by fn/main and every
-// governed construct.
 func (c *Checker) checkEffectsFormatted(declaredEffects []string, ef effectErrors) {
 	declaredSet := make(map[string]bool, len(declaredEffects))
 	for _, e := range declaredEffects {
@@ -1353,6 +1246,9 @@ func (c *Checker) checkEffects(fnName string, declaredEffects []string) {
 	c.checkEffectsFormatted(declaredEffects, effectErrors{
 		undeclared: func(effect string) string {
 			if fnName == "main" {
+				if ambientEffects[effect] {
+					return ""
+				}
 				return fmt.Sprintf("unhandled effect '%s': main() must have no unhandled effects", effect)
 			}
 			return fmt.Sprintf("effect '%s' used but not declared", effect)
@@ -1363,10 +1259,6 @@ func (c *Checker) checkEffects(fnName string, declaredEffects []string) {
 	})
 }
 
-// inEffectScope runs fn with fresh usedEffects/handledEffects maps and
-// restores the previous ones afterward. Every construct body that records
-// effects MUST go through this so accounting never bleeds across constructs
-// (the maps are checker-wide).
 func (c *Checker) inEffectScope(fn func()) {
 	prevUsed, prevHandled := c.usedEffects, c.handledEffects
 	c.usedEffects = make(map[string]bool)
@@ -1378,7 +1270,6 @@ func (c *Checker) inEffectScope(fn func()) {
 	fn()
 }
 
-// sameEffectSet reports whether two effect lists denote the same set.
 func sameEffectSet(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -1395,9 +1286,6 @@ func sameEffectSet(a, b []string) bool {
 	return true
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 func capOrDefault(cap string) string {
 	if cap == "" {

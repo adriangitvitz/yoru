@@ -13,25 +13,15 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// requestContextKeyT is the unexported type used as a Go context key for the
-// per-request bag of values that middleware writes and handlers read via
-// `req.context.get(...)` on the Yoru side.
 type requestContextKeyT struct{}
 
 var requestContextKey = requestContextKeyT{}
 
-// SetRequestContext returns a copy of r with key/val attached to its
-// context bag. Middleware uses this to surface derived values (JWT claims,
-// user IDs, traces) to Yoru handlers. The Yoru-side `req.context` MapVal
-// is materialized in GoRequestToYoru from this bag.
 func SetRequestContext(r *http.Request, key string, val interpreter.Value) *http.Request {
 	bag, _ := r.Context().Value(requestContextKey).(map[string]interpreter.Value)
 	if bag == nil {
 		bag = make(map[string]interpreter.Value)
 	}
-	// Copy-on-write: middleware may chain, and we don't want one mw to see
-	// another mw's mutations through aliasing. Always hand the next handler
-	// a fresh map containing the new pair.
 	newBag := make(map[string]interpreter.Value, len(bag)+1)
 	maps.Copy(newBag, bag)
 	newBag[key] = val
@@ -88,11 +78,9 @@ func GoRequestToYoru(r *http.Request) *interpreter.ObjectVal {
 	}
 }
 
-// YoruResponseToGo writes a Yoru Value as an HTTP response.
 func YoruResponseToGo(val interpreter.Value, w http.ResponseWriter) {
 	resp, ok := val.(*interpreter.ResponseVal)
 	if !ok {
-		// Non-ResponseVal: wrap as 200 JSON
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(200)
 		data := valueToJSON(val)
@@ -110,7 +98,6 @@ func YoruResponseToGo(val interpreter.Value, w http.ResponseWriter) {
 	}
 }
 
-// ParseBody reads and parses a JSON request body into a Yoru Value.
 func ParseBody(r *http.Request) (interpreter.Value, error) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -130,7 +117,6 @@ func ParseBody(r *http.Request) (interpreter.Value, error) {
 	return jsonToValue(raw), nil
 }
 
-// jsonToValue converts a JSON-decoded value to a Yoru Value.
 func jsonToValue(raw any) interpreter.Value {
 	switch v := raw.(type) {
 	case float64:
@@ -160,7 +146,6 @@ func jsonToValue(raw any) interpreter.Value {
 	return &interpreter.NilVal{}
 }
 
-// valueToJSON converts a Yoru Value to a JSON-serializable Go value.
 func valueToJSON(v interpreter.Value) any {
 	switch val := v.(type) {
 	case *interpreter.IntVal:
@@ -186,9 +171,6 @@ func valueToJSON(v interpreter.Value) any {
 		}
 		return result
 	case *interpreter.MapVal:
-		// Serialize maps as JSON objects, preserving insertion order when
-		// the MapVal tracks one. Used by handlers returning Map-valued
-		// payloads (req.context dumps, Map.of(...) responses).
 		result := make(map[string]any, len(val.Entries))
 		for k, entry := range val.Entries {
 			result[k] = valueToJSON(entry)
@@ -203,7 +185,6 @@ func valueToJSON(v interpreter.Value) any {
 	return v.Inspect()
 }
 
-// FormatValueAsString returns a value formatted for display (used in responses).
 func FormatValueAsString(v interpreter.Value) string {
 	switch val := v.(type) {
 	case *interpreter.StringVal:

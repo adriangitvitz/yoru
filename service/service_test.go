@@ -15,10 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 func evalYoru(t *testing.T, src string) *interpreter.Interpreter {
 	t.Helper()
 	l := lexer.New(src)
@@ -47,10 +43,6 @@ func makeTestServer(t *testing.T, src string) (*httptest.Server, *interpreter.In
 	t.Cleanup(ts.Close)
 	return ts, interp
 }
-
-// ---------------------------------------------------------------------------
-// ROUTER (Tests 1-8)
-// ---------------------------------------------------------------------------
 
 func TestRouter_ExactMatch(t *testing.T) {
 	r := NewRouter()
@@ -84,7 +76,6 @@ func TestRouter_MultipleParams(t *testing.T) {
 
 func TestRouter_ExactBeatsParam(t *testing.T) {
 	r := NewRouter()
-	// Register exact route first
 	require.NoError(t, r.Register("GET", "/orders/special", "special_handler"))
 	require.NoError(t, r.Register("GET", "/orders/:id", "get_order"))
 
@@ -125,10 +116,6 @@ func TestRouter_DuplicateRouteError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "duplicate route")
 }
-
-// ---------------------------------------------------------------------------
-// REQUEST/RESPONSE BRIDGE (Tests 9-15)
-// ---------------------------------------------------------------------------
 
 func TestGoRequestToYoru_MethodAndPath(t *testing.T) {
 	req := httptest.NewRequest("GET", "/orders", nil)
@@ -204,10 +191,6 @@ func TestParseBody_InvalidJSON(t *testing.T) {
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid JSON")
 }
-
-// ---------------------------------------------------------------------------
-// HTTP HANDLER INTEGRATION (Tests 16-23)
-// ---------------------------------------------------------------------------
 
 func TestServer_GET_200(t *testing.T) {
 	src := `
@@ -364,7 +347,6 @@ service OrderAPI {
 `
 	ts, _ := makeTestServer(t, src)
 
-	// GET
 	resp, err := http.Get(ts.URL + "/orders")
 	require.NoError(t, err)
 	body, _ := io.ReadAll(resp.Body)
@@ -372,7 +354,6 @@ service OrderAPI {
 	assert.Equal(t, 200, resp.StatusCode)
 	assert.Equal(t, `"list"`, strings.TrimSpace(string(body)))
 
-	// POST
 	resp, err = http.Post(ts.URL+"/orders", "application/json", strings.NewReader(`{}`))
 	require.NoError(t, err)
 	body, _ = io.ReadAll(resp.Body)
@@ -380,10 +361,6 @@ service OrderAPI {
 	assert.Equal(t, 201, resp.StatusCode)
 	assert.Equal(t, `"created"`, strings.TrimSpace(string(body)))
 }
-
-// ---------------------------------------------------------------------------
-// OPENAPI GENERATION (Tests 24-31)
-// ---------------------------------------------------------------------------
 
 func TestOpenAPI_BasicStructure(t *testing.T) {
 	decl := &parser.ServiceDecl{
@@ -511,10 +488,6 @@ service OrderAPI {
 	assert.Equal(t, "OrderAPI", info["title"])
 }
 
-// ---------------------------------------------------------------------------
-// SERVICE PREFIX (Tests 32-33)
-// ---------------------------------------------------------------------------
-
 func TestServer_Prefix_RoutesResolveWithPrefix(t *testing.T) {
 	src := `
 fn list_items(req: Request) -> Response {
@@ -528,7 +501,6 @@ service ItemAPI {
 `
 	ts, _ := makeTestServer(t, src)
 
-	// Should work with prefix
 	resp, err := http.Get(ts.URL + "/v1/items")
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
@@ -550,16 +522,11 @@ service ItemAPI {
 `
 	ts, _ := makeTestServer(t, src)
 
-	// Without prefix should 404
 	resp, err := http.Get(ts.URL + "/items")
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, 404, resp.StatusCode)
 }
-
-// ---------------------------------------------------------------------------
-// SERVICE MIDDLEWARE (Tests 34-36)
-// ---------------------------------------------------------------------------
 
 func TestParser_ServiceDecl_WithMiddleware(t *testing.T) {
 	src := `
@@ -581,14 +548,6 @@ service API {
 	assert.Equal(t, "Recover", decl.Middlewares[0].Name)
 	assert.Equal(t, "RequestID", decl.Middlewares[1].Name)
 }
-
-// ---------------------------------------------------------------------------
-// req.context (Tier 3 GAPS.md)
-//
-// Middleware writes derived values onto the Go-side request via
-// SetRequestContext; GoRequestToYoru surfaces those values as a `context`
-// MapVal on the Yoru-side Request. Handlers read via req.context.get(...).
-// ---------------------------------------------------------------------------
 
 func TestRequest_Context_DefaultIsEmptyMap(t *testing.T) {
 	req, _ := http.NewRequest("GET", "/x", nil)
@@ -612,8 +571,6 @@ func TestRequest_Context_SetByMiddleware_VisibleOnYoruSide(t *testing.T) {
 }
 
 func TestRequest_Context_HandlerReadsValue(t *testing.T) {
-	// Middleware-set context value should flow through to the Yoru handler
-	// and back out as the response body.
 	src := `
 fn whoami(req: Request) -> Response {
   let id = req.context.get("user_id") ?? "anonymous"
@@ -625,7 +582,6 @@ service WhoAmI {
   transport: .http(port: 8080)
 }
 `
-	// Register a one-off middleware factory in the test that stamps a user.
 	RegisterMiddleware("TestUserStamp", func(ref parser.MiddlewareRef, _ *interpreter.Interpreter) Middleware {
 		return func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -643,10 +599,6 @@ service WhoAmI {
 	body, _ := io.ReadAll(resp.Body)
 	assert.Contains(t, string(body), "u-42")
 }
-
-// ---------------------------------------------------------------------------
-// Parameterised middleware (Tier 3 GAPS.md)
-// ---------------------------------------------------------------------------
 
 func TestServer_Middleware_CORS_AllowOrigin_SetsAllowedHeader(t *testing.T) {
 	src := `
@@ -682,7 +634,6 @@ service ApiTwo {
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
-	// Disallowed origin: CORS header is absent, request still passes through.
 	assert.Empty(t, resp.Header.Get("Access-Control-Allow-Origin"))
 }
 
@@ -708,7 +659,6 @@ service ApiThree {
 }
 
 func TestServer_Middleware_BareCORS_WildcardOrigin(t *testing.T) {
-	// Bare `CORS` should keep the legacy wide-open default (`*`).
 	src := `
 fn echo(req: Request) -> Response { ok("hello") }
 service ApiFour {
@@ -739,7 +689,6 @@ service CrashAPI {
 	resp, err := http.Get(ts.URL + "/crash")
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
-	// The handler doesn't actually panic here, so it should return 200
 	assert.Equal(t, 200, resp.StatusCode)
 }
 

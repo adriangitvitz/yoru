@@ -1,43 +1,4 @@
-// Yoru Job Hunter — multi-agent research over real job boards
-//
-// Composition of every reliability primitive Yoru has, on a workload
-// you actually care about:
-//
-//   mesh JobHunt { pipeline: [Hunter, Ranker] }
-//
-//   Hunter (Sonnet 4.5)
-//     ├─ tool SearchJobs   → POST http://127.0.0.1:8090/search   (JobSpy)
-//     └─ tool FetchPage    → POST http://127.0.0.1:8091/fetch    (agentbrowser)
-//     output: { query, total, jobs, notes }                       (typed)
-//     config: circuit breaker (.cached fallback), approval gate
-//             on large searches (results > 100)
-//
-//   Ranker (Sonnet 4.5)
-//     └─ tool ReadCV       → FS.read of a configurable path
-//     output: { shortlist, rationale, declined }                  (typed)
-//     config: circuit breaker (BudgetRanker fallback on Haiku 4.5)
-//
-//   trigger HuntStage      → in-process telemetry per stage transition
-//
-//   service POST /hunt     → mesh.run, returns shortlist as JSON
-//
-// Prereqs (start both services first):
-//   1. JobSpy:        uv run --directory path/to/JobSpy \
-//                       jobspy-service --port 8090
-//   2. agentbrowser:  path/to/agentbrowserserver
-//   3. CV file at /tmp/yoru_cv.md (this file seeds a sample if missing)
-//
-// Run:
-//   OPENROUTER_API_KEY=... yoru run examples/realworld/job_hunter.yr
-//
-// Then in another terminal:
-//   curl -s -X POST http://127.0.0.1:8089/hunt \
-//        -H 'content-type: application/json' \
-//        -d '{"query":"python backend","sites":["linkedin"],"remote":true,"results":15,"max_output":5}'
 
-// ---------------------------------------------------------------------------
-// Tools — every one is an HTTP call to a service we control. No subprocess.
-// ---------------------------------------------------------------------------
 
 tool SearchJobs {
   description: "Search job boards (LinkedIn / Indeed / Glassdoor / Google / ZipRecruiter / Naukri / Bayt). Returns a JSON-shaped JobSpy response with {meta, jobs:[...]}."
@@ -122,9 +83,6 @@ tool ReadCV {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Agents
-// ---------------------------------------------------------------------------
 
 agent Hunter {
   model: "anthropic/claude-sonnet-4.5"
@@ -181,18 +139,12 @@ agent BudgetRanker {
   config { max_turns: 2, max_tokens: 1024 }
 }
 
-// ---------------------------------------------------------------------------
-// Mesh
-// ---------------------------------------------------------------------------
 
 mesh JobHunt {
   pipeline: [Hunter, Ranker]
   on_error: .retry(max: 1)
 }
 
-// ---------------------------------------------------------------------------
-// Telemetry trigger — visible per-stage progress on stderr/stdout
-// ---------------------------------------------------------------------------
 
 trigger HuntStage {
   payload: { query: String, stage: String, detail: String }
@@ -201,9 +153,6 @@ trigger HuntStage {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Approval handler — .program channel for Hunter's gate
-// ---------------------------------------------------------------------------
 
 set_approval_handler(fn(req) => {
   println("[approval] tool=" + req.tool + " results=" + to_string(req.args.results))
@@ -218,10 +167,6 @@ set_approval_handler(fn(req) => {
   }
 })
 
-// ---------------------------------------------------------------------------
-// Seed a sample CV if /tmp/yoru_cv.md doesn't exist. Replace with your real
-// CV path or copy your CV markdown to /tmp/yoru_cv.md before running.
-// ---------------------------------------------------------------------------
 
 match FS.read("/tmp/yoru_cv.md") {
   Err(_) => {
@@ -247,9 +192,6 @@ match FS.read("/tmp/yoru_cv.md") {
   _ => println("[seed] /tmp/yoru_cv.md already present")
 }
 
-// ---------------------------------------------------------------------------
-// HTTP handler + service
-// ---------------------------------------------------------------------------
 
 object HuntResponse { status: String, payload: String }
 

@@ -11,10 +11,6 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// tokenBucket is a single-flow rate-limit bucket. Capacity equals rps so
-// a fresh client gets one full second of burst before throttling kicks in.
-// Refill is fractional and continuous (computed on each Allow call) rather
-// than periodic — no background goroutine, no per-bucket timer.
 type tokenBucket struct {
 	mu       sync.Mutex
 	capacity float64
@@ -33,8 +29,6 @@ func newBucket(rps int) *tokenBucket {
 	}
 }
 
-// Allow consumes one token if available. Returns true when the request
-// should proceed, false when the bucket is empty.
 func (b *tokenBucket) Allow() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -56,12 +50,8 @@ func minF(a, b float64) float64 {
 	return b
 }
 
-// RateLimitMiddleware enforces a single global token bucket.
-// Returns 429 when the bucket is empty. Use this when you want a process-
-// wide ceiling on request volume regardless of client identity.
 func RateLimitMiddleware(rps int) Middleware {
 	if rps <= 0 {
-		// No-op: documented behavior when the rate arg is missing or zero.
 		return func(next http.Handler) http.Handler { return next }
 	}
 	bucket := newBucket(rps)
@@ -76,11 +66,6 @@ func RateLimitMiddleware(rps int) Middleware {
 	}
 }
 
-// RateLimitPerIPMiddleware enforces one bucket per client IP, derived from
-// X-Forwarded-For first (so reverse-proxy deployments work), then falling
-// back to r.RemoteAddr. Unbounded map growth is the trade-off for
-// simplicity; for long-running services with large IP turnover, periodic
-// pruning belongs in a follow-up.
 func RateLimitPerIPMiddleware(rps int) Middleware {
 	if rps <= 0 {
 		return func(next http.Handler) http.Handler { return next }
@@ -111,9 +96,6 @@ func RateLimitPerIPMiddleware(rps int) Middleware {
 	}
 }
 
-// clientIP returns the apparent originating IP for r. Honors
-// X-Forwarded-For (taking the first entry — RFC 7239 leftmost-is-client)
-// and falls back to the TCP-level remote address with the port stripped.
 func clientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		if before, _, ok := strings.Cut(xff, ","); ok {
@@ -149,8 +131,6 @@ func init() {
 		case "per_ip":
 			return RateLimitPerIPMiddleware(rps)
 		}
-		// Bare `RateLimit` or unknown method → no-op; ranges with no
-		// configured limit shouldn't accidentally block the service.
 		return RateLimitMiddleware(0)
 	})
 }

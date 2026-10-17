@@ -1,4 +1,3 @@
-// String operations benchmark — join/split/replace/uppercase x10k iterations
 
 fn main() {
   let words = ["hello", "world", "foo", "bar", "baz"]

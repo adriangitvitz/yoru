@@ -11,11 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Read-before-edit tracker: FS.with_session(fn) pushes a fresh
-// per-block tracker; FS.read records (path, hash, mtime) under it;
-// FS.write_tracked refuses to overwrite a path the session has not
-// observed or whose on-disk hash no longer matches what was read.
-
 func fsSessionInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -90,8 +85,6 @@ func TestFSSession_StaleRead_Errs(t *testing.T) {
 	_, err := read.Fn([]interpreter.Value{&interpreter.StringVal{V: p}})
 	require.NoError(t, err)
 
-	// Simulate external modification: rewrite the file with different
-	// content + advance mtime so the tracker's record is stale.
 	time.Sleep(20 * time.Millisecond)
 	require.NoError(t, os.WriteFile(p, []byte("v1_external"), 0o644))
 
@@ -115,8 +108,6 @@ func TestFSSession_NestedSessions_AreIndependent(t *testing.T) {
 	require.NoError(t, os.WriteFile(b, []byte("b"), 0o644))
 
 	interp := fsSessionInterp(t)
-	// Outer reads `a` then opens an inner session; inner tries to write to
-	// `a` (read in outer, not in inner) — must error.
 	src := `
 FS.with_session(fn() => {
   let _ = FS.read("` + a + `")

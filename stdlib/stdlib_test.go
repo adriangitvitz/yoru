@@ -13,10 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 func callMethod(t *testing.T, provider interpreter.EffectProvider, method string, args ...interpreter.Value) interpreter.Value {
 	t.Helper()
 	methods := provider.Methods()
@@ -28,17 +24,12 @@ func callMethod(t *testing.T, provider interpreter.EffectProvider, method string
 	return result
 }
 
-// ---------------------------------------------------------------------------
-// CRYPTO (Tests 1-10)
-// ---------------------------------------------------------------------------
-
 func TestCrypto_HMAC_SHA256_KnownVector(t *testing.T) {
 	p := &CryptoProvider{}
 	result := callMethod(t, p, "hmac_sha256",
 		&interpreter.StringVal{V: "key"},
 		&interpreter.StringVal{V: "The quick brown fox jumps over the lazy dog"},
 	)
-	// Known HMAC-SHA256 vector
 	assert.Equal(t, "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8", result.(*interpreter.StringVal).V)
 }
 
@@ -76,7 +67,6 @@ func TestCrypto_Base64URL_NoPaddingChars(t *testing.T) {
 
 func TestCrypto_Base64URL_URLSafeChars(t *testing.T) {
 	p := &CryptoProvider{}
-	// Use binary-like data that would produce + or / in standard base64
 	result := callMethod(t, p, "base64url_encode", &interpreter.StringVal{V: "\xff\xfe\xfd\xfc\xfb"})
 	s := result.(*interpreter.StringVal).V
 	assert.NotContains(t, s, "+")
@@ -119,15 +109,10 @@ func TestCrypto_RandomHex_LengthAndUniqueness(t *testing.T) {
 		assert.Len(t, s, 32, "random_hex(16) should produce 32 hex chars")
 		results[i] = s
 	}
-	// All three should differ
 	assert.NotEqual(t, results[0], results[1])
 	assert.NotEqual(t, results[1], results[2])
 	assert.NotEqual(t, results[0], results[2])
 }
-
-// ---------------------------------------------------------------------------
-// TIME (Tests 11-16)
-// ---------------------------------------------------------------------------
 
 func TestTime_NowUnix_Reasonable(t *testing.T) {
 	p := &TimeProvider{}
@@ -181,10 +166,6 @@ func TestTime_Sleep_Blocks(t *testing.T) {
 	assert.LessOrEqual(t, elapsed.Milliseconds(), int64(200))
 }
 
-// ---------------------------------------------------------------------------
-// LOG (Tests 17-22)
-// ---------------------------------------------------------------------------
-
 func TestLog_InfoWritesJSON(t *testing.T) {
 	var buf bytes.Buffer
 	p := NewLogProvider(&buf, LogDebug)
@@ -227,7 +208,6 @@ func TestLog_WithContextFields(t *testing.T) {
 func TestLog_InfoFields_OneShot(t *testing.T) {
 	var buf bytes.Buffer
 	p := NewLogProvider(&buf, LogDebug)
-	// First call with one-shot fields
 	callMethod(t, p, "info_fields",
 		&interpreter.StringVal{V: "x"},
 		&interpreter.ObjectVal{TypeName: "Fields", Fields: map[string]interpreter.Value{
@@ -236,7 +216,6 @@ func TestLog_InfoFields_OneShot(t *testing.T) {
 	)
 	assert.Contains(t, buf.String(), `"k":"v"`)
 
-	// Second call without fields should NOT contain k
 	buf.Reset()
 	callMethod(t, p, "info", &interpreter.StringVal{V: "y"})
 	assert.NotContains(t, buf.String(), `"k"`)
@@ -251,10 +230,6 @@ func TestLog_ErrorLevel(t *testing.T) {
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 	assert.Equal(t, "error", entry["level"])
 }
-
-// ---------------------------------------------------------------------------
-// JSON (Tests 23-30)
-// ---------------------------------------------------------------------------
 
 func TestJSON_EncodeObject(t *testing.T) {
 	p := &JSONProvider{}
@@ -334,10 +309,6 @@ func TestJSON_Get_MissingKey(t *testing.T) {
 	assert.True(t, isNil)
 }
 
-// ---------------------------------------------------------------------------
-// Verify all tests use correct namespace names
-// ---------------------------------------------------------------------------
-
 func TestCrypto_EffectName(t *testing.T) {
 	assert.Equal(t, "Crypto", (&CryptoProvider{}).EffectName())
 }
@@ -385,20 +356,8 @@ func TestInstallAll_RegistersAllProviders(t *testing.T) {
 	interp := interpreter.NewInterpreter()
 	var buf bytes.Buffer
 	InstallAll(interp, &buf)
-	// Verify we can evaluate Yoru code that uses these effects
-	// by checking the effect stack resolves them
-	_ = strings.Contains("test", "test") // suppress unused import
+	_ = strings.Contains("test", "test")
 }
-
-// ---------------------------------------------------------------------------
-// DB.transaction(fn) accepting Yoru closures (Tier 3 GAPS.md)
-//
-// Previously DB.transaction rejected user-defined Yoru lambdas with
-// "DB.transaction() argument must be a function" because the provider only
-// accepted *BuiltinVal. The provider now holds an interpreter handle and
-// invokes the closure via Interpreter.ApplyCallback, so the natural shape
-// `DB.transaction(fn() => { ... })` works.
-// ---------------------------------------------------------------------------
 
 func newInterpWithDB(t *testing.T, src string) *interpreter.Interpreter {
 	t.Helper()
@@ -413,8 +372,6 @@ func newInterpWithDB(t *testing.T, src string) *interpreter.Interpreter {
 
 func TestDBTransaction_AcceptsYoruClosure(t *testing.T) {
 	interp := newInterpWithDB(t, "")
-	// Bare closure, no DB ops — proves the FunctionVal acceptance path
-	// without coupling the test to the memory driver's SQL surface.
 	res, err := interp.EvalSourceInto(`
 DB.transaction(fn() => Result.Ok("done"))
 `)
@@ -427,7 +384,6 @@ DB.transaction(fn() => Result.Ok("done"))
 }
 
 func TestDBTransaction_WrapsBareValueInOk(t *testing.T) {
-	// A closure that returns a non-Result value gets wrapped in Result.Ok.
 	interp := newInterpWithDB(t, "")
 	res, err := interp.EvalSourceInto(`DB.transaction(fn() => 42)`)
 	require.NoError(t, err)
@@ -437,8 +393,6 @@ func TestDBTransaction_WrapsBareValueInOk(t *testing.T) {
 }
 
 func TestDBTransaction_RunsDBOpsInsideClosure(t *testing.T) {
-	// Real DB op inside the closure. Uses the memory driver's documented
-	// INSERT shape (explicit column list).
 	interp := newInterpWithDB(t, "")
 	res, err := interp.EvalSourceInto(`
 DB.transaction(fn() => {
@@ -454,8 +408,6 @@ DB.transaction(fn() => {
 }
 
 func TestDBTransaction_RollsBackOnErrResult(t *testing.T) {
-	// When the closure returns Result.Err the transaction rolls back and
-	// the same Err propagates to the caller — no double-wrap.
 	interp := newInterpWithDB(t, "")
 	res, err := interp.EvalSourceInto(`
 DB.transaction(fn() => Result.Err("validation failed"))
@@ -467,10 +419,6 @@ DB.transaction(fn() => Result.Err("validation failed"))
 }
 
 func TestDBTransaction_RollsBackOnPanic(t *testing.T) {
-	// Plant a builtin that always panics so we exercise the recover() path
-	// inside DB.transaction. The interpreter normally surfaces runtime
-	// errors as Result.Err (no Go panic), so this synthetic builtin is the
-	// only realistic way to test the rollback-on-panic branch.
 	interp := newInterpWithDB(t, "")
 	interp.Env().Set("explode", &interpreter.BuiltinVal{
 		Name: "explode",
@@ -494,8 +442,6 @@ DB.transaction(fn() => {
 }
 
 func TestDBTransaction_ClosureCapturesOuterBindings(t *testing.T) {
-	// Confirms we're running through the interpreter's real environment
-	// chain — the closure sees lexical scope at the call site.
 	interp := newInterpWithDB(t, "")
 	res, err := interp.EvalSourceInto(`
 let prefix = "order-"
@@ -511,7 +457,6 @@ DB.transaction(fn() => {
 }
 
 func TestDBTransaction_BuiltinFn_StillWorks(t *testing.T) {
-	// Back-compat with the pre-existing BuiltinVal path.
 	interp := newInterpWithDB(t, "")
 	interp.Env().Set("builtin_ok", &interpreter.BuiltinVal{
 		Name: "builtin_ok",
@@ -527,15 +472,6 @@ func TestDBTransaction_BuiltinFn_StillWorks(t *testing.T) {
 	assert.Equal(t, "builtin-ran", ev.Fields["value"].(*interpreter.StringVal).V)
 }
 
-// ---------------------------------------------------------------------------
-// JSON.decode(json, "TypeName") — typed-decode (Tier 2 GAPS.md)
-//
-// Backwards-compatible: the one-arg form keeps returning a generic ObjectVal
-// (TypeName="Object"). The two-arg form looks up the named object declaration,
-// requires every declared field to be present in the JSON, and re-tags the
-// resulting ObjectVal so downstream code sees the typed value.
-// ---------------------------------------------------------------------------
-
 func newInterpWithJSON(t *testing.T, src string) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -549,11 +485,6 @@ func newInterpWithJSON(t *testing.T, src string) *interpreter.Interpreter {
 }
 
 func TestJSONDecode_LetAnnotation_CoercesGenericObject(t *testing.T) {
-	// `let x: T = JSON.decode(body)` — when the binding has a type
-	// annotation matching a declared object, the let evaluator validates
-	// required fields and re-tags the generic ObjectVal so downstream code
-	// sees the typed value. Skips coercion if the RHS already has a
-	// concrete TypeName (e.g. an explicit `User { ... }` literal).
 	interp := newInterpWithJSON(t, `object CreateUser { name: String, age: Int }`)
 	res, err := interp.EvalSourceInto(`
 let u: CreateUser = JSON.decode("{\"name\":\"Ada\",\"age\":36}")
@@ -567,9 +498,6 @@ u
 }
 
 func TestJSONDecode_LetAnnotation_MissingField_BindsErr(t *testing.T) {
-	// Coercion failure surfaces as Result.Err bound to the let name, not
-	// as a panic. Lets callers `match u { Err(_) => ...; ok => ... }`
-	// without needing to call JSON.decode(body, "T") explicitly.
 	interp := newInterpWithJSON(t, `object CreateUser { name: String, age: Int }`)
 	res, err := interp.EvalSourceInto(`
 let u: CreateUser = JSON.decode("{\"name\":\"Ada\"}")
@@ -582,9 +510,6 @@ u
 }
 
 func TestJSONDecode_LetAnnotation_AlreadyTypedSkipsCoercion(t *testing.T) {
-	// If the RHS already produced a typed ObjectVal (e.g. via constructor
-	// or via JSON.decode(body, "T")), leave it alone. The annotation acts
-	// as a hint, not as a re-coercer that would clobber an existing tag.
 	interp := newInterpWithJSON(t, `object A { x: Int }
 object B { x: Int }`)
 	res, err := interp.EvalSourceInto(`
@@ -598,8 +523,6 @@ b
 }
 
 func TestJSONDecode_LetAnnotation_UnknownType_LeavesAsIs(t *testing.T) {
-	// Annotation references a type that doesn't exist (typo, forward
-	// reference). Don't crash — leave the generic Object.
 	interp := newInterpWithJSON(t, "")
 	res, err := interp.EvalSourceInto(`
 let u: Unknown = JSON.decode("{\"x\":1}")

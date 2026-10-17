@@ -10,35 +10,19 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
-// RabbitProvider implements the Rabbit effect namespace.
-//
-// AMQP requires a persistent connection plus per-consumer channels; the
-// provider opens one Connection lazily on first use, and one Channel per
-// queue being consumed. Consumed messages land on an in-memory buffered
-// channel keyed by queue name, so the Yoru-side `Rabbit.consume(queue)`
-// can be a simple blocking-pull instead of having to drive an async
-// callback API.
-//
-// Failures (connection lost, channel error, type mismatch) come back as
-// Result.Err{kind: "rabbit_failed"} so callers can use ?? or pattern matching.
 type RabbitProvider struct {
 	URL string
 
 	mu        sync.Mutex
 	conn      *amqp.Connection
-	channels  map[string]*amqp.Channel        // queue name -> channel
-	deliveries map[string]<-chan amqp.Delivery // queue name -> in-memory buffer
-	tagsByID  map[string]amqp.Delivery        // delivery id -> Delivery (for ack lookup)
+	channels  map[string]*amqp.Channel
+	deliveries map[string]<-chan amqp.Delivery
+	tagsByID  map[string]amqp.Delivery
 	nextTagID int
 
-	// ConsumeTimeout bounds how long Rabbit.consume() will wait for a
-	// message before returning an empty Delivery (allows Yoru loops to
-	// poll without hanging forever).
 	ConsumeTimeout time.Duration
 }
 
-// NewRabbitProvider builds a provider configured to dial the given URL on
-// first use. Standard AMQP URL: amqp://user:pass@host:5672/vhost.
 func NewRabbitProvider(url string) *RabbitProvider {
 	return &RabbitProvider{
 		URL:            url,
@@ -53,11 +37,6 @@ func (p *RabbitProvider) EffectName() string { return "Rabbit" }
 
 func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 	return map[string]interpreter.Value{
-		// publish(queue, body) -> "ok"
-		//
-		// Publishes to the default exchange with routing key = queue name,
-		// which is the standard "publish into a named queue" idiom. Queue
-		// is auto-declared as durable if it does not exist yet.
 		"publish": &interpreter.BuiltinVal{Name: "Rabbit.publish", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			queue, body, err := twoStrings("Rabbit.publish", args)
 			if err != nil {
@@ -68,10 +47,10 @@ func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 				return rabbitErr("rabbit_failed", err.Error()), nil
 			}
 			err = ch.PublishWithContext(context.Background(),
-				"",      // default exchange
-				queue,   // routing key = queue name
-				false,   // mandatory
-				false,   // immediate
+				"",
+				queue,
+				false,
+				false,
 				amqp.Publishing{
 					ContentType: "text/plain",
 					Body:        []byte(body),
@@ -82,12 +61,6 @@ func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 			return &interpreter.StringVal{V: "ok"}, nil
 		}},
 
-		// consume(queue) -> Delivery { body, tag }
-		//
-		// Blocks up to ConsumeTimeout. Returns an empty Delivery on timeout
-		// (body="", tag="") so polling loops can check for "" to detect
-		// drained queues. The tag is needed for ack(); ack-and-forget is a
-		// separate call so the caller can decide ack semantics per message.
 		"consume": &interpreter.BuiltinVal{Name: "Rabbit.consume", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) != 1 {
 				return rabbitErr("rabbit_bad_args", "Rabbit.consume(queue) takes 1 argument"), nil
@@ -124,10 +97,6 @@ func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 			}
 		}},
 
-		// ack(tag) -> "ok"
-		//
-		// ACKs the message identified by the opaque tag string returned
-		// by consume(). Removes the delivery from the in-memory map.
 		"ack": &interpreter.BuiltinVal{Name: "Rabbit.ack", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) != 1 {
 				return rabbitErr("rabbit_bad_args", "Rabbit.ack(tag) takes 1 argument"), nil
@@ -153,10 +122,6 @@ func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 			return &interpreter.StringVal{V: "ok"}, nil
 		}},
 
-		// queue_size(queue) -> Int
-		//
-		// Returns the number of messages currently in the queue. Useful for
-		// health checks and tests; not part of the message-flow path.
 		"queue_size": &interpreter.BuiltinVal{Name: "Rabbit.queue_size", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) != 1 {
 				return rabbitErr("rabbit_bad_args", "Rabbit.queue_size(queue) takes 1 argument"), nil
@@ -169,9 +134,6 @@ func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 			if err != nil {
 				return rabbitErr("rabbit_failed", err.Error()), nil
 			}
-			// QueueDeclare with Passive: true is the supported replacement
-			// for the deprecated QueueInspect — same behaviour, returns
-			// the queue's current metadata without creating it.
 			q, err := ch.QueueDeclarePassive(queue.V, false, false, false, false, nil)
 			if err != nil {
 				return rabbitErr("rabbit_failed", err.Error()), nil
@@ -179,7 +141,6 @@ func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 			return &interpreter.IntVal{V: int64(q.Messages)}, nil
 		}},
 
-		// ping() -> "ok"  (verifies the connection is alive)
 		"ping": &interpreter.BuiltinVal{Name: "Rabbit.ping", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if _, err := p.dial(); err != nil {
 				return rabbitErr("rabbit_failed", err.Error()), nil
@@ -189,7 +150,6 @@ func (p *RabbitProvider) Methods() map[string]interpreter.Value {
 	}
 }
 
-// dial returns the cached Connection, opening it on first use.
 func (p *RabbitProvider) dial() (*amqp.Connection, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -204,8 +164,6 @@ func (p *RabbitProvider) dial() (*amqp.Connection, error) {
 	return conn, nil
 }
 
-// openChannel opens (and caches) a channel for the given queue, declaring
-// the queue as durable if it does not already exist.
 func (p *RabbitProvider) openChannel(queue string) (*amqp.Channel, error) {
 	if _, err := p.dial(); err != nil {
 		return nil, err
@@ -228,8 +186,6 @@ func (p *RabbitProvider) openChannel(queue string) (*amqp.Channel, error) {
 	return ch, nil
 }
 
-// startConsumer sets up the AMQP Consume call for a queue and caches the
-// returned delivery channel so subsequent consume() calls reuse it.
 func (p *RabbitProvider) startConsumer(queue string) (<-chan amqp.Delivery, error) {
 	ch, err := p.openChannel(queue)
 	if err != nil {
@@ -240,7 +196,6 @@ func (p *RabbitProvider) startConsumer(queue string) (<-chan amqp.Delivery, erro
 	if d, ok := p.deliveries[queue]; ok {
 		return d, nil
 	}
-	// Manual ack: caller must invoke Rabbit.ack(tag) after processing.
 	d, err := ch.Consume(queue, "yoru-consumer", false, false, false, false, nil)
 	if err != nil {
 		return nil, fmt.Errorf("start consume: %w", err)
@@ -249,7 +204,6 @@ func (p *RabbitProvider) startConsumer(queue string) (<-chan amqp.Delivery, erro
 	return d, nil
 }
 
-// storeDelivery records an in-flight Delivery and returns its opaque id.
 func (p *RabbitProvider) storeDelivery(d amqp.Delivery) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -259,7 +213,6 @@ func (p *RabbitProvider) storeDelivery(d amqp.Delivery) string {
 	return id
 }
 
-// rabbitErr is the Result.Err{kind, message} constructor for this provider.
 func rabbitErr(kind, message string) interpreter.Value {
 	errObj := &interpreter.ObjectVal{
 		TypeName: "Error",

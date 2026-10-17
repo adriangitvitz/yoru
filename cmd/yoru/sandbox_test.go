@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// sdkPythonDir returns the repo's committed Python SDK directory.
 func sdkPythonDir(t *testing.T) string {
 	t.Helper()
 	_, thisFile, _, ok := runtime.Caller(0)
@@ -35,8 +34,6 @@ def my_tool(inp):
 yoru.run(my_tool)
 `
 
-// Governance Item 7: a Python-authored tool runs under Yoru governance — its
-// effects route back through the gate and are trailed identically to native.
 func TestSandbox_PythonTool_GovernedEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not available")
@@ -58,7 +55,6 @@ func TestSandbox_PythonTool_GovernedEndToEnd(t *testing.T) {
 		tr := audit.New("py-run")
 		interp.SetAuditTrail(tr)
 
-		// The Python tool declared effect [Crypto].
 		res, err := interp.RunSandboxedTool([]string{"python3", toolPath}, env, "PyHasher", []string{"Crypto"}, input)
 		require.NoError(t, err)
 		sv, ok := res.(*interpreter.StringVal)
@@ -78,8 +74,6 @@ func TestSandbox_PythonTool_GovernedEndToEnd(t *testing.T) {
 		tr := audit.New("py-run")
 		interp.SetAuditTrail(tr)
 
-		// This time the tool did NOT declare Crypto — the broker denies it,
-		// the native provider never runs, and the Python body sees the denial.
 		res, err := interp.RunSandboxedTool([]string{"python3", toolPath}, env, "PyHasher", []string{"HTTP"}, input)
 		require.NoError(t, err)
 		sv, ok := res.(*interpreter.StringVal)

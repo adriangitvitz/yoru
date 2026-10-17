@@ -1,17 +1,4 @@
-// Multi-Agent Orchestration — declarative mesh syntax (Session 32)
-//
-// Before Session 32 this file was a ~150-line hand-rolled coordinator:
-// spawn each agent, call .chat, unwrap the Result, build the next
-// prompt, repeat. The `mesh M { pipeline: [...] }` block compresses
-// that pattern into one declaration. Each stage's reply auto-stringifies
-// as the next stage's prompt.
-//
-// Run with:
-//   OPENROUTER_API_KEY=... yoru run examples/realworld/multi_agent.yr
 
-// ---------------------------------------------------------------------------
-// Tools — the "atomic" capability each specialist agent can invoke.
-// ---------------------------------------------------------------------------
 
 tool WikiSummary {
   description: "Look up a place, person, or topic on Wikipedia. Pass the canonical English title."
@@ -55,10 +42,6 @@ tool FxQuote {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Specialized agents — narrow scope, narrow tools. The mesh wires
-// them; each agent keeps its own system prompt + tool surface.
-// ---------------------------------------------------------------------------
 
 agent HistoryAgent {
   model: "anthropic/claude-sonnet-4.5"
@@ -88,12 +71,6 @@ agent CriticAgent {
   config { max_turns: 1, max_tokens: 256 }
 }
 
-// ---------------------------------------------------------------------------
-// Mesh — one declaration replaces the previous ~50 lines of coordinator
-// boilerplate. Each stage's reply auto-stringifies into the next
-// stage's chat prompt; one retry per stage on transient agent_error.
-// Telemetry lines emit to stderr per stage transition.
-// ---------------------------------------------------------------------------
 
 mesh Briefing {
   pipeline: [HistoryAgent, FinanceAgent, SynthesizerAgent, CriticAgent]

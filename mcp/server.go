@@ -11,7 +11,6 @@ import (
 
 const protocolVersion = "2024-11-05"
 
-// MCPResourceEntry holds a static resource registered with the server.
 type MCPResourceEntry struct {
 	URI      string
 	Name     string
@@ -19,27 +18,22 @@ type MCPResourceEntry struct {
 	MimeType string
 }
 
-// ServerConfig holds the configuration for an MCP server.
 type ServerConfig struct {
 	Name          string
 	Version       string
 	Tools         *tool.Registry
 	Resources     []MCPResourceEntry
-	Auth          string // "api_key", "jwt", ""
+	Auth          string
 	Notifications []MCPNotificationDef
 }
 
-// Server implements the MCP protocol (JSON-RPC 2.0 over stdio).
 type Server struct {
 	config      ServerConfig
 	initialized bool
-	apiKey      string // set via SetAPIKey for api_key auth mode
+	apiKey      string
 	publisher   *Publisher
 }
 
-// NewServer creates a new MCP server from config. The server's
-// Publisher is constructed eagerly so callers can hand it to the
-// interpreter BEFORE invoking ServeStdio.
 func NewServer(config ServerConfig) *Server {
 	return &Server{
 		config:    config,
@@ -47,31 +41,21 @@ func NewServer(config ServerConfig) *Server {
 	}
 }
 
-// Publisher exposes the server's outbound publisher. The MCP binary's
-// generated main() injects this into the interpreter via
-// SetMCPPublisher so `mcp_notify` builtins and `emit` statements have
-// a serialized path to stdout.
 func (s *Server) Publisher() *Publisher { return s.publisher }
 
-// SetAPIKey sets the API key for authentication.
 func (s *Server) SetAPIKey(key string) {
 	s.apiKey = key
 }
 
-// HandleRequest is the pure, transport-agnostic request handler.
-// Returns nil for notifications (no response expected).
 func (s *Server) HandleRequest(req *Request) *Response {
-	// Validate JSON-RPC version
 	if req.JSONRPC != "2.0" {
 		return s.errorResponse(req.ID, CodeInvalidRequest, "invalid jsonrpc version")
 	}
 
-	// Validate method
 	if req.Method == "" {
 		return s.errorResponse(req.ID, CodeInvalidRequest, "missing method")
 	}
 
-	// Auth check — skip for initialize and notifications
 	if s.config.Auth == "api_key" && s.apiKey != "" {
 		if req.Method != "initialize" && !strings.HasPrefix(req.Method, "notifications/") {
 			if req.AuthToken != s.apiKey {
@@ -80,14 +64,10 @@ func (s *Server) HandleRequest(req *Request) *Response {
 		}
 	}
 
-	// Dispatch by method
 	switch req.Method {
 	case "initialize":
 		return s.handleInitialize(req)
 	case "notifications/initialized":
-		// Per MCP spec, the server SHOULD NOT emit notifications until
-		// this signal arrives. Flip the publisher gate and drain any
-		// frames buffered pre-init.
 		if s.publisher != nil {
 			s.publisher.MarkInitialized()
 		}
@@ -136,7 +116,6 @@ func (s *Server) handleToolsList(req *Request) *Response {
 
 	schemas := s.config.Tools.Schemas()
 
-	// Sort for deterministic output
 	sort.Slice(schemas, func(i, j int) bool {
 		return schemas[i].Name < schemas[j].Name
 	})
@@ -189,7 +168,6 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 	result, err := t.InvokeFn(args)
 	if err != nil {
 		errMsg := err.Error()
-		// Detect specific error types for MCP compliance
 		if strings.Contains(errMsg, "missing required") ||
 			strings.Contains(errMsg, "type mismatch") {
 			return &Response{
@@ -284,9 +262,6 @@ func (s *Server) errorResponse(id any, code int, message string) *Response {
 	}
 }
 
-// schemaToToolDef converts a tool.ToolSchema to an MCP ToolDefinition.
-// Populates OutputSchema when the underlying Yoru tool declared an
-// `output { ... }` block — clients see the full input+output contract.
 func schemaToToolDef(schema *tool.ToolSchema) ToolDefinition {
 	def := ToolDefinition{
 		Name:        schema.Name,
@@ -307,9 +282,6 @@ func schemaToToolDef(schema *tool.ToolSchema) ToolDefinition {
 	return def
 }
 
-// propsToMCP flattens a typed property map into the looser
-// `map[string]interface{}` MCP wire shape (the MCP spec accepts arbitrary
-// JSON Schema fragments per property).
 func propsToMCP(in map[string]tool.PropertySchema) map[string]any {
 	out := make(map[string]any, len(in))
 	for name, prop := range in {

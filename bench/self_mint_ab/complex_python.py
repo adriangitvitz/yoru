@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Python comparator for the complex tagged-union task. Same model,
-endpoint, and meta-tool shape as python_agent.py — only the task
-prompt is different. Forces the model to write a JSON Schema with
-`anyOf` + discriminator for the patch-operation list.
-"""
 from __future__ import annotations
 
 import json

@@ -1,25 +1,3 @@
-// Debugging agent-to-agent communication — a researcher/draftsman pair
-// where the FIRST agent deliberately fails (its tool lacks a capability),
-// and the mesh retries, degrades, and reports exactly which stage broke.
-//
-// What this showcases:
-//   - [mesh ...] per-stage telemetry on stderr (stage index, agent, kind, elapsed)
-//   - [breaker] transition lines when an agent's circuit opens
-//   - MeshError{stage, agent, kind, reason} — the structured failure record
-//   - match-on-Err-only handling with stage-targeted fix hints
-//
-// Run with full observability:
-//   OPENROUTER_API_KEY=... \
-//   YORU_AGENT_DEBUG=1 \
-//   YORU_LLM_DEBUG=/tmp/yoru_mesh_wire.jsonl \
-//   YORU_AUDIT=mesh-debug \
-//   YORU_AUDIT_FILE=/tmp/yoru_mesh_trail.jsonl \
-//   go run ./cmd/yoru run examples/showcase/debugging_agent_to_agent.yr
-//
-// Then:
-//   yoru audit verify /tmp/yoru_mesh_trail.jsonl
-//   jq -r 'select(.direction=="request") | .payload.messages[-1].content' \
-//     /tmp/yoru_mesh_wire.jsonl | head -20
 
 tool WebSearch {
   description: "Search the web for facts"
@@ -29,7 +7,6 @@ tool WebSearch {
   output: String
   effect: []
   fn run(self, i: WebSearch.Input) -> String {
-    // Deterministic stub — the point is the pipeline, not the search.
     "Yoru is a statically typed language with effect tracking and governance."
   }
 }

@@ -1,27 +1,4 @@
-// Event-Driven Multi-Agent — async fan-out with the actor model
-//
-// Architecture:
-//
-//   main()
-//     │  produces events (in production: HTTP webhook, queue poller, file watcher)
-//     ▼
-//   Coordinator   <-- receives events, fans out to specialist workers
-//     │
-//     ├─→ ClassifierWorker  ──┐
-//     ├─→ ResearchWorker    ──┤  each wraps an Agent and processes in parallel
-//     └─→ SafetyWorker      ──┘
-//                              │
-//                              ▼
-//                          Collector  <-- gathers results as they arrive
-//
-// Every arrow is a fire-and-forget actor send. The Coordinator does not
-// wait for replies, so events flow through the system at the speed of the
-// slowest worker for any given event, but multiple events can be in flight
-// at all stages concurrently.
 
-// ---------------------------------------------------------------------------
-// Tools
-// ---------------------------------------------------------------------------
 
 tool LookupTopic {
   description: "Look up a topic on Wikipedia and return its summary."
@@ -42,9 +19,6 @@ tool LookupTopic {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Specialist agents
-// ---------------------------------------------------------------------------
 
 agent ClassifierAgent {
   model: "anthropic/claude-sonnet-4.5"
@@ -67,9 +41,6 @@ agent SafetyAgent {
   config { max_turns: 1, max_tokens: 16 }
 }
 
-// ---------------------------------------------------------------------------
-// Worker actors — adapt typed event messages to agent.chat() calls
-// ---------------------------------------------------------------------------
 
 actor ClassifierWorker {
   state agent_ref: Actor = nil
@@ -95,9 +66,6 @@ actor SafetyWorker {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Coordinator — receives events, fans out
-// ---------------------------------------------------------------------------
 
 actor Coordinator {
   state classifier: Actor = nil
@@ -113,9 +81,6 @@ actor Coordinator {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Collector — aggregates results as they stream in
-// ---------------------------------------------------------------------------
 
 actor Collector {
   state received: Int = 0
@@ -134,15 +99,7 @@ actor Collector {
   receive Count -> Int { self.received }
 }
 
-// ---------------------------------------------------------------------------
-// Driver — produces events
-//
-// Uses top-level statements rather than fn main() because we need the Time
-// effect for the polling wait, and main() must be effect-free in Yoru.
-// ---------------------------------------------------------------------------
 
-// Wire up the topology once at startup. In a real deployment this would
-// happen inside the service handler that receives the webhook.
 let cls_agent = spawn ClassifierAgent()
 let res_agent = spawn ResearchAgent()
 let saf_agent = spawn SafetyAgent()
@@ -159,13 +116,9 @@ let coord = spawn Coordinator(
   collector:  collector
 )
 
-// Inject two events. With fire-and-forget sends, both flow into the
-// pipeline immediately. Workers process them as their mailbox allows.
 coord <- PostSubmitted(post_id: "p1", text: "AlphaFold predicts protein folding with high accuracy")
 coord <- PostSubmitted(post_id: "p2", text: "BUY CHEAP WATCHES CLICK HERE NOW")
 
-// Wait for the pipeline to drain. 2 events x 3 workers = 6 results expected.
-// Each ChatTimeout is 120s; we cap the wait at 90s and report whatever arrived.
 mut waited = 0
 while waited < 90000 {
   let n = collector.ask(Count)

@@ -1,10 +1,5 @@
 package service
 
-// TLS server transport tests (Sprint 34, T4). Startup failures are
-// fail-fast with kind-prefixed errors (the strings are API); the happy
-// path serves real TLS on a live listener and survives a plain-HTTP
-// client hitting the TLS port.
-
 import (
 	"crypto/tls"
 	"crypto/x509"
@@ -24,7 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// tlsServiceSrc builds a minimal service with the given cert/key paths.
 func tlsServiceSrc(cert, key string) string {
 	return fmt.Sprintf(`
 fn root(req: Request) -> String { "secure hello" }
@@ -36,7 +30,6 @@ service SecureAPI {
 `, cert, key)
 }
 
-// makeTLSDecl evaluates the source and returns the service decl + interp.
 func makeTLSDecl(t *testing.T, src string) ServiceConfig {
 	t.Helper()
 	interp := evalYoru(t, src)
@@ -116,18 +109,12 @@ func TestService_HTTPS_ServesOverTLS(t *testing.T) {
 	client := tlsClient(ca.Pool())
 	base := "https://" + ln.Addr().String()
 
-	// Route over TLS.
 	body := mustGet(t, client, base+"/")
 	assert.Contains(t, body, "secure hello")
 
-	// OpenAPI is still auto-registered over TLS.
 	spec := mustGet(t, client, base+"/openapi.json")
 	assert.Contains(t, spec, "openapi")
 
-	// A plain-HTTP client hitting the TLS port must never reach the
-	// handler: Go answers with a courtesy plain-text 400 ("Client sent
-	// an HTTP request to an HTTPS server") — and the server keeps
-	// serving afterwards.
 	plain := &http.Client{Timeout: 2 * time.Second}
 	resp, err := plain.Get("http://" + ln.Addr().String() + "/")
 	if err == nil {
@@ -141,7 +128,6 @@ func TestService_HTTPS_ServesOverTLS(t *testing.T) {
 }
 
 func TestService_HTTP_PlainTransport_Unchanged(t *testing.T) {
-	// Regression: non-TLS services keep working through Serve.
 	cfg := makeTLSDecl(t, `
 fn root(req: Request) -> String { "plain hello" }
 
@@ -191,13 +177,11 @@ service MTLSAPI {
 	go func() { _ = srv.Serve(ln) }()
 	base := "https://" + ln.Addr().String()
 
-	// 1. No client certificate → handshake rejected.
 	noCert := tlsClient(ca.Pool())
 	waitListening(t, noCert, base)
 	_, err = noCert.Get(base + "/")
 	require.Error(t, err, "mTLS server must reject clients without a certificate")
 
-	// 2. Client certificate from a DIFFERENT CA → rejected.
 	otherCA, err := testcert.NewCA("imposter-ca")
 	require.NoError(t, err)
 	impCert, impKey, err := otherCA.IssueClient(dir, "imposter", "bad-client")
@@ -214,8 +198,6 @@ service MTLSAPI {
 	_, err = imposter.Get(base + "/")
 	require.Error(t, err, "mTLS server must reject certs from an unknown CA")
 
-	// 3. The right client certificate → 200, and the server survived
-	// the two rejected handshakes above.
 	goodPair, err := tls.LoadX509KeyPair(clientCert, clientKey)
 	require.NoError(t, err)
 	good := &http.Client{
@@ -249,8 +231,6 @@ service MTLSAPI {
 	assert.Contains(t, err.Error(), "tls_client_ca_not_found")
 }
 
-// waitListening polls until the listener accepts TLS connections (any
-// response or handshake-level rejection counts — we only need readiness).
 func waitListening(t *testing.T, client *http.Client, base string) {
 	t.Helper()
 	for i := 0; i < 20; i++ {
@@ -261,10 +241,6 @@ func waitListening(t *testing.T, client *http.Client, base string) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------
 
 func tlsClient(pool *x509.CertPool) *http.Client {
 	return &http.Client{
@@ -294,9 +270,6 @@ func mustGet(t *testing.T, client *http.Client, url string) string {
 	return ""
 }
 
-// GAPS Tier 3 / governance 2d: under mTLS the verified client certificate's
-// identity (CN, SANs) is exposed to handlers via req.context, so a handler can
-// do cert-based authz — e.g. "only billing-service may call this route".
 func TestService_HTTPS_MTLS_ClientCertIdentityInContext(t *testing.T) {
 	dir := t.TempDir()
 	ca, err := testcert.NewCA("yoru-mtls-ca")

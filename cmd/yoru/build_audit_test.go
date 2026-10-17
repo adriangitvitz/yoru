@@ -11,11 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Binary audit trails (close-governance-bypasses, spec binary-audit-trail):
-// all three build targets honor YORU_AUDIT / YORU_AUDIT_FILE with the same
-// semantics as `yoru run` — streaming JSONL when a file is set, stderr
-// summary otherwise, loud failure on an unopenable path.
-
 func buildBinaryForAudit(t *testing.T, target string, src string) string {
 	t.Helper()
 	tmp := t.TempDir()

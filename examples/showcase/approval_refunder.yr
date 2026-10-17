@@ -1,23 +1,4 @@
-// Human-in-the-Loop Approval Gates — declarative HITL (Session 31)
-//
-// The `approval { ... }` block on an agent declaration adds a gate
-// in front of selected tool calls. When the LLM tries to invoke a
-// gated tool, the runtime pauses, dispatches the request through the
-// configured channel (CLI / Yoru function / HTTP webhook), and either
-// runs the tool or feeds an "approval denied" error back to the LLM
-// so it can explain the denial in its response.
-//
-// Channels:
-//   .cli                       — interactive stdin/stderr prompt
-//   .program                   — Yoru function set via set_approval_handler
-//   .webhook("https://...")    — synchronous HTTP POST + decision in body
-//
-// Run with a real LLM:
-//   OPENROUTER_API_KEY=... yoru run examples/showcase/approval_refunder.yr
 
-// ---------------------------------------------------------------------------
-// Tool
-// ---------------------------------------------------------------------------
 
 tool IssueRefund {
   description: "Issue a refund for an order"
@@ -42,13 +23,6 @@ tool LookupOrder {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Agent with approval gate
-//
-// Refunds above $500 require human approval. Lookups don't — the predicate
-// gates by amount, but `on_tools` already narrows to IssueRefund so
-// LookupOrder runs without consulting the channel.
-// ---------------------------------------------------------------------------
 
 agent Refunder {
   model: "anthropic/claude-sonnet-4.5"
@@ -65,13 +39,6 @@ agent Refunder {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Yoru-side resolver for the .program channel
-//
-// In production this would call out to a Slack bot, a custom internal
-// UI, an HTTP endpoint, etc. Here we just inspect the tool args and
-// auto-deny anything above $1000 to demonstrate the shape.
-// ---------------------------------------------------------------------------
 
 set_approval_handler(fn(req) => {
   if req.tool == "IssueRefund" {
@@ -85,9 +52,6 @@ set_approval_handler(fn(req) => {
   }
 })
 
-// ---------------------------------------------------------------------------
-// Driver
-// ---------------------------------------------------------------------------
 
 let r = spawn Refunder()
 

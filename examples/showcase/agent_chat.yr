@@ -1,13 +1,3 @@
-// Agent Chat — spawning an agent and sending it a prompt from Yoru code
-//
-// Tier F change: `spawn AgentName()` returns an actor reference; `.chat(prompt)`
-// drives the LLM reasoning loop and returns the final text answer. The
-// reasoning loop runs in a goroutine, so multiple agents can be in flight at
-// once. The LLM client is injected by the runtime (set via the CLI or via
-// SetLLMClient in Go-embedded use).
-//
-// This file requires an LLM client to be configured to actually run. With no
-// client installed, `spawn` returns a Result.Err{kind: "llm_not_configured"}.
 
 tool TimeNow {
   description: "Returns the current wall-clock time as an ISO string"
@@ -20,8 +10,6 @@ tool TimeNow {
 }
 
 agent ConciergeAgent {
-  // OpenRouter-style model ID. Set OPENROUTER_API_KEY before running.
-  // For direct Anthropic, set ANTHROPIC_API_KEY and use "claude-sonnet-4-5".
   model: "anthropic/claude-sonnet-4.5"
   system: "You are a concise helpful assistant. Use the TimeNow tool to answer time-related questions."
   tools: [TimeNow]

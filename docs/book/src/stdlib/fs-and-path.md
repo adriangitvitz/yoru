@@ -6,9 +6,14 @@ no `subprocess` to `cat`, no glob mini-language. Errors come back as
 `Result.Err{kind: "fs_*" | "path_*"}` so callers can branch the same way
 they do for `HTTP` or `DB`.
 
-Both providers are installed by default (no env-var gate) and recognized
-as effect namespaces at the identifier layer, so `FS.read("...")`
-resolves without `effect [FS]` boilerplate at top-level.
+Both providers are installed by default (no env-var gate).
+
+`FS` is ambient only in `fn main()` and at the top level of a file, so a
+script can read and write files without annotations. Everywhere else it
+is governed like `HTTP`: a function, tool, agent, pipeline stage or
+service handler that touches the filesystem must declare `effect [FS]`,
+and a tool with `capability:` must hold a grant that authorizes `FS`.
+An undeclared use is a compile error.
 
 ## FS — file operations
 

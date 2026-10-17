@@ -369,7 +369,7 @@ LogSummary.run(...))`, `total += r`, etc.), while block-form tools and
 capability denials always produce `Result`. Both shapes are legitimate;
 the trap is assuming one shape and silently matching nothing.
 
-**Planned fix (two steps, in order, test-first per CLAUDE.md):**
+**Planned fix (two steps, in order, test-first):**
 
 1. **Make no-match loud, not silent (safe, do first).** `evalMatch`
    panics with `runtime error: match expression matched no arm for

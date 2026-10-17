@@ -1,4 +1,3 @@
-// Retry with backoff using closures
 fn retry(f, max_attempts) {
   mut attempt = 0
   mut result = Result.Err("not started")
@@ -13,13 +12,10 @@ fn retry(f, max_attempts) {
   result
 }
 
-// --- Demo ---
 
-// Succeeds on first try
 let r1 = retry(fn(attempt) { Result.Ok("instant") }, 3)
 print("immediate success: " + to_string(r1))
 
-// Succeeds on attempt 3
 mut fail_count = 0
 let r2 = retry(fn(attempt) {
   if attempt < 3 {
@@ -30,7 +26,6 @@ let r2 = retry(fn(attempt) {
 }, 5)
 print("retry success: " + to_string(r2))
 
-// Exhausts all attempts
 let r3 = retry(fn(attempt) {
   Result.Err("fail #" + to_string(attempt))
 }, 3)

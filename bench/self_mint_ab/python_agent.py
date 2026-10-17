@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""Python equivalent of examples/showcase/self_minting_agent.yr.
-
-Apples-to-apples comparator: same task, same model, same endpoint
-(OpenRouter -> claude-sonnet-4.5), same starting toolkit shape
-(one meta-tool that registers everything else). The Python arm
-forces the model to write BOTH the implementation AND the JSON
-Schema separately, which is the cost the Yoru arm avoids because
-the schema is derived from the typed declaration.
-
-Run:
-    OPENROUTER_API_KEY=... python3 bench/self_mint_ab/python_agent.py
-
-Prints per-turn token cost to stderr and a final summary block.
-"""
 from __future__ import annotations
 
 import json
@@ -37,18 +23,13 @@ SEED = (
     "Nothing else of interest below.\n"
 )
 
-# Seed the workspace.
 os.makedirs(WORKSPACE, exist_ok=True)
 with open(TARGET, "w") as f:
     f.write(SEED)
 
-# Runtime registry: schemas list goes to the model; callables map dispatches.
 tools_schemas: list[dict] = []
 tools_callables: dict = {}
 
-# ---------------------------------------------------------------------------
-# The meta-tool
-# ---------------------------------------------------------------------------
 
 DEFINE_PY_TOOL_SCHEMA = {
     "type": "function",
@@ -105,9 +86,6 @@ def run_define_python_tool(args):
 
 tools_callables["define_python_tool"] = run_define_python_tool
 
-# ---------------------------------------------------------------------------
-# Prompt
-# ---------------------------------------------------------------------------
 
 SYSTEM = (
     "You are a helpful agent that can extend its toolkit at runtime by calling "
@@ -124,9 +102,6 @@ TASK = (
     f"that reads a file's contents, then call it to obtain the contents, then answer."
 )
 
-# ---------------------------------------------------------------------------
-# Loop
-# ---------------------------------------------------------------------------
 
 def call_llm(messages):
     body = json.dumps({
@@ -181,7 +156,6 @@ for _ in range(MAX_TURNS):
     msg = choice["message"]
     finish = choice["finish_reason"]
 
-    # Echo assistant message verbatim.
     assistant_msg = {"role": "assistant", "content": msg.get("content") or ""}
     if msg.get("tool_calls"):
         assistant_msg["tool_calls"] = msg["tool_calls"]

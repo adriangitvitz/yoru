@@ -11,16 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// FS effect provider
-//
-// FS exposes filesystem primitives backed by Go's os/filepath. All failure
-// modes (missing file, permission, no-overwrite conflict, etc.) come back
-// as Result.Err{kind: "fs_*"}. Successes are unwrapped values (String,
-// Int, ObjectVal, ListVal) — same convention the other providers use so
-// callers can `??` or pattern-match.
-// ---------------------------------------------------------------------------
-
 func fsProvider() *FSProvider {
 	return &FSProvider{}
 }
@@ -36,8 +26,6 @@ func fsErrKind(t *testing.T, v interpreter.Value) string {
 	require.True(t, ok)
 	return kind.V
 }
-
-// ---- read ------------------------------------------------------------------
 
 func TestFS_Read_ExistingFile(t *testing.T) {
 	dir := t.TempDir()
@@ -59,8 +47,6 @@ func TestFS_Read_BadArgs(t *testing.T) {
 	res := callMethod(t, fsProvider(), "read", &interpreter.IntVal{V: 1})
 	assert.Equal(t, "fs_bad_args", fsErrKind(t, res))
 }
-
-// ---- read_lines (pagination) ----------------------------------------------
 
 func TestFS_ReadLines_Paginated(t *testing.T) {
 	dir := t.TempDir()
@@ -111,8 +97,6 @@ func TestFS_ReadLines_ZeroLimit_ReadsToEnd(t *testing.T) {
 	assert.Equal(t, "a\nb\nc", obj.Fields["content"].(*interpreter.StringVal).V)
 	assert.Equal(t, int64(3), obj.Fields["lines_returned"].(*interpreter.IntVal).V)
 }
-
-// ---- write -----------------------------------------------------------------
 
 func TestFS_Write_CreatesFile(t *testing.T) {
 	dir := t.TempDir()
@@ -171,8 +155,6 @@ func TestFS_Write_LeavesNoTempFileOnSuccess(t *testing.T) {
 			"atomic-write temp file leaked: %s", e.Name())
 	}
 }
-
-// ---- write_with (options) --------------------------------------------------
 
 func TestFS_WriteWith_NoOverwrite_Conflicts(t *testing.T) {
 	dir := t.TempDir()
@@ -236,8 +218,6 @@ func TestFS_WriteWith_Backup_NewFile_NoBackupPath(t *testing.T) {
 	assert.Equal(t, true, obj.Fields["created"].(*interpreter.BoolVal).V)
 }
 
-// ---- exists / stat --------------------------------------------------------
-
 func TestFS_Exists_TrueForPresent(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "f.txt")
@@ -280,8 +260,6 @@ func TestFS_Stat_Missing(t *testing.T) {
 	res := callMethod(t, fsProvider(), "stat", &interpreter.StringVal{V: "/no/such/path/yoru"})
 	assert.Equal(t, "fs_not_found", fsErrKind(t, res))
 }
-
-// ---- list ------------------------------------------------------------------
 
 func TestFS_List_SingleLevel(t *testing.T) {
 	dir := t.TempDir()
@@ -332,8 +310,6 @@ func TestFS_List_Missing(t *testing.T) {
 	assert.Equal(t, "fs_not_found", fsErrKind(t, res))
 }
 
-// ---- delete + mkdir --------------------------------------------------------
-
 func TestFS_Delete_File(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "gone.txt")
@@ -361,8 +337,6 @@ func TestFS_Mkdir_Recursive(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
 }
-
-// ---- Yoru source-level smoke ----------------------------------------------
 
 func TestFS_FromYoruSource_RoundTrip(t *testing.T) {
 	dir := t.TempDir()

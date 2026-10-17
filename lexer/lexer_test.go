@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// tokenTypes extracts just the TokenType from a slice of tokens (excluding EOF).
 func tokenTypes(tokens []Token) []TokenType {
 	var types []TokenType
 	for _, t := range tokens {
@@ -18,10 +17,6 @@ func tokenTypes(tokens []Token) []TokenType {
 	}
 	return types
 }
-
-// =============================================================================
-// Group 1: Basic Keywords (tests 1-8)
-// =============================================================================
 
 func TestLexer_ObjectKeyword_ProducesOBJECTToken(t *testing.T) {
 	tokens := CollectAll(New("object"))
@@ -82,10 +77,6 @@ func TestLexer_AllStructuralKeywords_ProduceCorrectTokens(t *testing.T) {
 	assert.Equal(t, expected, tokenTypes(tokens))
 }
 
-// =============================================================================
-// Group 2: Reference Capability Keywords (tests 9-14)
-// =============================================================================
-
 func TestLexer_IsoKeyword_ProducesISOToken(t *testing.T) {
 	tokens := CollectAll(New("iso"))
 	require.Len(t, tokens, 2)
@@ -124,10 +115,6 @@ func TestLexer_AllCapabilityKeywords_ProduceCorrectTokens(t *testing.T) {
 	assert.Equal(t, expected, tokenTypes(tokens))
 }
 
-// =============================================================================
-// Group 3: Control Flow Keywords (tests 15-19)
-// =============================================================================
-
 func TestLexer_MatchKeyword_ProducesMATCHToken(t *testing.T) {
 	tokens := CollectAll(New("match"))
 	require.Len(t, tokens, 2)
@@ -161,10 +148,6 @@ func TestLexer_AllControlFlowKeywords_ProduceCorrectTokens(t *testing.T) {
 	}
 	assert.Equal(t, expected, tokenTypes(tokens))
 }
-
-// =============================================================================
-// Group 4: Yoru-Specific Operators (tests 20-26)
-// =============================================================================
 
 func TestLexer_ArrowOperator_ProducesARROWToken(t *testing.T) {
 	tokens := CollectAll(New("->"))
@@ -221,10 +204,6 @@ func TestLexer_AllOperators_ProduceCorrectTokens(t *testing.T) {
 	assert.Equal(t, expected, tokenTypes(tokens))
 }
 
-// =============================================================================
-// Group 5: Literals (tests 27-31)
-// =============================================================================
-
 func TestLexer_IntegerLiteral_ProducesINTLITToken(t *testing.T) {
 	tokens := CollectAll(New("42"))
 	require.Len(t, tokens, 2)
@@ -259,10 +238,6 @@ func TestLexer_NilLiteral_ProducesNILToken(t *testing.T) {
 	assert.Equal(t, "nil", tokens[0].Literal)
 }
 
-// =============================================================================
-// Group 6: Identifiers vs Keywords (tests 32-34)
-// =============================================================================
-
 func TestLexer_Identifier_ProducesIDENTToken(t *testing.T) {
 	tokens := CollectAll(New("myVariable"))
 	require.Len(t, tokens, 2)
@@ -278,16 +253,11 @@ func TestLexer_StateIsIdentifier_NotKeyword(t *testing.T) {
 }
 
 func TestLexer_IdentifierWithKeywordPrefix_ProducesIDENTToken(t *testing.T) {
-	// "letx" should be IDENT, not LET + IDENT("x")
 	tokens := CollectAll(New("letx"))
 	require.Len(t, tokens, 2)
 	assert.Equal(t, IDENT, tokens[0].Type)
 	assert.Equal(t, "letx", tokens[0].Literal)
 }
-
-// =============================================================================
-// Group 7: Delimiters and Punctuation (tests 35-38)
-// =============================================================================
 
 func TestLexer_Parentheses_ProduceCorrectTokens(t *testing.T) {
 	tokens := CollectAll(New("()"))
@@ -317,33 +287,25 @@ func TestLexer_AllDelimiters_ProduceCorrectTokens(t *testing.T) {
 	assert.Equal(t, expected, tokenTypes(tokens))
 }
 
-// =============================================================================
-// Group 8: Position Tracking (tests 39-40)
-// =============================================================================
-
 func TestLexer_SingleLine_TracksColumnPositions(t *testing.T) {
 	tokens := CollectAll(New("let x = 42"))
-	// let(1:1) x(1:5) =(1:7) 42(1:9)
-	require.Len(t, tokens, 5) // + EOF
+	require.Len(t, tokens, 5)
 	assert.Equal(t, 1, tokens[0].Line)
-	assert.Equal(t, 1, tokens[0].Col) // let
+	assert.Equal(t, 1, tokens[0].Col)
 	assert.Equal(t, 1, tokens[1].Line)
-	assert.Equal(t, 5, tokens[1].Col) // x
+	assert.Equal(t, 5, tokens[1].Col)
 	assert.Equal(t, 1, tokens[2].Line)
-	assert.Equal(t, 7, tokens[2].Col) // =
+	assert.Equal(t, 7, tokens[2].Col)
 	assert.Equal(t, 1, tokens[3].Line)
-	assert.Equal(t, 9, tokens[3].Col) // 42
+	assert.Equal(t, 9, tokens[3].Col)
 }
 
 func TestLexer_MultiLine_TracksLineAndColumnPositions(t *testing.T) {
 	input := "let x = 42\nlet y = 10"
 	tokens := CollectAll(New(input))
-	// Line 1: let(1:1) x(1:5) =(1:7) 42(1:9) NEWLINE
-	// Line 2: let(2:1) y(2:5) =(2:7) 10(2:9)
 	types := tokenTypes(tokens)
 	assert.Contains(t, types, NEWLINE)
 
-	// Find second "let" — it should be on line 2
 	var secondLet *Token
 	count := 0
 	for i := range tokens {
@@ -360,15 +322,10 @@ func TestLexer_MultiLine_TracksLineAndColumnPositions(t *testing.T) {
 	assert.Equal(t, 1, secondLet.Col)
 }
 
-// =============================================================================
-// Group 9: Comment Skipping (tests 41-43)
-// =============================================================================
-
 func TestLexer_SingleLineComment_IsSkipped(t *testing.T) {
 	input := "let x // this is a comment\nlet y"
 	tokens := CollectAll(New(input))
 	types := tokenTypes(tokens)
-	// Should have: LET, IDENT, NEWLINE, LET, IDENT — no comment tokens
 	assert.Equal(t, []TokenType{LET, IDENT, NEWLINE, LET, IDENT}, types)
 }
 
@@ -384,13 +341,8 @@ func TestLexer_MultiLineCommentSpanningLines_IsSkipped(t *testing.T) {
 	tokens := CollectAll(New(input))
 	types := tokenTypes(tokens)
 	assert.Equal(t, []TokenType{LET, IDENT}, types)
-	// x should be on line 3
 	assert.Equal(t, 3, tokens[1].Line)
 }
-
-// =============================================================================
-// Group 10: Real Yoru Programs (tests 44-45)
-// =============================================================================
 
 func TestLexer_ObjectDeclaration_ProducesCorrectTokenStream(t *testing.T) {
 	input := `object User {
@@ -416,23 +368,15 @@ func TestLexer_FunctionWithEffects_ProducesCorrectTokenStream(t *testing.T) {
 	tokens := CollectAll(New(input))
 	types := tokenTypes(tokens)
 	expected := []TokenType{
-		// fn fetch_user ( id : String ) -> Result [ User , HttpError ] effect [ HTTP ] {
 		FN, IDENT, LPAREN, IDENT, COLON, IDENT, RPAREN,
 		ARROW, IDENT, LBRACKET, IDENT, COMMA, IDENT, RBRACKET,
 		EFFECT, LBRACKET, IDENT, RBRACKET, LBRACE, NEWLINE,
-		// let resp = HTTP . get ( "/users/" + id )
 		LET, IDENT, ASSIGN, IDENT, DOT, IDENT, LPAREN, STRING_LIT, PLUS, IDENT, RPAREN, NEWLINE,
-		// JSON . decode ( resp . body )
 		IDENT, DOT, IDENT, LPAREN, IDENT, DOT, IDENT, RPAREN, NEWLINE,
-		// }
 		RBRACE,
 	}
 	assert.Equal(t, expected, types)
 }
-
-// =============================================================================
-// Group 11: Delegate keyword (test 46)
-// =============================================================================
 
 func TestLexer_DelegateKeyword_ProducesDELEGATEToken(t *testing.T) {
 	tokens := CollectAll(New("delegate"))
@@ -441,13 +385,9 @@ func TestLexer_DelegateKeyword_ProducesDELEGATEToken(t *testing.T) {
 	assert.Equal(t, "delegate", tokens[0].Literal)
 }
 
-// =============================================================================
-// Group 12: String escape sequences (tests 47-53)
-// =============================================================================
-
 func TestLexer_StringEscape_Quote(t *testing.T) {
 	tokens := CollectAll(New(`"say \"hi\""`))
-	require.Len(t, tokens, 2) // STRING_LIT + EOF
+	require.Len(t, tokens, 2)
 	assert.Equal(t, STRING_LIT, tokens[0].Type)
 	assert.Equal(t, `say "hi"`, tokens[0].Literal)
 }
@@ -494,18 +434,9 @@ func TestLexer_StringNoEscapes_StillWorks(t *testing.T) {
 	assert.Equal(t, "plain string", tokens[0].Literal)
 }
 
-// ---------------------------------------------------------------------------
-// DURATION_LIT — time-unit literals (Tier 3 GAPS.md)
-//
-// Valid suffixes: ns, us, ms, s, m, h. The suffix must immediately follow
-// the numeric prefix and must not be followed by another identifier
-// character (so `1seconds` lexes as `1` + `seconds`, not as a malformed
-// duration).
-// ---------------------------------------------------------------------------
-
 func TestLexer_Duration_Seconds(t *testing.T) {
 	tokens := CollectAll(New(`60s`))
-	require.Len(t, tokens, 2) // DURATION_LIT, EOF
+	require.Len(t, tokens, 2)
 	assert.Equal(t, DURATION_LIT, tokens[0].Type)
 	assert.Equal(t, "60s", tokens[0].Literal)
 }
@@ -554,8 +485,6 @@ func TestLexer_PlainInt_NoSuffix_StillInt(t *testing.T) {
 }
 
 func TestLexer_NumberThenIdent_NotDuration(t *testing.T) {
-	// `1seconds` (no whitespace) — `s` looks like a suffix but is
-	// followed by more letters, so the lexer should split: INT 1, IDENT seconds.
 	tokens := CollectAll(New(`1seconds`))
 	require.Equal(t, INT_LIT, tokens[0].Type, "expected INT_LIT, got %s (%q)", tokens[0].Type, tokens[0].Literal)
 	assert.Equal(t, "1", tokens[0].Literal)
@@ -564,8 +493,6 @@ func TestLexer_NumberThenIdent_NotDuration(t *testing.T) {
 }
 
 func TestLexer_NumberThenMsThenLetter_NotDuration(t *testing.T) {
-	// `5msx` — `ms` looks like the millisecond suffix but is followed by
-	// another letter; must split to INT 5 + IDENT msx.
 	tokens := CollectAll(New(`5msx`))
 	assert.Equal(t, INT_LIT, tokens[0].Type)
 	assert.Equal(t, "5", tokens[0].Literal)
@@ -574,9 +501,7 @@ func TestLexer_NumberThenMsThenLetter_NotDuration(t *testing.T) {
 }
 
 func TestLexer_Duration_InExpressionContext(t *testing.T) {
-	// `backoff: 1s,` — duration as a contextual value, must lex cleanly.
 	tokens := CollectAll(New(`backoff: 1s, max: 60s`))
-	// IDENT(backoff), COLON, DURATION_LIT(1s), COMMA, IDENT(max), COLON, DURATION_LIT(60s), EOF
 	require.GreaterOrEqual(t, len(tokens), 8)
 	assert.Equal(t, DURATION_LIT, tokens[2].Type)
 	assert.Equal(t, "1s", tokens[2].Literal)

@@ -5,13 +5,11 @@ import (
 	"strings"
 )
 
-// PathSegment represents one segment of a URL pattern.
 type PathSegment struct {
-	Value   string // literal value or param name (without ':')
+	Value   string
 	IsParam bool
 }
 
-// Route is a registered route with parsed pattern segments.
 type Route struct {
 	Method   string
 	Pattern  string
@@ -19,13 +17,11 @@ type Route struct {
 	Segments []PathSegment
 }
 
-// Match is the result of a successful route match.
 type Match struct {
 	Route  *Route
 	Params map[string]string
 }
 
-// DuplicateRouteError is returned when the same method+pattern is registered twice.
 type DuplicateRouteError struct {
 	Method  string
 	Pattern string
@@ -35,19 +31,15 @@ func (e *DuplicateRouteError) Error() string {
 	return fmt.Sprintf("duplicate route: %s %s", e.Method, e.Pattern)
 }
 
-// Router matches HTTP requests to registered routes.
 type Router struct {
 	routes []*Route
 }
 
-// NewRouter creates an empty router.
 func NewRouter() *Router {
 	return &Router{}
 }
 
-// Register adds a route to the router.
 func (r *Router) Register(method, pattern, handler string) error {
-	// Check for duplicate
 	for _, existing := range r.routes {
 		if existing.Method == method && existing.Pattern == normalizePath(pattern) {
 			return &DuplicateRouteError{Method: method, Pattern: pattern}
@@ -64,7 +56,6 @@ func (r *Router) Register(method, pattern, handler string) error {
 	return nil
 }
 
-// Match finds a route matching the given method and path.
 func (r *Router) Match(method, path string) *Match {
 	path = normalizePath(path)
 	pathParts := splitPath(path)
@@ -96,7 +87,6 @@ func (r *Router) Match(method, path string) *Match {
 	return nil
 }
 
-// parsePattern splits a pattern like "/orders/:id" into segments.
 func parsePattern(pattern string) []PathSegment {
 	parts := splitPath(pattern)
 	segments := make([]PathSegment, len(parts))
@@ -110,7 +100,6 @@ func parsePattern(pattern string) []PathSegment {
 	return segments
 }
 
-// splitPath splits a path into non-empty segments.
 func splitPath(path string) []string {
 	var parts []string
 	for p := range strings.SplitSeq(path, "/") {
@@ -121,7 +110,6 @@ func splitPath(path string) []string {
 	return parts
 }
 
-// normalizePath removes trailing slashes (preserving root "/").
 func normalizePath(path string) string {
 	if path == "/" || path == "" {
 		return "/"

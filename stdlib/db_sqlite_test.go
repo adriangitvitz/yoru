@@ -8,10 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Conformance — SQLite must pass the identical suite MemoryDriver pinned.
-// ---------------------------------------------------------------------------
-
 func sqliteFileFactory(t *testing.T) DBDriver {
 	t.Helper()
 	d, err := NewSQLiteDriver(filepath.Join(t.TempDir(), "conformance.db"))
@@ -35,10 +31,6 @@ func TestDBConformance_SQLiteDriver_Memory(t *testing.T) {
 	RunDBDriverConformance(t, factory)
 	RunDBProviderConformance(t, factory)
 }
-
-// ---------------------------------------------------------------------------
-// SQLite-specific behavior
-// ---------------------------------------------------------------------------
 
 func TestSQLite_OpenNonexistentDir_db_open_failed(t *testing.T) {
 	_, err := NewSQLiteDriver("/nonexistent-yoru-dir/sub/db.sqlite")
@@ -78,7 +70,6 @@ func TestSQLite_MemoryDatabases_AreIsolatedPerDriver(t *testing.T) {
 	_, err = d1.Exec("INSERT INTO t (id) VALUES ($1)", []any{"x"})
 	require.NoError(t, err)
 
-	// d2 must not see d1's table at all.
 	_, err = d2.Query("SELECT * FROM t", nil)
 	requireDBErrKind(t, err, DBErrQueryFailed)
 }
@@ -92,13 +83,10 @@ func TestSQLite_WriterContention_db_busy(t *testing.T) {
 	_, err = holder.Exec(`CREATE TABLE IF NOT EXISTS jobs (id TEXT)`, nil)
 	require.NoError(t, err)
 
-	// Second handle on the same file with busy_timeout(0): instead of
-	// waiting for the lock it must surface db_busy immediately.
 	impatient, err := newSQLiteDriverDSN("file:" + path + "?_pragma=busy_timeout(0)&_pragma=journal_mode(WAL)")
 	require.NoError(t, err)
 	defer impatient.Close()
 
-	// Holder takes the write lock with an uncommitted write.
 	tx, err := holder.Begin()
 	require.NoError(t, err)
 	_, err = tx.Exec("INSERT INTO jobs (id) VALUES ($1)", []any{"held"})
@@ -107,7 +95,6 @@ func TestSQLite_WriterContention_db_busy(t *testing.T) {
 	_, err = impatient.Exec("INSERT INTO jobs (id) VALUES ($1)", []any{"blocked"})
 	requireDBErrKind(t, err, DBErrBusy)
 
-	// After the lock is released the impatient handle works again.
 	require.NoError(t, tx.Commit())
 	_, err = impatient.Exec("INSERT INTO jobs (id) VALUES ($1)", []any{"now-fine"})
 	require.NoError(t, err)
@@ -118,8 +105,6 @@ func TestSQLite_PlaceholderConversion_OutOfOrderNumbered(t *testing.T) {
 	_, err := d.Exec(`CREATE TABLE IF NOT EXISTS pairs (a TEXT, b TEXT)`, nil)
 	require.NoError(t, err)
 
-	// $2 appears before $1 — numbered placeholders must bind by index,
-	// not by textual position (the trap a naive $N → ? rewrite falls into).
 	_, err = d.Exec("INSERT INTO pairs (a, b) VALUES ($2, $1)", []any{"goes-to-b", "goes-to-a"})
 	require.NoError(t, err)
 	row, err := d.QueryRow("SELECT * FROM pairs", nil)

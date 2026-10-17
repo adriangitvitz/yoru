@@ -8,11 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Breaker stderr event lines (design D4): the default emitter installed by
-// the agent bridge prints `[breaker] <agent> from→to` per transition. The
-// hook itself is unit-tested in circuit_breaker_events_test.go; here we
-// verify the bridge installs it and the trip path emits.
-
 func TestBreakerEmitter_InstalledByBridge(t *testing.T) {
 	interp := NewInterpreter()
 	installMetricOnly(interp)
@@ -35,8 +30,6 @@ let r2 = f.chat("hello again")
 	_, err := interp.EvalSourceInto(src)
 	require.NoError(t, err)
 
-	// The breaker for Flaky must carry a non-nil onTransition (the stderr
-	// emitter) and its name.
 	interp.circuitMu.Lock()
 	var b *circuitBreaker
 	for _, cb := range interp.circuitBreakers {
@@ -70,7 +63,6 @@ let r2 = f.chat("hello again")
 	_, err := interp.EvalSourceInto(src)
 	require.NoError(t, err)
 
-	// Poll briefly for the breaker goroutine to process the release.
 	exposed := ""
 	for i := 0; i < 50; i++ {
 		exposed = metricExpose(t, interp)

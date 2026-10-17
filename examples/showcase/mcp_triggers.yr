@@ -1,35 +1,4 @@
-// Bidirectional MCP Triggers — declarative event wiring (Session 30)
-//
-// Two halves of the same feature:
-//
-//   1. `trigger` declarations turn a typed event contract into a
-//      first-class language object. The runtime spawns one goroutine
-//      per trigger; `emit Name({...})` from any Yoru code fires the
-//      handler with the payload.
-//
-//   2. `mcp { notifications: [...] }` declares outbound JSON-RPC
-//      notifications the server is allowed to emit. When the program
-//      is built with `yoru build --target mcp`, the generated binary
-//      wires an outbound publisher; `mcp_notify(method, payload)`
-//      writes a `notifications/<method>` frame to the connected MCP
-//      client.
-//
-// Cross-wire rule: when a trigger AND a notification share a name, a
-// single `emit Name({...})` fires both. Same verb, two destinations.
-//
-// Run as a script (no MCP transport — `mcp_notify` returns Err):
-//   yoru run examples/showcase/mcp_triggers.yr
-//
-// Or build as a real MCP server:
-//   yoru build --target mcp examples/showcase/mcp_triggers.yr -o demo-mcp
-//   ./demo-mcp   # speaks JSON-RPC over stdio to an MCP client
 
-// ---------------------------------------------------------------------------
-// Recorder actor — synchronizes cross-goroutine state for the demo
-// (the trigger goroutine writes through the actor's mailbox; main reads
-// via .ask). This is the canonical pattern any time a trigger handler
-// produces a value other code needs to observe.
-// ---------------------------------------------------------------------------
 
 actor Recorder {
   state events: Int = 0
@@ -47,22 +16,12 @@ object EventStats { events: Int, last: String }
 
 let recorder = spawn Recorder()
 
-// ---------------------------------------------------------------------------
-// Trigger — in-process event channel. The handler runs each time
-// `emit OnSourceUpdated({path: ...})` fires.
-// ---------------------------------------------------------------------------
 
 trigger OnSourceUpdated {
   payload: { path: String }
   on_event: fn(e) => { recorder <- Mark(text: e.path) }
 }
 
-// ---------------------------------------------------------------------------
-// MCP server — declares the same name in `notifications:` so a single
-// `emit` ALSO publishes outbound to any connected MCP client. The
-// `Ping` tool demonstrates calling `mcp_notify` directly from a tool
-// body — useful for telemetry on every invocation.
-// ---------------------------------------------------------------------------
 
 tool Ping {
   description: "Records a ping and notifies subscribed clients"
@@ -70,7 +29,6 @@ tool Ping {
   output: String
   effect: []
   fn run(self, i: Ping.Input) -> String {
-    // Direct MCP notification — no in-process trigger needed for this one.
     mcp_notify("Heartbeat", { caller: i.from })
     "pong"
   }
@@ -87,20 +45,10 @@ mcp DemoServer {
   ]
 }
 
-// ---------------------------------------------------------------------------
-// Driver — fire two emits and report what the recorder saw. When run
-// via `yoru run` there's no MCP transport so the publisher side is a
-// no-op; the in-process trigger handler still fires.
-// ---------------------------------------------------------------------------
 
-// Top-level statements run after triggers start (the CLI calls
-// StartTriggers between EvalProgram and main()). We avoid an explicit
-// `fn main()` here because it would require declaring the Time effect;
-// top-level code is allowed to use effects freely.
 emit OnSourceUpdated({ path: "/data/notes.md" })
 emit OnSourceUpdated({ path: "/data/inbox/2026-06-02.json" })
 
-// Give the trigger goroutine a moment to drain.
 Time.sleep(50)
 
 match recorder.ask(Stats) {

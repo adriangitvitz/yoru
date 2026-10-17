@@ -1,14 +1,6 @@
-// Effect-Driven Testing — handle() replaces DI/mocking frameworks
-//
-// A sync_user function needs HTTP + DB effects. Production uses real providers.
-// Testing swaps all effects in one line each — no mock frameworks, no interfaces.
-//
-// Yoru advantage: 3 lines to swap all I/O vs Go's 65+ lines of
-// interface + mock + constructor injection.
 
 object User { id: String, name: String, email: String }
 
-// Business logic — same function used in production and tests
 fn fetch_user(id: String) -> String effect [HTTP] {
   HTTP.get("/users/" + id)
 }
@@ -30,7 +22,6 @@ fn sync_user(id: String) -> String effect [HTTP, DB, Log] {
   "sync succeeded: " + id
 }
 
-// --- Test 1: Happy path with mocks ---
 fn main() {
   let http_mock = HttpMock {
     get: fn(path: String) -> String { "user-data-from-api" }
@@ -51,7 +42,6 @@ fn main() {
   }
   println(result)
 
-  // --- Test 2: Error path — different mock, same business logic ---
   let http_err = HttpMock {
     get: fn(path: String) -> String { "not found" }
   }

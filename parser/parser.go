@@ -8,25 +8,23 @@ import (
 	"github.com/adriangitvitz/yoru/lexer"
 )
 
-// Precedence levels for the Pratt parser.
 const (
 	_ int = iota
 	LOWEST
-	SEND_PREC    // <-
-	NULLCOALESCE // ??
-	OR_PREC      // ||
-	AND_PREC     // &&
-	EQUALS       // == !=
-	LESSGREATER  // < > <= >=
-	SUM          // + -
-	PRODUCT      // * / %
-	PREFIX       // -x !x
-	POSTFIX      // x?
-	CALL         // fn(x)
-	FIELD        // obj.field obj[idx]
+	SEND_PREC
+	NULLCOALESCE
+	OR_PREC
+	AND_PREC
+	EQUALS
+	LESSGREATER
+	SUM
+	PRODUCT
+	PREFIX
+	POSTFIX
+	CALL
+	FIELD
 )
 
-// precedences maps token types to their precedence levels.
 var precedences = map[lexer.TokenType]int{
 	lexer.SEND_OP:         SEND_PREC,
 	lexer.DOUBLE_QUESTION: NULLCOALESCE,
@@ -57,7 +55,6 @@ type (
 	infixParseFn  func(Expression) Expression
 )
 
-// Parser produces an AST from a lexer token stream.
 type Parser struct {
 	l         *lexer.Lexer
 	curToken  lexer.Token
@@ -68,7 +65,6 @@ type Parser struct {
 	infixParseFns  map[lexer.TokenType]infixParseFn
 }
 
-// New creates a parser from a lexer.
 func New(l *lexer.Lexer) *Parser {
 	p := &Parser{
 		l:              l,
@@ -77,7 +73,6 @@ func New(l *lexer.Lexer) *Parser {
 		infixParseFns:  make(map[lexer.TokenType]infixParseFn),
 	}
 
-	// Register prefix parse functions
 	p.registerPrefix(lexer.IDENT, p.parseIdentifier)
 	p.registerPrefix(lexer.INT_LIT, p.parseIntegerLiteral)
 	p.registerPrefix(lexer.FLOAT_LIT, p.parseFloatLiteral)
@@ -107,7 +102,6 @@ func New(l *lexer.Lexer) *Parser {
 	p.registerPrefix(lexer.SUPER, p.parseSuperExpression)
 	p.registerPrefix(lexer.WHILE, p.parseWhileExpression)
 
-	// Register infix parse functions
 	p.registerInfix(lexer.PLUS, p.parseInfixExpression)
 	p.registerInfix(lexer.MINUS, p.parseInfixExpression)
 	p.registerInfix(lexer.STAR, p.parseInfixExpression)
@@ -131,19 +125,16 @@ func New(l *lexer.Lexer) *Parser {
 	p.registerInfix(lexer.LBRACKET, p.parseIndexExpression)
 	p.registerInfix(lexer.QUESTION, p.parsePostfixExpression)
 
-	// Read two tokens to initialize curToken and peekToken
 	p.nextToken()
 	p.nextToken()
 
 	return p
 }
 
-// Errors returns the parser's error list.
 func (p *Parser) Errors() []string {
 	return p.errors
 }
 
-// ParseProgram parses the entire program and returns the AST root.
 func (p *Parser) ParseProgram() *Program {
 	program := &Program{}
 
@@ -157,10 +148,6 @@ func (p *Parser) ParseProgram() *Program {
 
 	return program
 }
-
-// ---------------------------------------------------------------------------
-// Token helpers
-// ---------------------------------------------------------------------------
 
 func (p *Parser) nextToken() {
 	p.curToken = p.peekToken
@@ -222,10 +209,6 @@ func (p *Parser) curPrecedence() int {
 	}
 	return LOWEST
 }
-
-// ---------------------------------------------------------------------------
-// Statement parsing
-// ---------------------------------------------------------------------------
 
 func (p *Parser) parseStatement() Statement {
 	switch p.curToken.Type {
@@ -303,7 +286,6 @@ func (p *Parser) parseStatement() Statement {
 func (p *Parser) parseLetStatement() Statement {
 	letToken := p.curToken
 
-	// Check for destructure: let [a, b, ...rest] = expr
 	if p.peekTokenIs(lexer.LBRACKET) {
 		return p.parseLetDestructure(letToken)
 	}
@@ -316,13 +298,12 @@ func (p *Parser) parseLetStatement() Statement {
 	stmt.Name = p.curToken.Literal
 
 	if p.peekTokenIs(lexer.COLON) {
-		p.nextToken() // consume ':'
-		p.nextToken() // move to type or capability
+		p.nextToken()
+		p.nextToken()
 
-		// Check for capability keyword
 		if p.isCapability(p.curToken.Type) {
 			stmt.Capability = p.curToken.Literal
-			p.nextToken() // move past capability to type name
+			p.nextToken()
 		}
 		stmt.TypeExpr = p.parseTypeExpr()
 	}
@@ -330,7 +311,7 @@ func (p *Parser) parseLetStatement() Statement {
 	if !p.expectPeek(lexer.ASSIGN) {
 		return nil
 	}
-	p.nextToken() // move past '='
+	p.nextToken()
 
 	stmt.Value = p.parseExpression(LOWEST)
 
@@ -350,8 +331,8 @@ func (p *Parser) parseMutStatement() *MutStatement {
 	stmt.Name = p.curToken.Literal
 
 	if p.peekTokenIs(lexer.COLON) {
-		p.nextToken() // consume ':'
-		p.nextToken() // move to type or capability
+		p.nextToken()
+		p.nextToken()
 
 		if p.isCapability(p.curToken.Type) {
 			stmt.Capability = p.curToken.Literal
@@ -363,7 +344,7 @@ func (p *Parser) parseMutStatement() *MutStatement {
 	if !p.expectPeek(lexer.ASSIGN) {
 		return nil
 	}
-	p.nextToken() // move past '='
+	p.nextToken()
 
 	stmt.Value = p.parseExpression(LOWEST)
 
@@ -398,10 +379,6 @@ func (p *Parser) parseExpressionStatement() *ExpressionStatement {
 	return stmt
 }
 
-// ---------------------------------------------------------------------------
-// Pratt expression parser
-// ---------------------------------------------------------------------------
-
 func (p *Parser) parseExpression(precedence int) Expression {
 	prefix := p.prefixParseFns[p.curToken.Type]
 	if prefix == nil {
@@ -422,14 +399,9 @@ func (p *Parser) parseExpression(precedence int) Expression {
 	return leftExp
 }
 
-// ---------------------------------------------------------------------------
-// Prefix parse functions
-// ---------------------------------------------------------------------------
-
 func (p *Parser) parseIdentifier() Expression {
 	ident := &Identifier{Token: p.curToken, Value: p.curToken.Literal}
 
-	// Check for object literal: UpperCase identifier followed by {
 	if len(ident.Value) > 0 && ident.Value[0] >= 'A' && ident.Value[0] <= 'Z' && p.peekTokenIs(lexer.LBRACE) {
 		return p.parseObjectLiteral(ident.Value)
 	}
@@ -439,7 +411,7 @@ func (p *Parser) parseIdentifier() Expression {
 
 func (p *Parser) parseObjectLiteral(name string) Expression {
 	tok := p.curToken
-	p.nextToken() // consume '{'
+	p.nextToken()
 
 	ol := &ObjectLiteral{Token: tok, Name: name}
 
@@ -449,7 +421,7 @@ func (p *Parser) parseObjectLiteral(name string) Expression {
 	}
 
 	for {
-		p.nextToken() // move to field name
+		p.nextToken()
 		if p.curTokenIs(lexer.RBRACE) || p.curTokenIs(lexer.EOF) {
 			break
 		}
@@ -459,23 +431,19 @@ func (p *Parser) parseObjectLiteral(name string) Expression {
 		if !p.expectPeek(lexer.COLON) {
 			return nil
 		}
-		p.nextToken() // move to value
+		p.nextToken()
 
 		value := p.parseExpression(LOWEST)
 		ol.Fields = append(ol.Fields, ObjectLiteralField{Name: fieldName, Value: value})
 
-		// After parsing a value expression (e.g. a lambda), curToken may be at
-		// the inner expression's closing '}'. Check peekToken to decide whether
-		// we've reached the end of the ObjectLiteral.
 		if p.peekTokenIs(lexer.COMMA) {
-			p.nextToken() // consume ','
+			p.nextToken()
 			continue
 		}
 		if p.peekTokenIs(lexer.RBRACE) {
-			p.nextToken() // consume the ObjectLiteral's closing '}'
+			p.nextToken()
 			break
 		}
-		// If peek is neither comma nor rbrace, the next iteration will handle it
 	}
 
 	return ol
@@ -493,12 +461,6 @@ func (p *Parser) parseIntegerLiteral() Expression {
 	return lit
 }
 
-// parseDurationLiteral converts a `60s` / `500ms` / `1.5h` token into an
-// IntegerLiteral whose Value is the canonical millisecond count. Treating
-// durations as plain integers downstream keeps the type system simple —
-// callers can use any arithmetic they want without a new value kind —
-// while the lexer-level token preserves the original literal for error
-// messages and tooling.
 func (p *Parser) parseDurationLiteral() Expression {
 	tok := p.curToken
 	millis, err := durationLiteralToMillis(tok.Literal)
@@ -511,10 +473,7 @@ func (p *Parser) parseDurationLiteral() Expression {
 	return &IntegerLiteral{Token: tok, Value: millis}
 }
 
-// durationLiteralToMillis splits `<number><unit>` and returns ms. Unit
-// must be one of ns, us, ms, s, m, h (matches the lexer's accepted set).
 func durationLiteralToMillis(lit string) (int64, error) {
-	// Find where the numeric prefix ends.
 	i := 0
 	for i < len(lit) && (lit[i] >= '0' && lit[i] <= '9' || lit[i] == '.') {
 		i++
@@ -544,11 +503,8 @@ func durationLiteralToMillis(lit string) (int64, error) {
 	return 0, fmt.Errorf("unknown unit %q", unit)
 }
 
-// parseLeadingDotExpression handles `.name` or `.name(args...)` in
-// expression position. See LeadingDotExpression in ast.go for the
-// semantics.
 func (p *Parser) parseLeadingDotExpression() Expression {
-	tok := p.curToken // DOT
+	tok := p.curToken
 	if !p.expectPeek(lexer.IDENT) {
 		return nil
 	}
@@ -557,23 +513,23 @@ func (p *Parser) parseLeadingDotExpression() Expression {
 	if !p.peekTokenIs(lexer.LPAREN) {
 		return expr
 	}
-	p.nextToken() // consume '('
+	p.nextToken()
 	if p.peekTokenIs(lexer.RPAREN) {
-		p.nextToken() // consume ')'
+		p.nextToken()
 		return expr
 	}
 	for {
-		p.nextToken() // move to arg start
+		p.nextToken()
 		arg := CallArg{}
 		if p.curTokenIs(lexer.IDENT) && p.peekTokenIs(lexer.COLON) {
 			arg.Name = p.curToken.Literal
-			p.nextToken() // consume ':'
-			p.nextToken() // move to value
+			p.nextToken()
+			p.nextToken()
 		}
 		arg.Value = p.parseExpression(LOWEST)
 		expr.Args = append(expr.Args, arg)
 		if p.peekTokenIs(lexer.COMMA) {
-			p.nextToken() // consume ','
+			p.nextToken()
 			continue
 		}
 		break
@@ -639,11 +595,9 @@ func (p *Parser) parseListLiteral() Expression {
 }
 
 func (p *Parser) parseBlockExpression() Expression {
-	tok := p.curToken // LBRACE
+	tok := p.curToken
 	p.nextToken()
 
-	// Disambiguate `{ ident : ... }` as a bare ObjectLiteral with empty Name.
-	// `{}` and `{ stmt; ... }` continue to be BlockExpression.
 	if p.curTokenIs(lexer.IDENT) && p.peekTokenIs(lexer.COLON) {
 		return p.parseBareObjectLiteralBody(tok)
 	}
@@ -660,8 +614,6 @@ func (p *Parser) parseBlockExpression() Expression {
 	return block
 }
 
-// parseBareObjectLiteralBody parses fields of an unnamed object literal,
-// starting with curToken positioned at the first field name.
 func (p *Parser) parseBareObjectLiteralBody(open lexer.Token) Expression {
 	ol := &ObjectLiteral{Token: open, Name: ""}
 	for {
@@ -675,24 +627,22 @@ func (p *Parser) parseBareObjectLiteralBody(open lexer.Token) Expression {
 		if !p.expectPeek(lexer.COLON) {
 			return nil
 		}
-		p.nextToken() // move to value
+		p.nextToken()
 		value := p.parseExpression(LOWEST)
 		ol.Fields = append(ol.Fields, ObjectLiteralField{Name: fieldName, Value: value})
 
 		if p.peekTokenIs(lexer.COMMA) {
-			p.nextToken() // consume ','
-			p.nextToken() // move to next field name
+			p.nextToken()
+			p.nextToken()
 			continue
 		}
 		if p.peekTokenIs(lexer.RBRACE) {
-			p.nextToken() // consume '}'
+			p.nextToken()
 			return ol
 		}
-		// Trailing comma already-consumed-and-empty case
 		if p.curTokenIs(lexer.RBRACE) {
 			return ol
 		}
-		// Unexpected token
 		p.errors = append(p.errors,
 			fmt.Sprintf("expected ',' or '}' in object literal, got %s (line %d, col %d)",
 				p.peekToken.Type, p.peekToken.Line, p.peekToken.Col))
@@ -713,12 +663,8 @@ func (p *Parser) parseIfExpression() Expression {
 
 	if p.peekTokenIs(lexer.ELSE) {
 		p.nextToken()
-		// Allow `else if ...` as a chain by wrapping the chained if-expression
-		// in a single-statement BlockExpression. This keeps the AST shape
-		// stable (Alternative is always *BlockExpression) while letting users
-		// write the natural form.
 		if p.peekTokenIs(lexer.IF) {
-			p.nextToken() // consume IF; parseIfExpression starts at this token
+			p.nextToken()
 			chained := p.parseIfExpression()
 			if chained == nil {
 				return nil
@@ -783,10 +729,9 @@ func (p *Parser) parseMatchArm() MatchArm {
 	arm := MatchArm{}
 	arm.Pattern = p.parseMatchPattern()
 
-	// Optional guard: `pattern if condition => body`
 	if p.peekTokenIs(lexer.IF) {
-		p.nextToken() // consume IF
-		p.nextToken() // advance to start of condition expression
+		p.nextToken()
+		p.nextToken()
 		arm.Guard = p.parseExpression(LOWEST)
 	}
 
@@ -819,18 +764,16 @@ func (p *Parser) parseMatchPattern() MatchPattern {
 		var name strings.Builder
 		name.WriteString(p.curToken.Literal)
 
-		// Check for qualified path: Ident.Ident
 		for p.peekTokenIs(lexer.DOT) {
-			p.nextToken() // consume '.'
-			p.nextToken() // consume next ident
+			p.nextToken()
+			p.nextToken()
 			name.WriteString("." + p.curToken.Literal)
 		}
 
-		// Check for destructuring: Name(binding, ...)
 		if p.peekTokenIs(lexer.LPAREN) {
 			pat.Kind = "destructure"
 			pat.Value = name.String()
-			p.nextToken() // consume '('
+			p.nextToken()
 			for !p.peekTokenIs(lexer.RPAREN) && !p.peekTokenIs(lexer.EOF) {
 				p.nextToken()
 				pat.Bindings = append(pat.Bindings, p.curToken.Literal)
@@ -838,12 +781,11 @@ func (p *Parser) parseMatchPattern() MatchPattern {
 					p.nextToken()
 				}
 			}
-			p.nextToken() // consume ')'
+			p.nextToken()
 		} else if p.peekTokenIs(lexer.LBRACE) {
-			// Object-style destructure: Name { field } or Name { field: pattern }
 			pat.Kind = "object_destructure"
 			pat.Value = name.String()
-			p.nextToken() // consume '{'
+			p.nextToken()
 			for !p.peekTokenIs(lexer.RBRACE) && !p.peekTokenIs(lexer.EOF) {
 				p.nextToken()
 				if !p.curTokenIs(lexer.IDENT) {
@@ -854,8 +796,8 @@ func (p *Parser) parseMatchPattern() MatchPattern {
 				}
 				field := ObjectFieldPattern{Field: p.curToken.Literal}
 				if p.peekTokenIs(lexer.COLON) {
-					p.nextToken() // consume ':'
-					p.nextToken() // move onto the subpattern's first token
+					p.nextToken()
+					p.nextToken()
 					sub := p.parseMatchPattern()
 					field.Subpattern = &sub
 				}
@@ -864,7 +806,7 @@ func (p *Parser) parseMatchPattern() MatchPattern {
 					p.nextToken()
 				}
 			}
-			p.nextToken() // consume '}'
+			p.nextToken()
 		} else {
 			pat.Kind = "identifier"
 			pat.Value = name.String()
@@ -892,10 +834,9 @@ func (p *Parser) parseLambdaExpression() Expression {
 		le.ReturnType = p.parseTypeExpr()
 	}
 
-	// Arrow shorthand: fn(x) => expr  or  fn(x) -> T => expr
 	if p.peekTokenIs(lexer.FAT_ARROW) {
-		p.nextToken() // consume '=>'
-		p.nextToken() // move to expression
+		p.nextToken()
+		p.nextToken()
 		bodyExpr := p.parseExpression(LOWEST)
 		le.Body = &BlockExpression{
 			Token: p.curToken,
@@ -933,12 +874,10 @@ func (p *Parser) parseHandleExpression() Expression {
 		return nil
 	}
 
-	// { using: handler_expr }
 	if !p.expectPeek(lexer.LBRACE) {
 		return nil
 	}
-	p.nextToken() // move to 'using'
-	// Expect identifier "using"
+	p.nextToken()
 	if p.curToken.Literal != "using" {
 		p.errors = append(p.errors, fmt.Sprintf("expected 'using' in handle block, got %s", p.curToken.Literal))
 		return nil
@@ -953,12 +892,10 @@ func (p *Parser) parseHandleExpression() Expression {
 		return nil
 	}
 
-	// 'in' keyword
 	if !p.expectPeek(lexer.IN) {
 		return nil
 	}
 
-	// { body }
 	if !p.expectPeek(lexer.LBRACE) {
 		return nil
 	}
@@ -1003,10 +940,6 @@ func (p *Parser) parseWhileExpression() Expression {
 
 	return expr
 }
-
-// ---------------------------------------------------------------------------
-// Infix parse functions
-// ---------------------------------------------------------------------------
 
 func (p *Parser) parseInfixExpression(left Expression) Expression {
 	expr := &InfixExpression{
@@ -1057,11 +990,10 @@ func (p *Parser) parseCallArgs() []CallArg {
 	for {
 		arg := CallArg{}
 
-		// Check for named arg: ident COLON expr
 		if p.curTokenIs(lexer.IDENT) && p.peekTokenIs(lexer.COLON) {
 			arg.Name = p.curToken.Literal
-			p.nextToken() // consume ':'
-			p.nextToken() // move to value
+			p.nextToken()
+			p.nextToken()
 		}
 
 		arg.Value = p.parseExpression(LOWEST)
@@ -1070,8 +1002,8 @@ func (p *Parser) parseCallArgs() []CallArg {
 		if !p.peekTokenIs(lexer.COMMA) {
 			break
 		}
-		p.nextToken() // consume ','
-		p.nextToken() // move to next arg
+		p.nextToken()
+		p.nextToken()
 	}
 
 	if !p.expectPeek(lexer.RPAREN) {
@@ -1098,10 +1030,6 @@ func (p *Parser) parsePostfixExpression(left Expression) Expression {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Declaration parsers
-// ---------------------------------------------------------------------------
-
 func (p *Parser) parseObjectDecl() *ObjectDecl {
 	decl := &ObjectDecl{Token: p.curToken}
 
@@ -1117,7 +1045,6 @@ func (p *Parser) parseObjectDecl() *ObjectDecl {
 	p.nextToken()
 	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 		if p.curTokenIs(lexer.DELEGATE) {
-			// delegate name: Type
 			if !p.expectPeek(lexer.IDENT) {
 				return nil
 			}
@@ -1135,7 +1062,6 @@ func (p *Parser) parseObjectDecl() *ObjectDecl {
 			continue
 		}
 
-		// Regular field
 		field := Field{}
 		field.Name = p.curToken.Literal
 
@@ -1181,14 +1107,12 @@ func (p *Parser) parseFieldList() []Field {
 		p.nextToken()
 		field.TypeExpr = p.parseTypeExpr()
 
-		// Check for default value
 		if p.peekTokenIs(lexer.ASSIGN) {
-			p.nextToken() // consume '='
+			p.nextToken()
 			p.nextToken()
 			field.Default = p.parseExpression(LOWEST)
 		}
 
-		// Check for annotation
 		if p.peekTokenIs(lexer.AT) {
 			p.nextToken()
 			field.Annotation = p.parseAnnotation()
@@ -1207,11 +1131,11 @@ func (p *Parser) parseFieldList() []Field {
 
 func (p *Parser) parseAnnotation() *Annotation {
 	ann := &Annotation{}
-	p.nextToken() // move to annotation name
+	p.nextToken()
 	ann.Name = p.curToken.Literal
 
 	if p.peekTokenIs(lexer.LPAREN) {
-		p.nextToken() // consume '('
+		p.nextToken()
 		ann.Args = p.parseExpressionList(lexer.RPAREN)
 	}
 
@@ -1235,7 +1159,7 @@ func (p *Parser) parseEnumDecl() *EnumDecl {
 		variant := EnumVariant{Name: p.curToken.Literal}
 
 		if p.peekTokenIs(lexer.LPAREN) {
-			p.nextToken() // consume '('
+			p.nextToken()
 			variant.Fields = p.parseEnumVariantFields()
 		}
 
@@ -1253,12 +1177,12 @@ func (p *Parser) parseEnumDecl() *EnumDecl {
 func (p *Parser) parseEnumVariantFields() []Field {
 	var fields []Field
 
-	p.nextToken() // move past '('
+	p.nextToken()
 	for !p.curTokenIs(lexer.RPAREN) && !p.curTokenIs(lexer.EOF) {
 		field := Field{Name: p.curToken.Literal}
 
 		if p.peekTokenIs(lexer.COLON) {
-			p.nextToken() // consume ':'
+			p.nextToken()
 			p.nextToken()
 			field.TypeExpr = p.parseTypeExpr()
 		}
@@ -1277,7 +1201,7 @@ func (p *Parser) parseEnumVariantFields() []Field {
 func (p *Parser) parseFnDecl() *FnDecl {
 	decl := &FnDecl{Token: p.curToken}
 
-	p.nextToken() // move to fn name
+	p.nextToken()
 	decl.Name = p.curToken.Literal
 
 	if !p.expectPeek(lexer.LPAREN) {
@@ -1286,13 +1210,13 @@ func (p *Parser) parseFnDecl() *FnDecl {
 	decl.Params = p.parseFnParams()
 
 	if p.peekTokenIs(lexer.ARROW) {
-		p.nextToken() // consume '->'
+		p.nextToken()
 		p.nextToken()
 		decl.ReturnType = p.parseTypeExpr()
 	}
 
 	if p.peekTokenIs(lexer.EFFECT) {
-		p.nextToken() // consume 'effect'
+		p.nextToken()
 		decl.Effects = p.parseEffectList()
 	}
 
@@ -1330,7 +1254,7 @@ func (p *Parser) parseFnParams() []Param {
 		param.Name = p.curToken.Literal
 
 		if p.peekTokenIs(lexer.COLON) {
-			p.nextToken() // consume ':'
+			p.nextToken()
 			p.nextToken()
 
 			if p.isCapability(p.curToken.Type) {
@@ -1340,9 +1264,8 @@ func (p *Parser) parseFnParams() []Param {
 			param.TypeExpr = p.parseTypeExpr()
 		}
 
-		// Default value
 		if p.peekTokenIs(lexer.ASSIGN) {
-			p.nextToken() // consume '='
+			p.nextToken()
 			p.nextToken()
 			param.Default = p.parseExpression(LOWEST)
 		}
@@ -1352,8 +1275,8 @@ func (p *Parser) parseFnParams() []Param {
 		if !p.peekTokenIs(lexer.COMMA) {
 			break
 		}
-		p.nextToken() // consume ','
-		p.nextToken() // move to next param
+		p.nextToken()
+		p.nextToken()
 	}
 
 	if !p.expectPeek(lexer.RPAREN) {
@@ -1413,21 +1336,15 @@ func (p *Parser) parseCapabilityDecl() *CapabilityDecl {
 	return decl
 }
 
-// parseCapabilityRefList parses a `capability:` reference clause value —
-// either a single `.name` or a `[.a, .b]` list — into a slice of grant
-// names (Session 35). Called with the current token on the COLON. Leaves
-// the current token on the last consumed token (the name for the single
-// form, RBRACKET for the list form) so the caller's shared trailing
-// nextToken advances past it.
 func (p *Parser) parseCapabilityRefList() []string {
 	var caps []string
 
 	if p.peekTokenIs(lexer.LBRACKET) {
-		p.nextToken() // cur = LBRACKET
-		p.nextToken() // cur = first token inside (DOT or RBRACKET)
+		p.nextToken()
+		p.nextToken()
 		for !p.curTokenIs(lexer.RBRACKET) && !p.curTokenIs(lexer.EOF) {
 			if p.curTokenIs(lexer.DOT) {
-				p.nextToken() // cur = name
+				p.nextToken()
 				caps = append(caps, p.curToken.Literal)
 			}
 			p.nextToken()
@@ -1436,8 +1353,8 @@ func (p *Parser) parseCapabilityRefList() []string {
 			}
 		}
 	} else if p.peekTokenIs(lexer.DOT) {
-		p.nextToken() // cur = DOT
-		p.nextToken() // cur = name
+		p.nextToken()
+		p.nextToken()
 		caps = append(caps, p.curToken.Literal)
 	}
 
@@ -1474,17 +1391,17 @@ func (p *Parser) parseActorDecl() *ActorDecl {
 
 func (p *Parser) parseStateField() StateField {
 	sf := StateField{}
-	p.nextToken() // move to field name
+	p.nextToken()
 	sf.Name = p.curToken.Literal
 
 	if p.peekTokenIs(lexer.COLON) {
-		p.nextToken() // consume ':'
+		p.nextToken()
 		p.nextToken()
 		sf.TypeExpr = p.parseTypeExpr()
 	}
 
 	if p.peekTokenIs(lexer.ASSIGN) {
-		p.nextToken() // consume '='
+		p.nextToken()
 		p.nextToken()
 		sf.Default = p.parseExpression(LOWEST)
 	}
@@ -1494,18 +1411,16 @@ func (p *Parser) parseStateField() StateField {
 
 func (p *Parser) parseReceiveBlock() ReceiveBlock {
 	rb := ReceiveBlock{}
-	p.nextToken() // move to message type name
+	p.nextToken()
 	rb.MessageType = p.curToken.Literal
 
-	// Parse optional param list (Add(n: Int))
 	if p.peekTokenIs(lexer.LPAREN) {
-		p.nextToken() // consume '('
+		p.nextToken()
 		rb.Params = p.parseFnParams()
 	}
 
-	// Optional return type
 	if p.peekTokenIs(lexer.ARROW) {
-		p.nextToken() // consume '->'
+		p.nextToken()
 		p.nextToken()
 		rb.ReturnType = p.parseTypeExpr()
 	}
@@ -1534,7 +1449,6 @@ func (p *Parser) parsePipelineDecl() *PipelineDecl {
 	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 		stage := PipelineStage{}
 
-		// Determine the stage kind
 		switch {
 		case p.curTokenIs(lexer.SOURCE):
 			stage.Kind = "source"
@@ -1551,16 +1465,13 @@ func (p *Parser) parsePipelineDecl() *PipelineDecl {
 		case p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "checkpoint":
 			stage.Kind = "checkpoint"
 		case p.curTokenIs(lexer.EFFECT):
-			// Pipeline-level declared effect set (not a stage). `effect` is
-			// a keyword, so it never collides with a stage IDENT.
 			if !p.expectPeek(lexer.COLON) {
 				return nil
 			}
 			decl.Effects = p.parseEffectList()
-			p.nextToken() // past RBRACKET
+			p.nextToken()
 			continue
 		case p.curTokenIs(lexer.PIPE_FORWARD):
-			// |> prefix before a stage keyword — skip and continue
 			p.nextToken()
 			continue
 		default:
@@ -1832,19 +1743,12 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 	return decl
 }
 
-// parseCircuitBlock parses the `circuit { ... }` sub-block of an agent
-// `config` block. Strict: unknown keys, non-duration cooldown, zero or
-// negative threshold, and non-ident/non-.cached fallback values are all
-// parse errors — circuit semantics are too consequential for silent
-// drops.
-//
-// Precondition: curToken is LBRACE. Postcondition: curToken is RBRACE.
 func (p *Parser) parseCircuitBlock() *CircuitConfig {
 	cc := &CircuitConfig{}
 	seenThreshold := false
 	seenCooldown := false
 
-	p.nextToken() // step past LBRACE
+	p.nextToken()
 	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 		if !p.curTokenIs(lexer.IDENT) {
 			p.errors = append(p.errors,
@@ -1858,7 +1762,7 @@ func (p *Parser) parseCircuitBlock() *CircuitConfig {
 		if !p.expectPeek(lexer.COLON) {
 			return nil
 		}
-		p.nextToken() // move to value
+		p.nextToken()
 
 		switch key {
 		case "threshold":
@@ -2230,28 +2134,25 @@ func (p *Parser) parseMCPDecl() *MCPDecl {
 			}
 			p.nextToken()
 			for !p.curTokenIs(lexer.RBRACKET) && !p.curTokenIs(lexer.EOF) {
-				// Each resource: Resource.static("name", uri: "uri", content: "...")
 				if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "Resource" {
 					res := MCPResource{}
-					// Skip Resource.static(
-					p.nextToken() // .
-					p.nextToken() // static
-					p.nextToken() // (
-					p.nextToken() // name string
+					p.nextToken()
+					p.nextToken()
+					p.nextToken()
+					p.nextToken()
 					if sl, ok := p.parseExpression(LOWEST).(*StringLiteral); ok {
 						res.Name = sl.Value
 					}
-					// Parse named args: uri: "...", content: "..."
 					for !p.curTokenIs(lexer.RPAREN) && !p.curTokenIs(lexer.EOF) {
 						if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "uri" {
-							p.nextToken() // :
+							p.nextToken()
 							p.nextToken()
 							if sl, ok := p.parseExpression(LOWEST).(*StringLiteral); ok {
 								res.URI = sl.Value
 							}
 						}
 						if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "content" {
-							p.nextToken() // :
+							p.nextToken()
 							p.nextToken()
 							if sl, ok := p.parseExpression(LOWEST).(*StringLiteral); ok {
 								res.Content = sl.Value
@@ -2274,21 +2175,18 @@ func (p *Parser) parseMCPDecl() *MCPDecl {
 			if !p.expectPeek(lexer.DOT) {
 				return nil
 			}
-			p.nextToken() // move to auth mode name (api_key, jwt, ...)
+			p.nextToken()
 			decl.Auth = p.curToken.Literal
-			// Optional parameterised form: `.jwt(secret: "...")`. We accept
-			// both positional and named args. The bare-label form
-			// `.api_key` continues to work — AuthArgs stays nil.
 			if p.peekTokenIs(lexer.LPAREN) {
-				p.nextToken() // consume '('
+				p.nextToken()
 				if !p.peekTokenIs(lexer.RPAREN) {
 					for {
-						p.nextToken() // move to arg start
+						p.nextToken()
 						arg := CallArg{}
 						if p.curTokenIs(lexer.IDENT) && p.peekTokenIs(lexer.COLON) {
 							arg.Name = p.curToken.Literal
-							p.nextToken() // consume ':'
-							p.nextToken() // move to value
+							p.nextToken()
+							p.nextToken()
 						}
 						arg.Value = p.parseExpression(LOWEST)
 						decl.AuthArgs = append(decl.AuthArgs, arg)
@@ -2311,13 +2209,10 @@ func (p *Parser) parseMCPDecl() *MCPDecl {
 			if !p.expectPeek(lexer.DOT) {
 				return nil
 			}
-			p.nextToken() // move to transport name
+			p.nextToken()
 			decl.Transport = p.curToken.Literal
 
 		case p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "notifications":
-			// notifications: [Foo(a: String), Bar(b: Int, c: String)]
-			// Each entry is a typed payload contract for an outbound MCP
-			// notification (Session 30).
 			if !p.expectPeek(lexer.COLON) {
 				return nil
 			}
@@ -2336,7 +2231,6 @@ func (p *Parser) parseMCPDecl() *MCPDecl {
 				if !p.expectPeek(lexer.LPAREN) {
 					return nil
 				}
-				// Parse params: name: Type, name: Type, ...
 				if !p.peekTokenIs(lexer.RPAREN) {
 					for {
 						if !p.expectPeek(lexer.IDENT) {
@@ -2356,7 +2250,7 @@ func (p *Parser) parseMCPDecl() *MCPDecl {
 						if !p.peekTokenIs(lexer.COMMA) {
 							break
 						}
-						p.nextToken() // consume ','
+						p.nextToken()
 					}
 				}
 				if !p.expectPeek(lexer.RPAREN) {
@@ -2376,11 +2270,6 @@ func (p *Parser) parseMCPDecl() *MCPDecl {
 	return decl
 }
 
-// parseTriggerDecl parses `trigger Name { payload: { ... }, on_event: ..., debounce: 2s }`.
-// `trigger` is a contextual identifier — recognized at top level by
-// parseStatement when followed by an IDENT. Strict: missing payload /
-// on_event are parse errors, unknown keys rejected, debounce MUST be a
-// duration literal if present.
 func (p *Parser) parseTriggerDecl() *TriggerDecl {
 	td := &TriggerDecl{Token: p.curToken}
 
@@ -2413,7 +2302,6 @@ func (p *Parser) parseTriggerDecl() *TriggerDecl {
 
 		switch key {
 		case "payload":
-			// payload: { field: Type, field: Type }
 			if !p.expectPeek(lexer.LBRACE) {
 				return nil
 			}
@@ -2459,9 +2347,6 @@ func (p *Parser) parseTriggerDecl() *TriggerDecl {
 	return td
 }
 
-// parseEmitStatement parses `emit Name({ ... })`. Object-literal payload
-// only — named-arg form is rejected to keep grammar unambiguous with
-// function calls.
 func (p *Parser) parseEmitStatement() *EmitStatement {
 	es := &EmitStatement{Token: p.curToken}
 
@@ -2642,7 +2527,7 @@ func (p *Parser) parseServiceDecl() *ServiceDecl {
 				return nil
 			}
 			if p.peekTokenIs(lexer.FN) {
-				p.nextToken() // move to 'fn'
+				p.nextToken()
 				fnDecl := &FnDecl{Token: p.curToken}
 				fnDecl.Name = fmt.Sprintf("__inline_%s_%s__", route.Method, route.Pattern)
 				if !p.expectPeek(lexer.LPAREN) {
@@ -2702,25 +2587,23 @@ func (p *Parser) parseServiceDecl() *ServiceDecl {
 			for !p.curTokenIs(lexer.RBRACKET) && !p.curTokenIs(lexer.EOF) {
 				if p.curTokenIs(lexer.IDENT) {
 					ref := MiddlewareRef{Name: p.curToken.Literal}
-					// Optional `.method(arg1, arg2, ...)` suffix.
 					if p.peekTokenIs(lexer.DOT) {
-						p.nextToken() // consume '.'
+						p.nextToken()
 						if !p.expectPeek(lexer.IDENT) {
 							return nil
 						}
 						ref.Method = p.curToken.Literal
 						if p.peekTokenIs(lexer.LPAREN) {
-							p.nextToken() // consume '('
-							// Empty-arg form: `Name.method()`.
+							p.nextToken()
 							if p.peekTokenIs(lexer.RPAREN) {
-								p.nextToken() // consume ')'
+								p.nextToken()
 							} else {
 								for {
-									p.nextToken() // move to start of arg expr
+									p.nextToken()
 									arg := p.parseExpression(LOWEST)
 									ref.Args = append(ref.Args, arg)
 									if p.peekTokenIs(lexer.COMMA) {
-										p.nextToken() // consume comma; loop reads next arg
+										p.nextToken()
 										continue
 									}
 									break
@@ -2746,15 +2629,13 @@ func (p *Parser) parseServiceDecl() *ServiceDecl {
 			if !p.expectPeek(lexer.DOT) {
 				return nil
 			}
-			p.nextToken() // move to "http" / "https"
+			p.nextToken()
 			transportName := p.curToken.Literal
 			decl.TLS = transportName == "https"
-			// Expect .http(port: N[, host: "..."]) or
-			// .https(port: N, cert: "...", key: "..."[, host: "..."])
 			if p.peekTokenIs(lexer.LPAREN) {
-				p.nextToken() // consume '('
+				p.nextToken()
 				for !p.peekTokenIs(lexer.RPAREN) && !p.peekTokenIs(lexer.EOF) {
-					p.nextToken() // move to arg name
+					p.nextToken()
 					if !p.curTokenIs(lexer.IDENT) {
 						break
 					}
@@ -2762,7 +2643,7 @@ func (p *Parser) parseServiceDecl() *ServiceDecl {
 					if !p.expectPeek(lexer.COLON) {
 						return nil
 					}
-					p.nextToken() // move to value
+					p.nextToken()
 					val := p.parseExpression(LOWEST)
 					switch argName {
 					case "port":
@@ -2847,7 +2728,7 @@ func (p *Parser) parseProtocolDecl() *ProtocolDecl {
 
 func (p *Parser) parseProtocolMethod() ProtocolMethod {
 	pm := ProtocolMethod{}
-	p.nextToken() // move to name
+	p.nextToken()
 	pm.Name = p.curToken.Literal
 
 	if !p.expectPeek(lexer.LPAREN) {
@@ -2877,12 +2758,9 @@ func (p *Parser) parseImplDecl() *ImplDecl {
 	}
 	firstIdent := p.curToken.Literal
 
-	// Two accepted shapes:
-	//   impl Type { ... }                  -> Protocol="", Target=Type
-	//   impl Protocol for Type { ... }     -> Protocol=Protocol, Target=Type
 	if p.peekTokenIs(lexer.FOR) {
 		decl.Protocol = firstIdent
-		p.nextToken() // consume FOR
+		p.nextToken()
 		if !p.expectPeek(lexer.IDENT) {
 			return nil
 		}
@@ -2924,11 +2802,11 @@ func (p *Parser) parseEffectDecl() *EffectDecl {
 		if p.curTokenIs(lexer.IDENT) {
 			op := EffectOperation{Name: p.curToken.Literal}
 			if p.peekTokenIs(lexer.LPAREN) {
-				p.nextToken() // consume (
+				p.nextToken()
 				op.Params = p.parseFnParams()
 			}
 			if p.peekTokenIs(lexer.ARROW) {
-				p.nextToken() // consume ->
+				p.nextToken()
 				p.nextToken()
 				op.ReturnType = p.parseTypeExpr()
 			}
@@ -2957,26 +2835,19 @@ func (p *Parser) parseTypeAliasDecl() *TypeAliasDecl {
 	return decl
 }
 
-// parseImportStatement parses:
-//
-//	import "./path"
-//	import "./path" as Name
-//	import { a, b } from "./path"
 func (p *Parser) parseImportStatement() *ImportStatement {
 	stmt := &ImportStatement{Token: p.curToken}
 
-	// Check for selective import: import { a, b } from "./path"
 	if p.peekTokenIs(lexer.LBRACE) {
-		p.nextToken() // consume '{'
-		p.nextToken() // move to first name
+		p.nextToken()
+		p.nextToken()
 		for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 			stmt.Names = append(stmt.Names, p.curToken.Literal)
 			if p.peekTokenIs(lexer.COMMA) {
-				p.nextToken() // consume ','
+				p.nextToken()
 			}
 			p.nextToken()
 		}
-		// Expect 'from' (contextual identifier)
 		if !p.expectPeek(lexer.IDENT) || p.curToken.Literal != "from" {
 			p.errors = append(p.errors, fmt.Sprintf("expected 'from' after import { ... }, got %s", p.curToken.Literal))
 			return nil
@@ -2988,15 +2859,13 @@ func (p *Parser) parseImportStatement() *ImportStatement {
 		return stmt
 	}
 
-	// Simple or aliased import: import "./path" [as Name]
 	if !p.expectPeek(lexer.STRING_LIT) {
 		return nil
 	}
 	stmt.Path = p.curToken.Literal
 
-	// Optional: as Name
 	if p.peekTokenIs(lexer.IDENT) && p.peekToken.Literal == "as" {
-		p.nextToken() // consume 'as'
+		p.nextToken()
 		if !p.expectPeek(lexer.IDENT) {
 			return nil
 		}
@@ -3006,15 +2875,7 @@ func (p *Parser) parseImportStatement() *ImportStatement {
 	return stmt
 }
 
-// ---------------------------------------------------------------------------
-// Type expression parser
-// ---------------------------------------------------------------------------
-
-// parseTypeExpr reads a type expression from the current token position and
-// returns it as a string. Handles generics (Option[String]), nested generics
-// (Map[String, List[Int]]), and list shorthand ([Int]).
 func (p *Parser) parseTypeExpr() string {
-	// List shorthand: [Type]
 	if p.curTokenIs(lexer.LBRACKET) {
 		result := "["
 		p.nextToken()
@@ -3029,22 +2890,20 @@ func (p *Parser) parseTypeExpr() string {
 	var result strings.Builder
 	result.WriteString(p.curToken.Literal)
 
-	// Dotted type path: Module.Type
 	for p.peekTokenIs(lexer.DOT) {
-		p.nextToken() // consume '.'
-		p.nextToken() // consume next segment
+		p.nextToken()
+		p.nextToken()
 		result.WriteString("." + p.curToken.Literal)
 	}
 
-	// Check for generic: Name[T, U]
 	if p.peekTokenIs(lexer.LBRACKET) {
-		p.nextToken() // consume '['
+		p.nextToken()
 		result.WriteString("[")
 		p.nextToken()
 		result.WriteString(p.parseTypeExpr())
 
 		for p.peekTokenIs(lexer.COMMA) {
-			p.nextToken() // consume ','
+			p.nextToken()
 			result.WriteString(", ")
 			p.nextToken()
 			result.WriteString(p.parseTypeExpr())
@@ -3058,10 +2917,6 @@ func (p *Parser) parseTypeExpr() string {
 
 	return result.String()
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 func (p *Parser) isCapability(t lexer.TokenType) bool {
 	switch t {
@@ -3098,10 +2953,6 @@ func (p *Parser) parseExpressionList(end lexer.TokenType) []Expression {
 	return list
 }
 
-// ---------------------------------------------------------------------------
-// Spread expression: ...expr
-// ---------------------------------------------------------------------------
-
 func (p *Parser) parseSpreadExpression() Expression {
 	tok := p.curToken
 	p.nextToken()
@@ -3109,30 +2960,21 @@ func (p *Parser) parseSpreadExpression() Expression {
 	return &SpreadExpression{Token: tok, Value: value}
 }
 
-// ---------------------------------------------------------------------------
-// Super expression: super
-// ---------------------------------------------------------------------------
-
 func (p *Parser) parseSuperExpression() Expression {
 	return &SuperExpression{Token: p.curToken}
 }
-
-// ---------------------------------------------------------------------------
-// Let destructure: let [a, b, ...rest] = expr
-// ---------------------------------------------------------------------------
 
 func (p *Parser) parseLetDestructure(letToken lexer.Token) *LetDestructureStatement {
 	stmt := &LetDestructureStatement{Token: letToken}
 	stmt.Pattern.Kind = "list"
 
-	p.nextToken() // consume '['
-	p.nextToken() // move to first name or ...
+	p.nextToken()
+	p.nextToken()
 
 	idx := 0
 	for !p.curTokenIs(lexer.RBRACKET) && !p.curTokenIs(lexer.EOF) {
 		if p.curTokenIs(lexer.SPREAD) {
-			// ...rest
-			p.nextToken() // move to rest name
+			p.nextToken()
 			stmt.Pattern.RestName = p.curToken.Literal
 			stmt.Pattern.RestIdx = idx
 		} else {
@@ -3141,12 +2983,11 @@ func (p *Parser) parseLetDestructure(letToken lexer.Token) *LetDestructureStatem
 		}
 
 		if p.peekTokenIs(lexer.COMMA) {
-			p.nextToken() // consume ','
+			p.nextToken()
 		}
 		p.nextToken()
 	}
 
-	// curToken is now ']'
 	if !p.expectPeek(lexer.ASSIGN) {
 		return nil
 	}
@@ -3160,13 +3001,9 @@ func (p *Parser) parseLetDestructure(letToken lexer.Token) *LetDestructureStatem
 	return stmt
 }
 
-// ---------------------------------------------------------------------------
-// Export statement: export <declaration>
-// ---------------------------------------------------------------------------
-
 func (p *Parser) parseExportStatement() *ExportStatement {
 	tok := p.curToken
-	p.nextToken() // move past 'export' to the inner statement
+	p.nextToken()
 	inner := p.parseStatement()
 	return &ExportStatement{Token: tok, Inner: inner}
 }

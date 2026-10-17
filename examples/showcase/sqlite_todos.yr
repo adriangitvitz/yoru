@@ -1,17 +1,3 @@
-// SQLite todos — real database driver via DB_URL (Sprint 34)
-//
-// Run with a real SQLite database:
-//   DB_URL=sqlite:///tmp/todos.db yoru run examples/showcase/sqlite_todos.yr
-//   DB_URL=sqlite://:memory:     yoru run examples/showcase/sqlite_todos.yr
-//
-// Without DB_URL the same program runs on the in-memory test driver —
-// the code does not change, only the environment.
-//
-// Demonstrates:
-//   - CREATE TABLE / INSERT / UPDATE / SELECT through the DB effect
-//   - DB.transaction(fn(tx) => ...) — the tx handle routes writes through
-//     the transaction; Result.Err rolls back, Result.Ok commits
-//   - the db_* error taxonomy (a malformed query is a value, not a crash)
 
 fn seed() -> Int effect [DB] {
   DB.exec("CREATE TABLE IF NOT EXISTS todos (id TEXT, title TEXT, done TEXT)", [])

@@ -14,10 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// LOGGER (Tests 48-49)
-// ---------------------------------------------------------------------------
-
 func TestLogger_LogsMethodAndPath(t *testing.T) {
 	var loggedMethod, loggedPath string
 	mw := LoggerMiddleware(func(method, path string, status int, duration time.Duration) {
@@ -53,10 +49,6 @@ func TestLogger_Logs404Status(t *testing.T) {
 
 	assert.Equal(t, 404, loggedStatus)
 }
-
-// ---------------------------------------------------------------------------
-// CORS (Tests 50-53)
-// ---------------------------------------------------------------------------
 
 func TestCORS_AllowedOrigin(t *testing.T) {
 	mw := CORSMiddleware(CORSConfig{AllowedOrigins: []string{"https://example.com"}})
@@ -116,10 +108,6 @@ func TestCORS_PreflightReturns200(t *testing.T) {
 	assert.False(t, handlerCalled, "handler should not be called for preflight")
 }
 
-// ---------------------------------------------------------------------------
-// RECOVER (Tests 54-55)
-// ---------------------------------------------------------------------------
-
 func TestRecover_CatchesPanic(t *testing.T) {
 	mw := RecoverMiddleware()
 	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +117,6 @@ func TestRecover_CatchesPanic(t *testing.T) {
 	req := httptest.NewRequest("GET", "/test", nil)
 	w := httptest.NewRecorder()
 
-	// Should not panic the test
 	assert.NotPanics(t, func() {
 		handler.ServeHTTP(w, req)
 	})
@@ -151,10 +138,6 @@ func TestRecover_BodyContainsError(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &result))
 	assert.Contains(t, result["error"], "database exploded")
 }
-
-// ---------------------------------------------------------------------------
-// REQUEST ID (Tests 56-57)
-// ---------------------------------------------------------------------------
 
 func TestRequestID_GeneratesID(t *testing.T) {
 	mw := RequestIDMiddleware()
@@ -184,10 +167,6 @@ func TestRequestID_PropagatesExisting(t *testing.T) {
 
 	assert.Equal(t, "existing-id-123", w.Header().Get("X-Request-ID"))
 }
-
-// ---------------------------------------------------------------------------
-// SSE STREAMING (Tests 58-62)
-// ---------------------------------------------------------------------------
 
 func TestSSE_ContentType(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -266,10 +245,6 @@ func TestSSE_EventsInOrder(t *testing.T) {
 	assert.Greater(t, secondIdx, firstIdx, "second should come after first")
 	assert.Greater(t, doneIdx, secondIdx, "done should come after second")
 }
-
-// ---------------------------------------------------------------------------
-// CHAIN (bonus)
-// ---------------------------------------------------------------------------
 
 func TestChain_AppliesInOrder(t *testing.T) {
 	var order []string

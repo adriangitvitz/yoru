@@ -10,14 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// installMetricOnly registers a bare Metric provider (mirrors
-// stdlib.NewMetricProvider without the stdlib import — the interpreter
-// package cannot import stdlib, cycle).
 func installMetricOnly(interp *Interpreter) {
 	interp.InstallProvider(&bareMetricProvider{counters: &metricCounters{series: map[string]*uint64{}}})
 }
 
-// metricCounters is the tiny counter registry behind the bare provider.
 type metricCounters struct {
 	series map[string]*uint64
 }
@@ -31,9 +27,6 @@ func (c *metricCounters) inc(name string) {
 	c.series[name] = &v
 }
 
-// bareMetricProvider is a minimal Metric stand-in exposing the same
-// inc/expose semantics the stdlib MetricProvider provides, so the
-// interpreter package can test counter emission without an import cycle.
 type bareMetricProvider struct {
 	counters *metricCounters
 }
@@ -79,7 +72,6 @@ func fmtUint(v uint64) string {
 
 func timeSleepMs(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
 
-// metricExpose renders the Metric provider's registry.
 func metricExpose(t *testing.T, interp *Interpreter) string {
 	t.Helper()
 	provider, ok := interp.ResolveEffectProvider("Metric")
@@ -92,11 +84,6 @@ func metricExpose(t *testing.T, interp *Interpreter) string {
 	require.NoError(t, err)
 	return v.(*StringVal).V
 }
-
-// Agent metric counters (agent-observability, design D4): tool calls,
-// capability denials, and breaker trips increment Metric-provider counters
-// that surface on /metrics. Without a Metric provider, behavior is
-// identical (best-effort emission, no panic).
 
 const metricToolSrc = `
 tool Echo {
@@ -121,7 +108,6 @@ func TestAgentMetrics_ToolCallsCounted(t *testing.T) {
 
 	exposed := metricExpose(t, interp)
 	assert.Contains(t, exposed, "yoru_agent_tool_calls_total")
-	// Two direct tool.run invocations.
 	assert.Contains(t, exposed, `2`)
 }
 
@@ -150,7 +136,7 @@ let denied = Secret.run(x: "nope")
 }
 
 func TestAgentMetrics_NoProvider_NoPanic(t *testing.T) {
-	interp := NewInterpreter() // no providers installed
+	interp := NewInterpreter()
 	assert.NotPanics(t, func() {
 		_, err := interp.EvalSourceInto(metricToolSrc)
 		require.NoError(t, err)
@@ -179,7 +165,6 @@ let r2 = f.chat("hello again")
 	_, err := interp.EvalSourceInto(src)
 	require.NoError(t, err)
 
-	// Wait for the breaker goroutine to process releases.
 	deadline := 50
 	exposed := ""
 	for i := 0; i < deadline; i++ {
@@ -195,8 +180,6 @@ let r2 = f.chat("hello again")
 
 var errFailing = errorString("llm down")
 
-// failingClient is an LLMClient whose Complete always errors, so each
-// agent turn is a Run error → breaker failure.
 type failingClient struct{}
 
 func (failingClient) Complete(req agent.CompletionRequest) (agent.CompletionResponse, error) {
@@ -207,8 +190,6 @@ type errorString string
 
 func (e errorString) Error() string { return string(e) }
 
-// metricExposeSimple is the non-test-helper variant used by ad-hoc debug
-// tests; returns "NO PROVIDER" when Metric is absent.
 func metricExposeSimple(interp *Interpreter) string {
 	provider, ok := interp.ResolveEffectProvider("Metric")
 	if !ok {

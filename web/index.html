@@ -17,15 +17,15 @@
     <a href="index.html" class="brand">
       <span class="brand-mark">夜</span>
       <span>Yoru</span>
-      <span class="brand-tag">v0.1 · Phase 0</span>
+      <span class="brand-tag">v0.1 · Phase 1</span>
     </a>
     <nav class="nav-links" aria-label="Primary">
-      <a href="docs/index.html">Docs</a>
-      <a href="docs/index.html#language-tour">Language</a>
-      <a href="docs/index.html#agents">Agents</a>
-      <a href="docs/index.html#pipelines">Pipelines</a>
-      <a href="docs/index.html#services">Services</a>
-      <a href="docs/index.html#spec">Spec</a>
+      <a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/introduction.md">Docs</a>
+      <a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/tour/bindings-and-functions.md">Language</a>
+      <a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/agents/agents.md">Agents</a>
+      <a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/pipelines/building-a-pipeline.md">Pipelines</a>
+      <a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/services/rest-handlers.md">Services</a>
+      <a href="https://github.com/adriangitvitz/yoru/blob/main/docs/SPECS.md">Spec</a>
     </nav>
   </div>
 </header>
@@ -35,7 +35,7 @@
     <div>
       <span class="hero-eyebrow">
         <span class="dot"></span>
-        Phase 0 · 1092 tests passing · Tree-walking interpreter
+        Phase 1 · Tree-walking interpreter
       </span>
       <h1>
         <span class="hero-kanji gradient-text-warm">夜</span>
@@ -50,12 +50,12 @@
         and reference capabilities by default.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="docs/index.html#getting-started">
+        <a class="btn btn-primary" href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/getting-started/hello-yoru.md">
           Get started
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
         </a>
-        <a class="btn btn-secondary" href="docs/index.html">
+        <a class="btn btn-secondary" href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/introduction.md">
           Read the docs
         </a>
         <a class="btn btn-secondary" href="https://github.com/adriangitvitz/yoru" target="_blank" rel="noopener">
@@ -64,11 +64,11 @@
         </a>
       </div>
       <div class="hero-meta">
-        <span><strong>v0.1.0</strong> · Phase 0</span>
+        <span><strong>v0.1.0</strong> · Phase 1</span>
         <span class="pipe">|</span>
         <span>Go 1.22 runtime</span>
         <span class="pipe">|</span>
-        <span>MIT licensed</span>
+        <span>Apache-2.0 licensed</span>
       </div>
     </div>
 
@@ -90,19 +90,22 @@
   <span class="tok-fn">println</span>(<span class="tok-str">"hello, yoru"</span>)
 }</code></pre></div>
 
-<div id="t-tool" class="code-pane"><pre><code><span class="tok-co">// JSON Schema + capability check generated automatically</span>
+<div id="t-tool" class="code-pane"><pre><code><span class="tok-kw">object</span> <span class="tok-type">OrderSummary</span> { id: <span class="tok-type">String</span>, status: <span class="tok-type">String</span> }
+
+<span class="tok-kw">capability</span> read_orders { <span class="tok-kw">effect</span>: [<span class="tok-type">DB</span>] }
+
 <span class="tok-kw">tool</span> <span class="tok-type">SearchOrders</span> {
   <span class="tok-attr">description</span>: <span class="tok-str">"Search orders by customer email"</span>
-  <span class="tok-kw">input</span> {
-    email: <span class="tok-type">Option</span>[<span class="tok-type">String</span>] <span class="tok-attr">@doc</span>(<span class="tok-str">"Customer email"</span>)
-    limit: <span class="tok-type">Int</span> = <span class="tok-num">10</span>
+  input {
+    <span class="tok-attr">email</span>: <span class="tok-type">String</span> @<span class="tok-fn">doc</span>(<span class="tok-str">"Customer email"</span>)
+    <span class="tok-attr">limit</span>: <span class="tok-type">Int</span> = <span class="tok-num">10</span>
   }
   <span class="tok-attr">output</span>: [<span class="tok-type">OrderSummary</span>]
   <span class="tok-attr">effect</span>: [<span class="tok-type">DB</span>]
-  <span class="tok-attr">capability</span>: .read_only
+  <span class="tok-attr">capability</span>: .read_orders
 
-  <span class="tok-kw">fn</span> <span class="tok-fn">run</span>(self, i: <span class="tok-type">SearchOrders.Input</span>) -&gt; [<span class="tok-type">OrderSummary</span>] <span class="tok-kw">effect</span> [<span class="tok-type">DB</span>] {
-    <span class="tok-type">DB</span>.<span class="tok-fn">query</span>(<span class="tok-str">"SELECT * FROM orders WHERE email = $1"</span>, [i.email])
+  <span class="tok-kw">fn</span> <span class="tok-fn">run</span>(<span class="tok-kw">self</span>, i: <span class="tok-type">SearchOrders</span>.<span class="tok-type">Input</span>) -&gt; [<span class="tok-type">OrderSummary</span>] {
+    <span class="tok-type">DB</span>.<span class="tok-fn">query</span>(<span class="tok-str">"SELECT id, status FROM orders WHERE email = $1 LIMIT $2"</span>, [i.email, i.limit])
   }
 }</code></pre></div>
 
@@ -110,21 +113,22 @@
   <span class="tok-attr">model</span>:  <span class="tok-str">"claude-sonnet-4-6"</span>
   <span class="tok-attr">system</span>: <span class="tok-str">"You are a helpful order management assistant."</span>
   <span class="tok-attr">tools</span>:  [<span class="tok-type">SearchOrders</span>, <span class="tok-type">CancelOrder</span>, <span class="tok-type">RefundOrder</span>]
-  <span class="tok-attr">config</span> { max_turns: <span class="tok-num">10</span>, budget_tokens: <span class="tok-num">8000</span> }
+  <span class="tok-attr">config</span> { max_turns: <span class="tok-num">10</span>, max_tokens: <span class="tok-num">8000</span> }
 }
 
 <span class="tok-kw">let</span> agent_ref = <span class="tok-kw">spawn</span> <span class="tok-type">OrderAgent</span>()
 <span class="tok-kw">let</span> reply     = agent_ref.<span class="tok-fn">chat</span>(<span class="tok-str">"Refund #ORD-4821 for user@example.com"</span>)</code></pre></div>
 
-<div id="t-pipeline" class="code-pane"><pre><code><span class="tok-kw">pipeline</span> <span class="tok-type">HL7ToFHIR</span> {
-  <span class="tok-attr">source</span>: <span class="tok-type">Kafka</span>.<span class="tok-fn">stream</span>(topic: <span class="tok-str">"hl7-ingest"</span>)
-    |&gt; <span class="tok-kw">transform</span>: <span class="tok-type">ValidateHL7</span>.run    <span class="tok-attr">partition</span>: <span class="tok-num">4</span>
-    |&gt; <span class="tok-kw">transform</span>: <span class="tok-type">HL7Parser</span>.parse     <span class="tok-attr">partition</span>: <span class="tok-num">4</span>
-    |&gt; <span class="tok-kw">transform</span>: <span class="tok-type">FHIRMapper</span>.convert  <span class="tok-attr">partition</span>: <span class="tok-num">4</span>
-    |&gt; <span class="tok-kw">sink</span>:      <span class="tok-type">FHIRStore</span>.upsert
+<div id="t-pipeline" class="code-pane"><pre><code><span class="tok-kw">pipeline</span> <span class="tok-type">OrderTotals</span> {
+  <span class="tok-attr">source</span>: <span class="tok-type">List</span>.<span class="tok-fn">of</span>([<span class="tok-num">120</span>, <span class="tok-num">45</span>, <span class="tok-num">300</span>, <span class="tok-num">80</span>])
+  |&gt; <span class="tok-kw">transform</span>: <span class="tok-kw">fn</span>(cents: <span class="tok-type">Int</span>) -&gt; <span class="tok-type">Int</span> { cents * <span class="tok-num">2</span> }
+  |&gt; <span class="tok-kw">partition</span>: <span class="tok-num">4</span>
+  |&gt; <span class="tok-kw">transform</span>: <span class="tok-kw">fn</span>(cents: <span class="tok-type">Int</span>) -&gt; <span class="tok-type">String</span> { <span class="tok-str">"total: "</span> + <span class="tok-fn">to_string</span>(cents) }
+  |&gt; <span class="tok-kw">sink</span>: <span class="tok-type">Collector</span>.<span class="tok-fn">collect</span>()
+}
 
-  <span class="tok-attr">on_error</span>:   .<span class="tok-fn">dead_letter_queue</span>(topic: <span class="tok-str">"hl7-dlq"</span>, max_retries: <span class="tok-num">3</span>)
-  <span class="tok-attr">checkpoint</span>: .<span class="tok-fn">every</span>(<span class="tok-num">500</span>.records)
+<span class="tok-kw">fn</span> <span class="tok-fn">main</span>() {
+  <span class="tok-fn">println</span>(<span class="tok-fn">to_string</span>(<span class="tok-type">OrderTotals</span>.<span class="tok-fn">run</span>()))
 }</code></pre></div>
 
 <div id="t-actor" class="code-pane"><pre><code><span class="tok-kw">actor</span> <span class="tok-type">Counter</span> {
@@ -140,14 +144,15 @@
   <span class="tok-attr">children</span>: [<span class="tok-type">Child</span>.<span class="tok-fn">spec</span>(<span class="tok-type">Counter</span>, restart: .permanent)]
 )</code></pre></div>
 
-<div id="t-service" class="code-pane"><pre><code><span class="tok-kw">service</span> <span class="tok-type">UserAPI</span> {
-  <span class="tok-attr">prefix</span>:     <span class="tok-str">"/v1/users"</span>
-  <span class="tok-attr">middleware</span>: [<span class="tok-type">AuthMiddleware</span>, <span class="tok-type">RateLimiter</span>(rps: <span class="tok-num">1000</span>)]
+<div id="t-service" class="code-pane"><pre><code><span class="tok-kw">object</span> <span class="tok-type">User</span> { id: <span class="tok-type">String</span>, email: <span class="tok-type">String</span> }
 
-  <span class="tok-attr">GET</span> <span class="tok-str">"/{id}"</span> -&gt; <span class="tok-type">User</span> <span class="tok-kw">effect</span> [<span class="tok-type">DB</span>]
-  <span class="tok-kw">fn</span> <span class="tok-fn">get</span>(req: <span class="tok-type">Request</span>, id: <span class="tok-type">String</span>) -&gt; <span class="tok-type">Result</span>[<span class="tok-type">User</span>, <span class="tok-type">NotFound</span>] {
-    <span class="tok-type">DB</span>.<span class="tok-fn">find</span>(<span class="tok-type">User</span>, id) ?? <span class="tok-type">Err</span>(<span class="tok-type">NotFound</span>)
-  }
+<span class="tok-kw">fn</span> <span class="tok-fn">get_user</span>(req: <span class="tok-type">Request</span>, id: <span class="tok-type">String</span>) -&gt; <span class="tok-type">Response</span> {
+  <span class="tok-fn">ok</span>(<span class="tok-type">User</span> { id: id, email: <span class="tok-str">"ana@example.com"</span> })
+}
+
+<span class="tok-kw">service</span> <span class="tok-type">UserAPI</span> {
+  <span class="tok-type">GET</span> <span class="tok-str">"/users/:id"</span> -&gt; get_user
+  <span class="tok-attr">transport</span>: .<span class="tok-fn">http</span>(port: <span class="tok-num">8080</span>)
 }</code></pre></div>
 
       </div>
@@ -209,9 +214,9 @@
         </div>
         <h3>Pipelines as primitives</h3>
         <p>
-          ETL gets first-class syntax: typed sources and sinks, declarative
-          <code>partition:</code>, dead-letter queues, back-pressure and
-          checkpoints, all enforced at compile time.
+          ETL gets first-class syntax: typed sources and sinks and a
+          declarative <code>partition:</code> stage. Fault and back-pressure
+          policies are declared in the same block.
         </p>
       </article>
 
@@ -261,9 +266,25 @@
         </div>
         <h3>One binary, one language</h3>
         <p>
-          Services, MCP servers, pipelines and CLIs all compile (today
-          interpret) from the same source. No proto files, no codegen step,
-          no separate framework runtime.
+          Services, MCP servers and CLIs build into standalone binaries
+          from the same source, each with a signed governance manifest. No
+          proto files, no codegen step, no separate framework runtime.
+        </p>
+      </article>
+
+      <article class="feature">
+        <div class="feature-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+        </div>
+        <h3>Governance by construction</h3>
+        <p>
+          Every tool declares its effects; permissions, information-flow
+          labels and budgets are checked by the compiler and enforced at
+          runtime. A hash-chained audit trail records what each agent did and
+          under what authority, and an effect journal replays any run.
         </p>
       </article>
     </div>
@@ -276,7 +297,7 @@
   <div class="container">
     <h2>Built on 40 years of language research.</h2>
     <p class="section-lead">
-      Yoru is a deliberate synthesis, not invention from thin air. Five
+      Yoru is a deliberate synthesis, not invention from thin air. Six
       research-backed foundations, each with citations in the spec.
     </p>
 
@@ -359,13 +380,13 @@
           <tr><td>Native tool / agent / MCP</td><td class="no">✗</td>    <td class="no">✗</td>     <td class="no">✗</td>     <td class="no">✗</td>     <td class="no">✗</td>     <td class="yoru-col ok">✓</td></tr>
           <tr><td>Zero function coloring</td>  <td class="ok">✓*</td>    <td class="no">✗</td>     <td class="ok">✓</td>     <td class="no">✗</td>     <td class="ok">✓</td>     <td class="yoru-col ok">✓</td></tr>
           <tr><td>Supervision trees</td>       <td class="no">✗</td>     <td class="no">✗</td>     <td class="ok">✓</td>     <td class="no">✗</td>     <td class="ok">✓</td>     <td class="yoru-col ok">✓</td></tr>
-          <tr><td>Native REST &amp; gRPC service</td><td class="ok">✓</td><td class="no">✗</td>   <td class="no">✗</td>     <td class="no">✗</td>     <td class="no">✗</td>     <td class="yoru-col ok">✓</td></tr>
+          <tr><td>Native REST service</td><td class="ok">✓</td><td class="no">✗</td>   <td class="no">✗</td>     <td class="no">✗</td>     <td class="no">✗</td>     <td class="yoru-col ok">✓</td></tr>
         </tbody>
       </table>
     </div>
     <p style="font-size: 0.82rem; color: var(--muted); margin-top: 0.5rem;">
       <span class="ok">✓</span> full · <span class="partial">~</span> partial / library-level · <span class="no">✗</span> not available.
-      &nbsp;<em>* Go goroutines have no function coloring, but its HTTP/gRPC stack still requires explicit async patterns.</em>
+      &nbsp;<em>* Go goroutines have no function coloring, but its HTTP stack still requires explicit async patterns.</em>
     </p>
   </div>
 </section>
@@ -376,7 +397,7 @@
   <div class="container">
     <h2 style="text-align:center;"><span class="gradient-text">Start</span> with Yoru</h2>
     <div class="feature-grid">
-      <a class="feature" href="docs/index.html#install" style="color: inherit;">
+      <a class="feature" href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/getting-started/installation.md" style="color: inherit;">
         <div class="feature-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round">
@@ -386,7 +407,7 @@
         <h3>Install</h3>
         <p>Build the Go binary from source, drop it on your PATH, run a <code>.yr</code> file in under five minutes.</p>
       </a>
-      <a class="feature" href="docs/index.html#language-tour" style="color: inherit;">
+      <a class="feature" href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/tour/bindings-and-functions.md" style="color: inherit;">
         <div class="feature-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round">
@@ -396,7 +417,7 @@
         <h3>Learn</h3>
         <p>A hands-on tour of bindings, objects, enums, effects, actors, pipelines, and agents.</p>
       </a>
-      <a class="feature" href="docs/index.html#spec" style="color: inherit;">
+      <a class="feature" href="https://github.com/adriangitvitz/yoru/blob/main/docs/SPECS.md" style="color: inherit;">
         <div class="feature-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                stroke-linecap="round" stroke-linejoin="round">
@@ -424,32 +445,32 @@
     <div>
       <h4>Docs</h4>
       <ul>
-        <li><a href="docs/index.html#getting-started">Getting started</a></li>
-        <li><a href="docs/index.html#language-tour">Language tour</a></li>
-        <li><a href="docs/index.html#effects">Effects</a></li>
-        <li><a href="docs/index.html#concurrency">Concurrency</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/getting-started/hello-yoru.md">Getting started</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/tour/bindings-and-functions.md">Language tour</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/effects/why-effects.md">Effects</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/concurrency/actors.md">Concurrency</a></li>
       </ul>
     </div>
     <div>
       <h4>Build</h4>
       <ul>
-        <li><a href="docs/index.html#agents">Agents &amp; MCP</a></li>
-        <li><a href="docs/index.html#pipelines">Pipelines</a></li>
-        <li><a href="docs/index.html#services">HTTP services</a></li>
-        <li><a href="docs/index.html#spec">Specification</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/agents/agents.md">Agents &amp; MCP</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/pipelines/building-a-pipeline.md">Pipelines</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/book/src/services/rest-handlers.md">HTTP services</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/docs/SPECS.md">Specification</a></li>
       </ul>
     </div>
     <div>
       <h4>Project</h4>
       <ul>
         <li><a href="https://github.com/adriangitvitz/yoru" target="_blank" rel="noopener">GitHub</a></li>
-        <li><a href="docs/index.html#roadmap">Roadmap</a></li>
-        <li><a href="docs/index.html#design-decisions">Design decisions</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/GAPS.md">Roadmap</a></li>
+        <li><a href="https://github.com/adriangitvitz/yoru/blob/main/DECISIONS.md">Design decisions</a></li>
       </ul>
     </div>
   </div>
   <div class="container footer-bottom">
-    <span>Yoru v0.1.0 · Phase 0 · MIT licensed</span>
+    <span>Yoru v0.1.0 · Phase 1 · Apache-2.0 licensed</span>
     <span>夜 · built for the agentic era</span>
   </div>
 </footer>

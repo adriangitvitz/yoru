@@ -9,18 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Pre-eval manifest binding (close-governance-bypasses, spec
-// multi-file-governance): a top-level tool call in an IMPORTED file must
-// be governed — hard-fault (exit 3) if its effects exceed the manifest —
-// not run ungoverned in the old post-eval bind window.
-
 func TestCLI_Run_MultiFile_TopLevelToolCall_Governed(t *testing.T) {
 	tmp := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tmp, "lib"), 0o755))
 
-	// The imported tool declares only Crypto but performs HTTP at
-	// TOP LEVEL (not inside a fn body) — previously this executed before
-	// the multi-file manifest bind.
 	libSrc := `
 tool Fetcher {
   description: "f"
@@ -45,10 +37,6 @@ println("entry ran")
 	require.NoError(t, os.WriteFile(entryPath, []byte(entrySrc), 0o644))
 
 	r := runYoru(t, []string{"run", entryPath}, "")
-	// The pre-bind means the call is now GOVERNED. The exact failure mode
-	// depends on effect handlers: with no handler installed the effect
-	// dispatch fails first; the key assertion is that the run does NOT
-	// silently succeed and does NOT print the entry's output.
 	assert.NotEqual(t, 0, r.exitCode,
 		"top-level effect violation in an import must not run ungoverned; stderr=%s stdout=%s",
 		r.stderr, r.stdout)

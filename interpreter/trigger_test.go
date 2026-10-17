@@ -10,9 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakePublisher captures published frames in-memory so tests can assert
-// what would have been written to the MCP transport without actually
-// touching stdout.
 type fakePublisher struct {
 	mu     sync.Mutex
 	frames []capturedFrame
@@ -39,9 +36,6 @@ func (f *fakePublisher) Frames() []capturedFrame {
 }
 
 func TestTrigger_Emit_FiresHandler(t *testing.T) {
-	// Cross-goroutine assertion uses an actor (mailbox-synchronized)
-	// rather than a Yoru `mut` variable — the env isn't thread-safe by
-	// design (matches the actor isolation model).
 	interp := NewInterpreter()
 	src := `
 actor Recorder {
@@ -92,9 +86,6 @@ trigger OnEvent {
 	interp.StartTriggers()
 	defer interp.StopTriggers()
 
-	// Missing field — use a non-empty object that lacks `count`.
-	// (An empty `{ }` parses as a BlockExpression, not an ObjectLiteral,
-	// so that path surfaces payload_must_be_object instead.)
 	res, err := interp.EvalSourceRaw(`emit OnEvent({ other: 5 })`)
 	require.NoError(t, err)
 	ev, ok := res.LastValue.(*EnumVal)
@@ -104,7 +95,6 @@ trigger OnEvent {
 	assert.Contains(t, errKind, "missing_field",
 		"missing required field should surface as emit_payload_missing_field; got %s", errKind)
 
-	// Wrong type
 	res, err = interp.EvalSourceRaw(`emit OnEvent({ count: "not an int" })`)
 	require.NoError(t, err)
 	ev = res.LastValue.(*EnumVal)
@@ -209,7 +199,6 @@ trigger SourceUpdated {
 	_, err = interp.EvalSourceRaw(`emit SourceUpdated({ path: "/y.json" })`)
 	require.NoError(t, err)
 
-	// In-process handler observed the emit (via actor mailbox sync).
 	require.Eventually(t, func() bool {
 		r, err := interp.EvalSourceRaw(`recorder.ask(Get)`)
 		if err != nil {
@@ -223,7 +212,6 @@ trigger SourceUpdated {
 		return ok && s.V == "/y.json"
 	}, 1*time.Second, 10*time.Millisecond, "trigger handler should fire from same emit")
 
-	// Publisher saw the outbound frame.
 	frames := fake.Frames()
 	require.Len(t, frames, 1, "MCP notification should publish from same emit")
 	assert.Equal(t, "SourceUpdated", frames[0].Method)

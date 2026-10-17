@@ -1,17 +1,3 @@
-// Package doctest type-checks the Yoru code blocks embedded in the mdBook
-// documentation (docs/book/src) so the docs cannot drift out of sync with the
-// language the compiler actually accepts.
-//
-// Every fenced block whose info string's first token is "yoru" is extracted and
-// run through the same lex -> parse -> type-check pipeline as `yoru check`. A
-// block that is an intentional fragment (a snippet that references undeclared
-// surrounding context and is not meant to compile standalone) is opted out by
-// marking its fence `yoru,ignore` — the grammar is still shown to readers, but
-// the harness skips it.
-//
-// This is the doc-test harness: if a governance-era (or any) API change breaks
-// a documented example, `go test ./doctest/` fails, exactly like a broken unit
-// test.
 package doctest
 
 import (
@@ -27,15 +13,11 @@ import (
 )
 
 type codeBlock struct {
-	line int    // 1-indexed line of the opening fence
-	info string // full info string after the backticks, e.g. "yoru,ignore"
+	line int
+	info string
 	code string
 }
 
-// extractYoruBlocks pulls every fenced block whose language (the first token of
-// the info string) is "yoru". Fences are not nested in the book, so a simple
-// line scan is exact — and avoids RE2's lack of backreferences for matching
-// indentation.
 func extractYoruBlocks(src string) []codeBlock {
 	lines := strings.Split(src, "\n")
 	var blocks []codeBlock
@@ -61,13 +43,11 @@ func extractYoruBlocks(src string) []codeBlock {
 		if lang == "yoru" {
 			blocks = append(blocks, codeBlock{line: start + 1, info: info, code: strings.Join(body, "\n")})
 		}
-		i = j // resume after the closing fence
+		i = j
 	}
 	return blocks
 }
 
-// checkSource mirrors cmd/yoru/check.go's checkCmd: lex + parse, then type-check
-// only if the parse produced a clean AST.
 func checkSource(src string) []string {
 	var errs []string
 	p := parser.New(lexer.New(src))

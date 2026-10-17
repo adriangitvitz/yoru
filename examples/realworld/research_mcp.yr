@@ -1,30 +1,3 @@
-// Research MCP Server — exposes Wikipedia + FX tools to any MCP client
-//
-// What this gives you:
-//   - A standalone binary (after `yoru build --target mcp`) that speaks
-//     JSON-RPC 2.0 over stdio
-//   - Two real tools, callable from Claude Desktop, mcp-cli, or any MCP client
-//   - Auto-generated JSON Schema from Yoru type declarations — no manual
-//     OpenAPI/JSON-Schema authoring required
-//
-// Build:
-//   yoru build --target mcp -o research-mcp examples/realworld/research_mcp.yr
-//
-// Test from the command line (one-shot JSON-RPC):
-//   printf '%s\n%s\n%s\n' \
-//     '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
-//     '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-//     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"LookupTopic","arguments":{"topic":"Linux"}}}' \
-//     | ./research-mcp
-//
-// Use with Claude Desktop — add to claude_desktop_config.json:
-//   {
-//     "mcpServers": {
-//       "research": {
-//         "command": "/abs/path/to/research-mcp"
-//       }
-//     }
-//   }
 
 tool LookupTopic {
   description: "Look up a topic on Wikipedia and return a 500-character factual summary. Pass the canonical English title (e.g. 'Linux', 'Tokyo', 'Mount_Fuji')."
@@ -52,9 +25,6 @@ tool LookupTopic {
   }
 }
 
-// FxRate demonstrates the `output { ... }` block form: the tool returns
-// a structured payload that the LLM can parse without prose-parsing,
-// and the MCP wire emits an `outputSchema` so any client knows the shape.
 tool FxRate {
   description: "Get the current foreign exchange rate. Both inputs are 3-letter ISO currency codes (USD, EUR, JPY, GBP)."
   input {

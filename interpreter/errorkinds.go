@@ -1,20 +1,10 @@
 package interpreter
 
-// ErrorKind is one entry in the agent-bridge error-kind registry — the
-// single source of truth for the documented taxonomy (agent-observability,
-// D5 / spec error-context-and-docs). The book's debugging chapter table is
-// kept in sync with this registry.
 type ErrorKind struct {
-	// Kind is the exact string Yoru code matches on (e.kind).
-	Kind string
-	// Site is where the kind is produced.
-	Site string
-	// RetryableByMesh reports whether mesh .retry(max: N) retries a stage
-	// that fails with this kind. Policy kinds (approvals, breaker state,
-	// missing config) are never retried.
+	Kind            string
+	Site            string
 	RetryableByMesh bool
-	// Description is the one-line developer-facing explanation.
-	Description string
+	Description     string
 }
 
 var AgentBridgeErrorKinds = []ErrorKind{
@@ -72,7 +62,6 @@ var AgentBridgeErrorKinds = []ErrorKind{
 		"A mesh stage failed for a reason not classified as policy; eligible for retry."},
 }
 
-// ErrorKindLookup finds a registry entry by kind string.
 func ErrorKindLookup(kind string) (ErrorKind, bool) {
 	for _, k := range AgentBridgeErrorKinds {
 		if k.Kind == kind {

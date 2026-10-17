@@ -1,9 +1,5 @@
 package service
 
-// Metrics integration (Sprint 34, T7): the auto /metrics endpoint and the
-// `Metrics` middleware. Both reach the Metric effect provider through the
-// interpreter's effect stack, so a handle(Metric) override is honored.
-
 import (
 	"context"
 	"net/http"
@@ -15,9 +11,6 @@ import (
 
 const routePatternKey contextKey = "route_pattern"
 
-// metricCall invokes a method on the active Metric provider with the
-// given args. Silently a no-op when no provider is installed — metrics
-// must never take a request down.
 func metricCall(interp *interpreter.Interpreter, method string, args ...interpreter.Value) {
 	provider, ok := interp.ResolveEffectProvider("Metric")
 	if !ok {
@@ -43,15 +36,6 @@ func labelMap(pairs ...string) *interpreter.MapVal {
 	return m
 }
 
-// MetricsMiddleware records requests_total{method,route,status} and
-// request_duration_seconds{method,route} for every request.
-//
-// The route label is ALWAYS the matched route pattern (/users/:id), never
-// the raw path — raw paths mint one series per URL and exhaust the
-// cardinality cap. Unmatched requests are labeled route="unmatched".
-//
-// A panic from an inner handler is recorded as status=500 and re-panicked
-// so an outer Recover middleware still produces the HTTP response.
 func MetricsMiddleware(interp *interpreter.Interpreter) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,15 +67,12 @@ func MetricsMiddleware(interp *interpreter.Interpreter) Middleware {
 	}
 }
 
-// stampRoutePattern records the matched pattern into the holder the
-// Metrics middleware planted, if one is present.
 func stampRoutePattern(r *http.Request, pattern string) {
 	if holder, ok := r.Context().Value(routePatternKey).(*string); ok {
 		*holder = pattern
 	}
 }
 
-// serveMetrics renders the active Metric provider's exposition.
 func serveMetrics(interp *interpreter.Interpreter, w http.ResponseWriter) {
 	provider, ok := interp.ResolveEffectProvider("Metric")
 	if !ok {

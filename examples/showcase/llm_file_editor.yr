@@ -1,22 +1,6 @@
-// LLM File Editor — pure-Yoru equivalent of llm_tools' agent
-//
-// Exercises every primitive added across the FS / schema-fidelity arc:
-//   - tagged-union enum as a tool input (PatchOp lowers to anyOf+kind)
-//   - Path.is_within for sandboxing
-//   - FS.with_session + FS.write_tracked for read-before-edit safety
-//   - Fuzzy.find_replace with indent preservation
-//   - replace_regex for regex find/replace
-//   - Diff.unified for change reporting
-//   - FS.read_bytes / FS.is_binary for safe binary handling
-//
-// `fn main()` drives the tools directly so the demo runs WITHOUT an LLM
-// key. Set ANTHROPIC_API_KEY (or OPENROUTER_API_KEY) and spawn
-// EditorAgent() to drive the same tools from a real model.
 
 let workspace = "/tmp/yoru_editor_workspace"
 
-// User-owned data model. Schema generator emits anyOf with `kind`
-// discriminator (Session 21) so the LLM sees every variant precisely.
 enum PatchOp {
   Fuzzy(old_text: String, new_text: String, count: Int),
   Regex(pattern: String, replacement: String),
@@ -28,7 +12,6 @@ fn within_workspace(path: String) -> Bool effect [Path] {
   Path.is_within(path, workspace)
 }
 
-// ---- Pure functions over content ------------------------------------------
 
 fn apply_op(content: String, op: PatchOp) -> String effect [Fuzzy] {
   match op {
@@ -68,7 +51,6 @@ fn apply_op(content: String, op: PatchOp) -> String effect [Fuzzy] {
   }
 }
 
-// ---- Tools ----------------------------------------------------------------
 
 tool ListWorkspace {
   description: "List files in the workspace, up to depth 2"
@@ -118,9 +100,6 @@ tool ApplyPatches {
     if !within_workspace(i.path) {
       { diff: "", applied: 0, error: "path escapes workspace" }
     } else {
-      // FS.with_session opens a read-before-edit scope: any FS.read
-      // inside records the file's hash, and FS.write_tracked refuses
-      // if the file was never read or has drifted on disk since.
       FS.with_session(fn() => {
         match FS.read(i.path) {
           Err(e) => { diff: "", applied: 0, error: e.kind + ": " + e.message }
@@ -148,7 +127,6 @@ tool ApplyPatches {
   }
 }
 
-// ---- Agent (drives the same tools from an LLM if a key is set) ------------
 
 agent EditorAgent {
   model: "anthropic/claude-sonnet-4.5"
@@ -160,15 +138,8 @@ agent EditorAgent {
   }
 }
 
-// ---- Direct demo (no LLM required) ----------------------------------------
 
-// `effect [Crypto]` is here purely because the binary-guard section
-// below seeds a binary file with Crypto.base64url_decode. Yoru's
-// string lexer has no \xNN / \0 escape, so we can't write raw bytes
-// inline; base64-decoding into a String is the cleanest workaround.
-// Drop the binary section and `Crypto` drops out of this list.
 fn main() effect [Crypto, FS] {
-  // Prepare a workspace and a sample file the agent will edit.
   match FS.mkdir(workspace) {
     Err(e) => println("mkdir failed: " + e.message)
     _ => {}
@@ -188,9 +159,6 @@ fn main() effect [Crypto, FS] {
   println("=== ReadFile ===")
   println(ReadFile.run(path: target))
 
-  // Apply three different patch kinds in one call. The fuzzy patch
-  // matches the haystack at trim_all level (LLM-style flat replacement
-  // gets re-indented to match the call site).
   println("=== ApplyPatches ===")
   let result = ApplyPatches.run(
     path: target,
@@ -216,7 +184,6 @@ fn main() effect [Crypto, FS] {
   }
   println(result.diff)
 
-  // Sandbox boundary: try an escape and confirm the tool refuses.
   println("=== Sandbox guard ===")
   let bad = ApplyPatches.run(
     path: "/etc/passwd",
@@ -224,10 +191,6 @@ fn main() effect [Crypto, FS] {
   )
   println("escape attempt error: " + bad.error)
 
-  // Binary-safety guard: drop bytes that include a UTF-8 lead with no
-  // continuation (the PNG signature). FS.read must refuse it.
-  // (Yoru source has no hex escape, so we round-trip via base64 decode
-  // to get the raw bytes into a String; FS.write writes them verbatim.)
   println("=== Binary guard ===")
   let bin = workspace + "/probe.bin"
   let png_bytes = Crypto.base64url_decode("iVBORw0KGgoAAAANSUhEUg")

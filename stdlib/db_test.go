@@ -8,10 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Group 1: Basic Operations (8 tests)
-// ---------------------------------------------------------------------------
-
 func TestDB_Memory_InsertAndQueryAll(t *testing.T) {
 	d := NewMemoryDriver()
 	_, err := d.Exec("INSERT INTO users (id, name) VALUES (?, ?)", []any{"u1", "Alice"})
@@ -100,10 +96,6 @@ func TestDB_Memory_DeleteAll(t *testing.T) {
 	assert.Len(t, rows, 0)
 }
 
-// ---------------------------------------------------------------------------
-// Group 2: Transactions (4 tests)
-// ---------------------------------------------------------------------------
-
 func TestDB_Memory_Transaction_Commit(t *testing.T) {
 	d := NewMemoryDriver()
 	_, _ = d.Exec("INSERT INTO users (id, name) VALUES (?, ?)", []any{"u1", "Alice"})
@@ -143,7 +135,6 @@ func TestDB_Memory_Transaction_PanicRollback(t *testing.T) {
 
 	_, _ = tx.Exec("INSERT INTO users (id, name) VALUES (?, ?)", []any{"u2", "Bob"})
 
-	// Simulate panic by rolling back (the DBProvider.transaction method would recover and rollback)
 	_ = tx.Rollback()
 
 	rows, _ := d.Query("SELECT * FROM users", nil)
@@ -153,12 +144,10 @@ func TestDB_Memory_Transaction_PanicRollback(t *testing.T) {
 func TestDB_Memory_Transaction_Isolation(t *testing.T) {
 	d := NewMemoryDriver()
 
-	// First txn: insert and commit
 	tx1, _ := d.Begin()
 	_, _ = tx1.Exec("INSERT INTO users (id, name) VALUES (?, ?)", []any{"u1", "Alice"})
 	_ = tx1.Commit()
 
-	// Second txn: should see u1
 	tx2, _ := d.Begin()
 	rows, err := tx2.Query("SELECT * FROM users", nil)
 	require.NoError(t, err)
@@ -166,14 +155,9 @@ func TestDB_Memory_Transaction_Isolation(t *testing.T) {
 	_, _ = tx2.Exec("INSERT INTO users (id, name) VALUES (?, ?)", []any{"u2", "Bob"})
 	_ = tx2.Commit()
 
-	// Main driver should see both
 	rows, _ = d.Query("SELECT * FROM users", nil)
 	assert.Len(t, rows, 2)
 }
-
-// ---------------------------------------------------------------------------
-// Group 3: Placeholder Styles (3 tests)
-// ---------------------------------------------------------------------------
 
 func TestDB_Memory_QuestionMarkPlaceholder(t *testing.T) {
 	d := NewMemoryDriver()
@@ -208,10 +192,6 @@ func TestDB_Memory_MultipleDollarPlaceholders(t *testing.T) {
 	assert.Equal(t, "x", rows[0]["val"])
 	assert.Equal(t, "e", rows[0]["extra"])
 }
-
-// ---------------------------------------------------------------------------
-// Group 4: Yoru Integration (3 tests)
-// ---------------------------------------------------------------------------
 
 func TestDB_Provider_QueryReturnsListVal(t *testing.T) {
 	d := NewMemoryDriver()
@@ -260,13 +240,7 @@ func TestDB_Provider_ExecReturnsIntVal(t *testing.T) {
 	assert.Equal(t, int64(2), iv.V)
 }
 
-// ---------------------------------------------------------------------------
-// Group 5: Edge Cases (2 tests)
-// ---------------------------------------------------------------------------
-
 func TestDB_Provider_UnsupportedQueryError(t *testing.T) {
-	// Driver failures surface as Result.Err (Sprint 34 conformance
-	// taxonomy), never as a Go error that would panic the interpreter.
 	d := NewMemoryDriver()
 	p := NewDBProvider(d)
 	methods := p.Methods()

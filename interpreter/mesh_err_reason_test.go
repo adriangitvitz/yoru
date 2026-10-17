@@ -7,12 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// MeshError reason propagation (found in the agent-to-agent debugging
-// showcase): propagateAsMeshErr read the Error object's "reason" field,
-// but the canonical Error shape uses "message" — so every propagated
-// mesh error had an empty reason. The fix reads "message" (falling back
-// to "reason" for safety).
-
 func TestMeshErr_PropagatesMessageAsReason(t *testing.T) {
 	errVal := makeErrResultWithFields("agent_error",
 		"agent exceeded max_turns (4)",
@@ -41,10 +35,8 @@ func TestMeshErr_PropagatesMessageAsReason(t *testing.T) {
 }
 
 func TestMeshErr_LegacyReasonField_StillRead(t *testing.T) {
-	// An Error object that (historically) used "reason" directly.
 	errVal := makeErrResultWithFields("circuit_open", "ctx",
 		errField{"reason", &StringVal{V: "breaker open"}})
-	// Overwrite message so the legacy field is the meaningful one.
 	errVal.Fields["error"].(*ObjectVal).Fields["message"] = &StringVal{V: ""}
 
 	out := propagateAsMeshErr(1, "Draftsman", errVal)

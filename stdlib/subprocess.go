@@ -11,31 +11,12 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// SubprocessProvider implements the Subprocess effect namespace.
-// Wraps os/exec to give Yoru code a controlled way to spawn external
-// binaries. Returns an object {stdout, stderr, exit_code} on completion
-// (even non-zero exit), and Result.Err on spawn/IO failure or timeout.
-//
-// Two methods:
-//
-//	Subprocess.run(cmd, args, stdin?, timeout_ms?)
-//	Subprocess.run_simple(cmd, args)   // convenience: empty stdin, default timeout
-//
-// The cmd argument is looked up via PATH; absolute paths are honored as-is.
-// No shell — args are passed directly to execve, no quoting required.
 type SubprocessProvider struct {
-	// DefaultTimeout applies when the caller does not pass one. Keeps
-	// stray subprocesses from hanging a long-running Yoru service.
 	DefaultTimeout time.Duration
 
-	// MaxOutputBytes caps stdout/stderr to keep memory bounded when an
-	// agent spawns something noisy. Output beyond the cap is truncated
-	// and a "...[truncated]" marker is appended.
 	MaxOutputBytes int
 }
 
-// NewSubprocessProvider returns a provider with sensible defaults: a
-// 60-second timeout per call and a 16 MiB stdout/stderr cap.
 func NewSubprocessProvider() *SubprocessProvider {
 	return &SubprocessProvider{
 		DefaultTimeout: 60 * time.Second,
@@ -117,8 +98,6 @@ func (p *SubprocessProvider) exec(cmd string, args []string, stdin string, timeo
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			exitCode = int64(exitErr.ExitCode())
 		} else {
-			// Spawn failure (not-found, permission-denied, etc.) is a
-			// hard error — the program did not run at all.
 			return subprocessErr("subprocess_spawn_failed", err.Error())
 		}
 	}

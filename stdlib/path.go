@@ -9,9 +9,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// PathProvider implements the Path effect namespace. Pure path
-// manipulation; no IO except the symlink resolution inside `resolve`
-// (which falls back to lexical cleanup when the target doesn't exist).
 type PathProvider struct{}
 
 func (p *PathProvider) EffectName() string { return "Path" }
@@ -55,9 +52,6 @@ func (p *PathProvider) resolve(args []interpreter.Value) (interpreter.Value, err
 	if err != nil {
 		return pathErr("path_io", err.Error()), nil
 	}
-	// EvalSymlinks fails on non-existent paths; we still want an absolute
-	// path back for "I'm about to create this" use cases. Treat the
-	// symlink resolution as best-effort.
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = real
 	}
@@ -88,9 +82,6 @@ func (p *PathProvider) extname(args []interpreter.Value) (interpreter.Value, err
 	return &interpreter.StringVal{V: filepath.Ext(path)}, nil
 }
 
-// isWithin answers: after resolving both paths (symlinks + ..), is
-// `child` equal to or nested under `parent`? Returns Bool — sandbox
-// callers wrap this in their own error if they prefer Result.
 func (p *PathProvider) isWithin(args []interpreter.Value) (interpreter.Value, error) {
 	child, parent, err := twoStringArgs(args, "Path.is_within(child, parent)")
 	if err != nil {
@@ -114,12 +105,6 @@ func (p *PathProvider) isWithin(args []interpreter.Value) (interpreter.Value, er
 	return &interpreter.BoolVal{V: true}, nil
 }
 
-// resolveForCompare returns an absolute, symlink-resolved path. When
-// the target doesn't exist, walks up to the longest existing ancestor,
-// resolves *that*, and reattaches the missing tail. This makes "I'm
-// about to create child X" work correctly on systems where a parent
-// directory is itself a symlink (e.g. macOS /tmp → /private/tmp), while
-// still defeating `..` escapes via filepath.Abs's lexical cleanup.
 func resolveForCompare(p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {

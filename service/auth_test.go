@@ -14,10 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 func loadAuthInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	authSrc, err := os.ReadFile("auth.yr")
@@ -46,10 +42,6 @@ func callYoruFn(t *testing.T, interp *interpreter.Interpreter, fnName string, ar
 	return result
 }
 
-// ---------------------------------------------------------------------------
-// JWT AUTH TESTS (Tests 31-39)
-// ---------------------------------------------------------------------------
-
 func TestJWT_Sign_ThreeParts(t *testing.T) {
 	interp := loadAuthInterp(t)
 	token := callYoruFn(t, interp, "jwt_make", map[string]interpreter.Value{
@@ -76,14 +68,12 @@ func TestJWT_Sign_HeaderDecodesCorrectly(t *testing.T) {
 	s := token.(*interpreter.StringVal).V
 	parts := strings.Split(s, ".")
 
-	// Decode header using Crypto.base64url_decode through the interpreter
 	cryptoProvider := &stdlib.CryptoProvider{}
 	decodeFn := cryptoProvider.Methods()["base64url_decode"].(*interpreter.BuiltinVal)
 	decoded, err := decodeFn.Fn([]interpreter.Value{&interpreter.StringVal{V: parts[0]}})
 	require.NoError(t, err)
 	headerJSON := decoded.(*interpreter.StringVal).V
 
-	// Parse header JSON
 	jsonProvider := &stdlib.JSONProvider{}
 	decodJSONFn := jsonProvider.Methods()["decode"].(*interpreter.BuiltinVal)
 	headerVal, err := decodJSONFn.Fn([]interpreter.Value{&interpreter.StringVal{V: headerJSON}})
@@ -105,7 +95,6 @@ func TestJWT_Sign_PayloadHasClaims(t *testing.T) {
 	s := token.(*interpreter.StringVal).V
 	parts := strings.Split(s, ".")
 
-	// Decode payload
 	cryptoProvider := &stdlib.CryptoProvider{}
 	decodeFn := cryptoProvider.Methods()["base64url_decode"].(*interpreter.BuiltinVal)
 	decoded, err := decodeFn.Fn([]interpreter.Value{&interpreter.StringVal{V: parts[1]}})
@@ -128,7 +117,6 @@ func TestJWT_Verify_ValidToken(t *testing.T) {
 	interp := loadAuthInterp(t)
 	secret := "test-secret-valid"
 
-	// Sign
 	token := callYoruFn(t, interp, "jwt_make", map[string]interpreter.Value{
 		"sub":         &interpreter.StringVal{V: "u1"},
 		"email":       &interpreter.StringVal{V: "a@b.com"},
@@ -137,7 +125,6 @@ func TestJWT_Verify_ValidToken(t *testing.T) {
 		"ttl_seconds": &interpreter.IntVal{V: 3600},
 	})
 
-	// Verify
 	result := callYoruFn(t, interp, "jwt_verify", map[string]interpreter.Value{
 		"token":  token,
 		"secret": &interpreter.StringVal{V: secret},
@@ -182,7 +169,6 @@ func TestJWT_Verify_TamperedPayload(t *testing.T) {
 		"ttl_seconds": &interpreter.IntVal{V: 3600},
 	})
 
-	// Tamper with the payload (change one char)
 	s := token.(*interpreter.StringVal).V
 	parts := strings.Split(s, ".")
 	if len(parts[1]) > 0 {

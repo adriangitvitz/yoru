@@ -14,22 +14,12 @@ import (
 	"github.com/adriangitvitz/yoru/tool"
 )
 
-// ChatTimeout bounds how long agent_ref.chat(prompt) will wait for the
-// reasoning loop to produce a reply. Distinct from AskTimeout (5s) because
-// LLM calls — especially multi-turn tool-use loops — routinely exceed
-// actor-message latencies by an order of magnitude. Exposed as a var so
-// production code or tests can tune it.
 var ChatTimeout = 120 * time.Second
 
-// SetLLMClient injects the LLMClient used by agents spawned by this
-// interpreter. Tests use this with MockLLMClient; production wires in
-// an AnthropicClient.
 func (interp *Interpreter) SetLLMClient(client agent.LLMClient) {
 	interp.llmClient = client
 }
 
-// evalAgentChat sends a Chat message to an agent ref and blocks until the
-// agent replies. Bounded by AskTimeout to prevent runaway LLM calls.
 func (interp *Interpreter) evalAgentChat(ref *ActorRef, callArgs []parser.CallArg) Value {
 	if len(callArgs) == 0 {
 		return makeErrResult("chat_bad_args", "chat() requires a prompt argument")
@@ -49,10 +39,6 @@ func (interp *Interpreter) evalAgentChat(ref *ActorRef, callArgs []parser.CallAr
 	timeout := interp.effectiveChatTimeout(ref)
 	select {
 	case result := <-replyCh:
-		// Wrap success in Result.Ok so .chat presents the same symmetric
-		// shape as .ask (Tier 2.5). If the agent itself surfaced a
-		// Result (e.g. agent_error, llm_not_configured) pass it through
-		// without double-wrapping.
 		if ev, isResult := result.(*EnumVal); isResult && ev.TypeName == "Result" {
 			return ev
 		}
@@ -62,11 +48,6 @@ func (interp *Interpreter) evalAgentChat(ref *ActorRef, callArgs []parser.CallAr
 	}
 }
 
-// effectiveChatTimeout returns the per-spawn ChatTimeout. When the
-// spawn target declares an approval block (Session 31), the timeout is
-// bumped by approval.TimeoutMs so a chat blocked on approval doesn't
-// hit ChatTimeout before the approval channel even finishes waiting.
-// Agents without approval keep the package default (120s).
 func (interp *Interpreter) effectiveChatTimeout(ref *ActorRef) time.Duration {
 	base := ChatTimeout
 	if decl, ok := interp.agentDecls[ref.Name]; ok && decl.Approval != nil {
@@ -75,16 +56,10 @@ func (interp *Interpreter) effectiveChatTimeout(ref *ActorRef) time.Duration {
 	return base
 }
 
-// spawnAgent starts a goroutine that runs the agent's reasoning loop in
-// response to chat messages. Returns an ActorRef that the caller can
-// invoke `.chat(prompt)` on. The unsupervised form has no crash callback;
-// see spawnSupervisedAgent for the supervised variant.
 func (interp *Interpreter) spawnAgent(decl *parser.AgentDecl) Value {
 	return interp.spawnAgentWithCrash(decl, nil)
 }
 
-// spawnSupervisedAgent is the supervised variant: panics inside the agent's
-// reasoning loop trigger the onCrash callback so a Supervisor can restart.
 func (interp *Interpreter) spawnSupervisedAgent(decl *parser.AgentDecl, onCrash func(ref *ActorRef, reason string)) *ActorRef {
 	v := interp.spawnAgentWithCrash(decl, onCrash)
 	if ref, ok := v.(*ActorRef); ok {
@@ -431,8 +406,6 @@ func applyTimeoutPolicy(policy, reason string) agent.ApprovalDecision {
 	return agent.ApprovalDecision{Allow: false, Reason: reason}
 }
 
-// getOrCreateBreaker returns the breaker for decl, lazily constructing
-// it on first request. Safe for concurrent spawn calls.
 func (interp *Interpreter) getOrCreateBreaker(decl *parser.AgentDecl) *circuitBreaker {
 	interp.circuitMu.Lock()
 	defer interp.circuitMu.Unlock()
@@ -451,9 +424,6 @@ func (interp *Interpreter) getOrCreateBreaker(decl *parser.AgentDecl) *circuitBr
 	return b
 }
 
-// yoruTypeToJSONType maps a Yoru type expression to a JSON Schema type
-// string. Best-effort — falls back to "string" for unknown shapes since
-// the LLM treats descriptions as primary signal anyway.
 func yoruTypeToJSONType(yoruType string) string {
 	switch yoruType {
 	case "Int":
@@ -614,10 +584,6 @@ func runAgent(
 	}
 }
 
-// makeDegradedValue wraps a successful fallback reply in a Degraded
-// ObjectVal so callers can detect they're on the safe path via the
-// `degraded(value)` builtin. fromAgent is the *primary* agent name —
-// the one whose breaker was open.
 func makeDegradedValue(reply Value, fromAgent string) Value {
 	return makeOkResult(&ObjectVal{
 		TypeName: "Degraded",
@@ -629,11 +595,6 @@ func makeDegradedValue(reply Value, fromAgent string) Value {
 	})
 }
 
-// jsonToOutputObject parses validated agent JSON into a typed ObjectVal
-// (TypeName = "<AgentName>.Output") so handlers can `r.field` directly
-// without a JSON.decode dance. Fields not declared in the output block
-// are still carried through — the validator enforced required ones,
-// extras are best-effort metadata.
 func jsonToOutputObject(jsonText, agentName string, outputs []parser.Field) (*ObjectVal, error) {
 	var raw map[string]any
 	if err := json.Unmarshal([]byte(jsonText), &raw); err != nil {
@@ -646,7 +607,6 @@ func jsonToOutputObject(jsonText, agentName string, outputs []parser.Field) (*Ob
 	return &ObjectVal{TypeName: agentName + ".Output", Fields: fields}, nil
 }
 
-// jsonValueToYoruValue maps a parsed JSON value into the closest Yoru Value.
 func jsonValueToYoruValue(v any) Value {
 	switch x := v.(type) {
 	case string:

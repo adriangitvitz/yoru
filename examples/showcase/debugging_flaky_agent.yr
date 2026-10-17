@@ -1,23 +1,3 @@
-// Debugging showcase — a deliberately flaky agent whose failure is
-// diagnosed with the full observability surface: agent traces, LLM wire
-// dump, audit trail, and match-on-Err-only error handling.
-//
-// The tool's permission capability is NOT granted at the call site, so
-// the run produces a capability_denied Result.Err. The script matches on
-// Err alone (the canonical pattern) and prints a diagnosis.
-//
-// Run with everything on:
-//   OPENROUTER_API_KEY=... \
-//   YORU_AGENT_DEBUG=1 \
-//   YORU_LLM_DEBUG=/tmp/yoru_wire.jsonl \
-//   YORU_AUDIT=debug-demo \
-//   YORU_AUDIT_FILE=/tmp/yoru_trail.jsonl \
-//   go run ./cmd/yoru run examples/showcase/debugging_flaky_agent.yr
-//
-// Then inspect what happened:
-//   yoru audit verify /tmp/yoru_trail.jsonl
-//   yoru audit show /tmp/yoru_trail.jsonl
-//   jq -r '.direction' /tmp/yoru_wire.jsonl | uniq -c
 
 capability admin {}
 

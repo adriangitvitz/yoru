@@ -9,16 +9,11 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// Value is the interface all runtime values implement.
 type Value interface {
 	Type() string
 	Inspect() string
 	Equals(other Value) bool
 }
-
-// ---------------------------------------------------------------------------
-// Primitives
-// ---------------------------------------------------------------------------
 
 type IntVal struct {
 	V int64
@@ -76,16 +71,11 @@ func (v *BoolVal) Equals(o Value) bool {
 	return false
 }
 
-// NilVal represents the nil value.
 type NilVal struct{}
 
 func (v *NilVal) Type() string        { return "Nil" }
 func (v *NilVal) Inspect() string     { return "nil" }
 func (v *NilVal) Equals(o Value) bool { _, ok := o.(*NilVal); return ok }
-
-// ---------------------------------------------------------------------------
-// Collections
-// ---------------------------------------------------------------------------
 
 type ListVal struct {
 	Elements []Value
@@ -150,10 +140,6 @@ func (v *ObjectVal) Equals(o Value) bool {
 	return true
 }
 
-// ---------------------------------------------------------------------------
-// Enum
-// ---------------------------------------------------------------------------
-
 type EnumVal struct {
 	TypeName string
 	Variant  string
@@ -181,10 +167,6 @@ func (v *EnumVal) Equals(o Value) bool {
 	return true
 }
 
-// ---------------------------------------------------------------------------
-// Callables
-// ---------------------------------------------------------------------------
-
 type FunctionVal struct {
 	Name    string
 	Params  []parser.Param
@@ -209,11 +191,6 @@ func (v *BuiltinVal) Type() string        { return "Builtin" }
 func (v *BuiltinVal) Inspect() string     { return "<builtin " + v.Name + ">" }
 func (v *BuiltinVal) Equals(o Value) bool { return v == o }
 
-// ---------------------------------------------------------------------------
-// Actor
-// ---------------------------------------------------------------------------
-
-// ActorRef is a handle to a running actor goroutine.
 type ActorRef struct {
 	Name    string
 	Mailbox chan ActorMessage
@@ -224,19 +201,6 @@ func (v *ActorRef) Type() string        { return "Actor" }
 func (v *ActorRef) Inspect() string     { return "<actor " + v.Name + ">" }
 func (v *ActorRef) Equals(o Value) bool { return v == o }
 
-// ---------------------------------------------------------------------------
-// Tool (first-class tool reference)
-// ---------------------------------------------------------------------------
-
-// ToolVal is the runtime representation of a bare `tool` declaration
-// reference. Lets users pass tools as function args, store them in lists
-// or maps, build dispatchers and middleware/decorators — all while
-// keeping the existing `Foo.run(...)` / `Foo.schema()` call shapes
-// (which now dispatch as methods on the ToolVal).
-//
-// The interpreter handle is needed so .run() can resolve the tool's
-// body and apply capability checks against the interp's capability
-// stack. Without it the value would only carry metadata.
 type ToolVal struct {
 	Name   string
 	interp *Interpreter
@@ -249,17 +213,9 @@ func (v *ToolVal) Equals(o Value) bool {
 	return ok && other.Name == v.Name
 }
 
-// ---------------------------------------------------------------------------
-// Supervisor (Yoru-facing handle around interpreter.Supervisor)
-// ---------------------------------------------------------------------------
-
-// SupervisorVal wraps a *Supervisor so user code can hold it as a value,
-// call .start() / .stop() / .children() / .add_child(name), and pass it
-// around like any other Yoru reference. Method dispatch lives in
-// evalCall's method-name switch.
 type SupervisorVal struct {
 	Sup        *Supervisor
-	ChildNames []string // names of declared children in declaration order
+	ChildNames []string
 	interp     *Interpreter
 }
 
@@ -267,11 +223,6 @@ func (v *SupervisorVal) Type() string        { return "Supervisor" }
 func (v *SupervisorVal) Inspect() string     { return "<supervisor>" }
 func (v *SupervisorVal) Equals(o Value) bool { return v == o }
 
-// ---------------------------------------------------------------------------
-// Effect
-// ---------------------------------------------------------------------------
-
-// EffectNamespaceVal is a sentinel value representing an effect namespace (HTTP, DB, etc.).
 type EffectNamespaceVal struct {
 	Name string
 }
@@ -280,20 +231,10 @@ func (v *EffectNamespaceVal) Type() string        { return "EffectNamespace" }
 func (v *EffectNamespaceVal) Inspect() string     { return "<effect " + v.Name + ">" }
 func (v *EffectNamespaceVal) Equals(o Value) bool { return false }
 
-// ---------------------------------------------------------------------------
-// Error construction helpers
-// ---------------------------------------------------------------------------
-
-// makeErrResult constructs a Result.Err enum value wrapping a structured error
-// MakeErrResult is the exported alias for stdlib providers to construct
-// the canonical Result.Err shape without re-implementing it.
 func MakeErrResult(kind, message string) *EnumVal {
 	return makeErrResult(kind, message)
 }
 
-// makeOkResult wraps any value as Result.Ok(value). Use whenever a callsite
-// needs to return a symmetric Result enum — `.ask`'s reply path is the
-// canonical user, but downstream effects can adopt the same shape.
 func makeOkResult(v Value) *EnumVal {
 	return &EnumVal{
 		TypeName: "Result",
@@ -302,29 +243,19 @@ func makeOkResult(v Value) *EnumVal {
 	}
 }
 
-// MakeOkResult is the exported alias for stdlib providers / external Go
-// callers that want to construct a canonical Result.Ok payload.
 func MakeOkResult(v Value) *EnumVal {
 	return makeOkResult(v)
 }
 
-// object { kind: String, message: String }. This is the canonical way to surface
-// runtime failures (div-by-zero, actor timeout, OOB index) as Yoru values that
-// the ? and ?? operators can handle.
 func makeErrResult(kind, message string) *EnumVal {
 	return makeErrResultWithFields(kind, message)
 }
 
-// errField is one optional context field attached to an Error object
-// (agent-observability, D5): e.g. turns, attempt, tool. Additive — the
-// canonical kind/message pair is always present.
 type errField struct {
 	Name  string
 	Value Value
 }
 
-// makeErrResultWithFields constructs a Result.Err whose Error object
-// carries kind + message plus any extra context fields.
 func makeErrResultWithFields(kind, message string, fields ...errField) *EnumVal {
 	errObj := &ObjectVal{
 		TypeName: "Error",
@@ -345,12 +276,6 @@ func makeErrResultWithFields(kind, message string, fields ...errField) *EnumVal 
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Internal signals
-// ---------------------------------------------------------------------------
-
-// ReturnSignal is an unwinding value used for return statements.
-// It is NOT a normal value — it propagates up until caught by a function call boundary.
 type ReturnSignal struct {
 	Value Value
 }
@@ -359,25 +284,18 @@ func (v *ReturnSignal) Type() string        { return "ReturnSignal" }
 func (v *ReturnSignal) Inspect() string     { return "<return " + v.Value.Inspect() + ">" }
 func (v *ReturnSignal) Equals(o Value) bool { return false }
 
-// BreakSignal unwinds out of the innermost enclosing loop.
 type BreakSignal struct{}
 
 func (b *BreakSignal) Type() string        { return "BreakSignal" }
 func (b *BreakSignal) Inspect() string     { return "<break>" }
 func (b *BreakSignal) Equals(o Value) bool { return false }
 
-// ContinueSignal skips to the next iteration of the innermost enclosing loop.
 type ContinueSignal struct{}
 
 func (c *ContinueSignal) Type() string        { return "ContinueSignal" }
 func (c *ContinueSignal) Inspect() string     { return "<continue>" }
 func (c *ContinueSignal) Equals(o Value) bool { return false }
 
-// ---------------------------------------------------------------------------
-// HTTP Response
-// ---------------------------------------------------------------------------
-
-// ResponseVal represents an HTTP response with status code and body.
 type ResponseVal struct {
 	Status int
 	Body   Value
@@ -394,10 +312,6 @@ func (v *ResponseVal) Equals(o Value) bool {
 	}
 	return v.Status == ov.Status && v.Body.Equals(ov.Body)
 }
-
-// ---------------------------------------------------------------------------
-// Bytes
-// ---------------------------------------------------------------------------
 
 type BytesVal struct {
 	V []byte
@@ -419,7 +333,6 @@ func (v *BytesVal) Equals(o Value) bool {
 	return true
 }
 
-// ToHex returns the hex-encoded string.
 func (v *BytesVal) ToHex() string { return hex.EncodeToString(v.V) }
 
 type TokenVal struct{ V string }
@@ -439,10 +352,6 @@ func (v *SecretVal) Equals(o Value) bool {
 	ov, ok := o.(*SecretVal)
 	return ok && v.V == ov.V
 }
-
-// ---------------------------------------------------------------------------
-// Map
-// ---------------------------------------------------------------------------
 
 type MapVal struct {
 	Entries map[string]Value

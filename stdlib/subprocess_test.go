@@ -9,15 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Subprocess Effect Provider
-//
-// Subprocess.run(cmd, args, stdin?, timeout_ms?) returns
-// SubprocessResult { stdout, stderr, exit_code } on completion (even when
-// the child exits non-zero). Spawn failure (not-found), bad arguments, and
-// timeout return Result.Err with a stable `kind`.
-// ---------------------------------------------------------------------------
-
 func newSubprocessInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -48,7 +39,6 @@ func Test_Subprocess_Run_EchoesStdoutAndZeroExit(t *testing.T) {
 
 func Test_Subprocess_Run_CapturesStderrAndNonZeroExit(t *testing.T) {
 	interp := newSubprocessInterp(t)
-	// `sh -c 'echo err 1>&2; exit 2'` — emits to stderr, exits 2.
 	res := evalRaw(t, interp, `Subprocess.run("/bin/sh", ["-c", "echo bang 1>&2; exit 2"])`)
 	stderr := subprocessResultField(t, res, "stderr").(*interpreter.StringVal).V
 	exit := subprocessResultField(t, res, "exit_code").(*interpreter.IntVal).V
@@ -71,7 +61,6 @@ func Test_Subprocess_Run_NotFoundReturnsResultErr(t *testing.T) {
 
 func Test_Subprocess_Run_TimeoutReturnsResultErr(t *testing.T) {
 	interp := newSubprocessInterp(t)
-	// timeout_ms = 200, child sleeps 5s → should kill and return timeout
 	res := evalRaw(t, interp, `Subprocess.run("/bin/sleep", ["5"], "", 200)`)
 	assertErrResult(t, res, "subprocess_timeout")
 }

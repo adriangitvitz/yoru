@@ -1,10 +1,5 @@
 package stdlib
 
-// Metric effect provider tests (Sprint 34, T6). The Prometheus text
-// exposition output is golden-string tested — the format IS the API.
-// Concurrency tests are the heart of this provider: a metrics registry
-// that loses increments under load is worse than no metrics at all.
-
 import (
 	"fmt"
 	"sync"
@@ -65,8 +60,6 @@ Metric.expose()
 
 func TestMetric_Histogram_BucketsSumCount_GoldenFormat(t *testing.T) {
 	interp, _ := metricInterp(t)
-	// Binary-exact observations (0.25, 0.5, 20.0) keep the _sum line
-	// deterministic — float-dust would make the golden string flaky.
 	v := evalLast(t, interp, `
 Metric.observe("latency_seconds", 0.25)
 Metric.observe("latency_seconds", 0.5)
@@ -154,7 +147,6 @@ Metric.inc("burst", Map.of("id", "d"))
 	v := evalLast(t, interp, src)
 	assert.Equal(t, "metric_cardinality_exceeded", resultErrKind(t, v))
 
-	// Existing series keep working — only NEW series are refused.
 	v = evalLast(t, interp, `Metric.inc("burst", Map.of("id", "a"))`)
 	_, isErr := v.(*interpreter.EnumVal)
 	assert.False(t, isErr && v.(*interpreter.EnumVal).Variant == "Err",
@@ -233,8 +225,6 @@ Metric.expose()
 }
 
 func TestMetric_HandleSwap_MockProviderReceivesCalls(t *testing.T) {
-	// Effect-testing parity: handle(Metric) swaps the provider, same as
-	// Log/HTTP/DB. The mock records calls instead of aggregating.
 	interp, _ := metricInterp(t)
 	v := evalLast(t, interp, `
 let recorded = handle(Metric) {

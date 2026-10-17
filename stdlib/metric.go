@@ -1,17 +1,5 @@
 package stdlib
 
-// MetricProvider implements the Metric effect namespace (Sprint 34, T6):
-// counters, gauges, and histograms with Prometheus text exposition.
-//
-//	Metric.inc(name)                  — counter +1
-//	Metric.inc(name, labels)          — labeled counter +1
-//	Metric.gauge_set(name, v, labels?) — gauge set
-//	Metric.observe(name, v, labels?)  — histogram observation
-//	Metric.expose() -> String         — Prometheus text format
-//
-// The exposition output is deterministic (names and series sorted) and
-// byte-pinned by tests: the format is API. Zero external dependencies.
-
 import (
 	"fmt"
 	"regexp"
@@ -23,11 +11,8 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// DefaultMaxSeriesPerMetric guards against the classic unbounded-label
-// production incident: one metric exploding into millions of series.
 const DefaultMaxSeriesPerMetric = 1000
 
-// defBuckets are the Prometheus default histogram buckets.
 var defBuckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}
 
 var (
@@ -37,20 +22,19 @@ var (
 
 type metricSeries struct {
 	labels map[string]string
-	value  float64  // counter / gauge
-	counts []uint64 // histogram: per-bucket (non-cumulative)
-	inf    uint64   // histogram: observations above the last bucket
+	value  float64
+	counts []uint64
+	inf    uint64
 	sum    float64
 	count  uint64
 }
 
 type metricFamily struct {
-	kind      string // "counter" | "gauge" | "histogram"
+	kind      string
 	labelKeys []string
 	series    map[string]*metricSeries
 }
 
-// MetricProvider is safe for concurrent use from any number of actors.
 type MetricProvider struct {
 	mu                 sync.Mutex
 	families           map[string]*metricFamily
@@ -70,7 +54,6 @@ func metricErr(kind, message string) interpreter.Value {
 	return interpreter.MakeErrResult(kind, message)
 }
 
-// parseLabels validates and extracts an optional labels Map argument.
 func parseLabels(args []interpreter.Value, idx int) (map[string]string, interpreter.Value) {
 	if len(args) <= idx {
 		return nil, nil
@@ -106,9 +89,6 @@ func numArg(v interpreter.Value) (float64, bool) {
 	return 0, false
 }
 
-// record locates (or creates) the series for name+labels under kind,
-// enforcing name validity, kind/label-key consistency, and the
-// cardinality cap. Returns an error VALUE (Result.Err), not a Go error.
 func (p *MetricProvider) record(kind, name string, labels map[string]string, apply func(*metricSeries)) interpreter.Value {
 	if !reMetricName.MatchString(name) {
 		return metricErr("metric_invalid_name", "invalid metric name: "+name)
@@ -244,9 +224,6 @@ func (p *MetricProvider) Methods() map[string]interpreter.Value {
 	}
 }
 
-// Expose renders the registry in Prometheus text exposition format,
-// deterministically sorted. Exported so the service /metrics endpoint
-// (T7) can scrape without going through the interpreter.
 func (p *MetricProvider) Expose() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -294,20 +271,15 @@ func (p *MetricProvider) Expose() string {
 	return b.String()
 }
 
-// labelString renders {k="v",...} with keys in registration order plus an
-// optional extra label (le for histogram buckets). Empty → "".
 func labelString(keys []string, labels map[string]string, extraKey, extraVal string) string {
 	if len(keys) == 0 && extraKey == "" {
 		return ""
 	}
 	var parts []string
 	for _, k := range keys {
-		// %q escapes backslash, quote, and newline — exactly the
-		// exposition format's label escaping rules.
 		parts = append(parts, fmt.Sprintf("%s=%q", k, labels[k]))
 	}
 	if extraKey != "" {
-		// Bucket bounds are pre-formatted (no escaping needed).
 		parts = append(parts, extraKey+`="`+extraVal+`"`)
 	}
 	return "{" + strings.Join(parts, ",") + "}"

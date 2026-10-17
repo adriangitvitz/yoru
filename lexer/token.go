@@ -1,22 +1,18 @@
 package lexer
 
-// TokenType is a string for readable test output.
 type TokenType string
 
 const (
-	// Special
 	ILLEGAL TokenType = "ILLEGAL"
 	EOF     TokenType = "EOF"
 	NEWLINE TokenType = "NEWLINE"
 
-	// Identifiers and literals
 	IDENT        TokenType = "IDENT"
 	INT_LIT      TokenType = "INT_LIT"
 	FLOAT_LIT    TokenType = "FLOAT_LIT"
 	STRING_LIT   TokenType = "STRING_LIT"
-	DURATION_LIT TokenType = "DURATION_LIT" // e.g. 60s, 500ms, 1.5h
+	DURATION_LIT TokenType = "DURATION_LIT"
 
-	// Keywords — structural
 	OBJECT    TokenType = "OBJECT"
 	BLUEPRINT TokenType = "BLUEPRINT"
 	ACTOR     TokenType = "ACTOR"
@@ -32,7 +28,6 @@ const (
 	HANDLE    TokenType = "HANDLE"
 	FLOW      TokenType = "FLOW"
 
-	// Keywords — functions and bindings
 	FN     TokenType = "FN"
 	LET    TokenType = "LET"
 	MUT    TokenType = "MUT"
@@ -40,14 +35,12 @@ const (
 	ENUM   TokenType = "ENUM"
 	UNION  TokenType = "UNION"
 
-	// Keywords — concurrency
 	SPAWN   TokenType = "SPAWN"
 	RECEIVE TokenType = "RECEIVE"
 	SEND    TokenType = "SEND"
 	EMIT    TokenType = "EMIT"
 	YIELD   TokenType = "YIELD"
 
-	// Keywords — control flow
 	MATCH    TokenType = "MATCH"
 	IF       TokenType = "IF"
 	ELSE     TokenType = "ELSE"
@@ -59,23 +52,19 @@ const (
 	BREAK    TokenType = "BREAK"
 	CONTINUE TokenType = "CONTINUE"
 
-	// Keywords — modules
 	IMPORT TokenType = "IMPORT"
 	EXPORT TokenType = "EXPORT"
 	USE    TokenType = "USE"
 	WHERE  TokenType = "WHERE"
 	WITH   TokenType = "WITH"
 
-	// Keywords — literals
 	TRUE  TokenType = "TRUE"
 	FALSE TokenType = "FALSE"
 	NIL   TokenType = "NIL"
 
-	// Keywords — self/super
 	SELF  TokenType = "SELF"
 	SUPER TokenType = "SUPER"
 
-	// Keywords — reference capabilities
 	ISO TokenType = "ISO"
 	TRN TokenType = "TRN"
 	REF TokenType = "REF"
@@ -83,7 +72,6 @@ const (
 	BOX TokenType = "BOX"
 	TAG TokenType = "TAG"
 
-	// Keywords — pipeline
 	STREAM    TokenType = "STREAM"
 	PARTITION TokenType = "PARTITION"
 	MERGE     TokenType = "MERGE"
@@ -92,30 +80,25 @@ const (
 	SOURCE    TokenType = "SOURCE"
 	TRANSFORM TokenType = "TRANSFORM"
 
-	// Keywords — composition
 	DELEGATE TokenType = "DELEGATE"
 
-	// Keywords — reserved for future
 	ASYNC TokenType = "ASYNC"
 	AWAIT TokenType = "AWAIT"
 
-	// Operators
-	ARROW           TokenType = "ARROW"           // ->
-	FAT_ARROW       TokenType = "FAT_ARROW"       // =>
-	PIPE_FORWARD    TokenType = "PIPE_FORWARD"     // |>
-	SEND_OP         TokenType = "SEND_OP"          // <-
-	QUESTION        TokenType = "QUESTION"         // ?
-	DOUBLE_QUESTION TokenType = "DOUBLE_QUESTION"  // ??
-	SPREAD          TokenType = "SPREAD"           // ...
+	ARROW           TokenType = "ARROW"
+	FAT_ARROW       TokenType = "FAT_ARROW"
+	PIPE_FORWARD    TokenType = "PIPE_FORWARD"
+	SEND_OP         TokenType = "SEND_OP"
+	QUESTION        TokenType = "QUESTION"
+	DOUBLE_QUESTION TokenType = "DOUBLE_QUESTION"
+	SPREAD          TokenType = "SPREAD"
 
-	// Arithmetic
 	PLUS    TokenType = "PLUS"
 	MINUS   TokenType = "MINUS"
 	STAR    TokenType = "STAR"
 	SLASH   TokenType = "SLASH"
 	PERCENT TokenType = "PERCENT"
 
-	// Comparison
 	EQ  TokenType = "EQ"
 	NEQ TokenType = "NEQ"
 	LT  TokenType = "LT"
@@ -123,17 +106,14 @@ const (
 	LTE TokenType = "LTE"
 	GTE TokenType = "GTE"
 
-	// Logical
 	AND  TokenType = "AND"
 	OR   TokenType = "OR"
 	BANG TokenType = "BANG"
 
-	// Assignment
-	ASSIGN       TokenType = "ASSIGN"       // =
-	PLUS_ASSIGN  TokenType = "PLUS_ASSIGN"  // +=
-	MINUS_ASSIGN TokenType = "MINUS_ASSIGN" // -=
+	ASSIGN       TokenType = "ASSIGN"
+	PLUS_ASSIGN  TokenType = "PLUS_ASSIGN"
+	MINUS_ASSIGN TokenType = "MINUS_ASSIGN"
 
-	// Delimiters
 	LPAREN   TokenType = "LPAREN"
 	RPAREN   TokenType = "RPAREN"
 	LBRACE   TokenType = "LBRACE"
@@ -145,11 +125,9 @@ const (
 	SEMICOLON TokenType = "SEMICOLON"
 	DOT      TokenType = "DOT"
 
-	// Annotation
 	AT TokenType = "AT"
 )
 
-// Token represents a lexed token with position info.
 type Token struct {
 	Type    TokenType
 	Literal string
@@ -157,7 +135,6 @@ type Token struct {
 	Col     int
 }
 
-// keywords maps keyword strings to their token types.
 var keywords = map[string]TokenType{
 	"object":    OBJECT,
 	"blueprint": BLUEPRINT,
@@ -222,7 +199,6 @@ var keywords = map[string]TokenType{
 	"await":     AWAIT,
 }
 
-// LookupIdent checks if an identifier is a keyword.
 func LookupIdent(ident string) TokenType {
 	if tok, ok := keywords[ident]; ok {
 		return tok

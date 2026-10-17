@@ -1,11 +1,3 @@
-// AI Agent + MCP — Tool/Agent/MCP in one file
-//
-// Declare 3 typed tools, compose into an agent, expose as MCP server.
-// Test tools directly without spinning up infrastructure.
-//
-// Yoru advantage: Tool schema auto-generated from type declarations.
-// Agent in 7 lines. MCP server declaration is one block.
-// Python/LangChain needs 1000+ lines for the same.
 
 object Customer { name: String, tier: String }
 object OrderSummary { id: String, item: String, status: String }
@@ -18,7 +10,6 @@ tool LookupCustomer {
   output: Customer
   effect: []
   fn run(self, i: LookupCustomer.Input) -> Customer {
-    // Simulated database lookup
     Customer { name: "Alice", tier: "pro" }
   }
 }
@@ -52,7 +43,6 @@ tool RefundOrder {
   }
 }
 
-// Agent declaration — 7 lines
 agent SupportAgent {
   model: "claude-sonnet-4-20250514"
   system: "You are a customer support agent with order management tools"
@@ -63,7 +53,6 @@ agent SupportAgent {
   }
 }
 
-// MCP server — expose tools over stdio protocol
 mcp SupportServer {
   name: "support-server"
   version: "1.0.0"
@@ -71,7 +60,6 @@ mcp SupportServer {
   transport: .stdio
 }
 
-// --- Direct tool invocation (no LLM needed) ---
 fn main() {
   let customer = LookupCustomer.run(email: "alice@example.com")
   println("Customer: " + customer.name + " (" + customer.tier + ")")

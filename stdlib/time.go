@@ -7,8 +7,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// TimeProvider implements the Time effect namespace.
-// Backed by time from Go stdlib.
 type TimeProvider struct{}
 
 func (p *TimeProvider) EffectName() string { return "Time" }

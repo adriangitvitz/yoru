@@ -25,7 +25,6 @@ import (
 	"github.com/adriangitvitz/yoru/typechecker"
 )
 
-// EvalResult holds the final value produced by evaluation.
 type EvalResult struct {
 	LastValue Value
 }
@@ -85,17 +84,10 @@ type Interpreter struct {
 	curCol             int
 }
 
-// MCPPublisher is the interface the interpreter sees for outbound MCP
-// notifications. The mcp.Publisher satisfies it; tests inject a fake
-// to capture published frames without touching stdio. Lives here (not
-// in the mcp package) so the interpreter doesn't depend on mcp.
 type MCPPublisher interface {
 	Publish(method string, params json.RawMessage) error
 }
 
-// SetScriptArgs records the CLI arguments that follow the script
-// filename. Callers (cmd/yoru/run.go and tests) pass them in; user
-// code reads them via the `args()` builtin.
 func (interp *Interpreter) SetScriptArgs(a []string) {
 	interp.scriptArgs = a
 }
@@ -110,7 +102,6 @@ func defaultRuntimeEffects() map[string]bool {
 	}
 }
 
-// EvalSource is the primary entry point: lex -> parse -> typecheck -> eval.
 func EvalSource(src string) (*EvalResult, error) {
 	l := lexer.New(src)
 	p := parser.New(l)
@@ -127,7 +118,6 @@ func EvalSource(src string) (*EvalResult, error) {
 	return Eval(prog)
 }
 
-// EvalSourceInto is like EvalSource but uses an existing interpreter.
 func (interp *Interpreter) EvalSourceInto(src string) (*EvalResult, error) {
 	l := lexer.New(src)
 	p := parser.New(l)
@@ -144,8 +134,6 @@ func (interp *Interpreter) EvalSourceInto(src string) (*EvalResult, error) {
 	return interp.EvalProgram(prog)
 }
 
-// EvalSourceRaw is like EvalSource but skips typechecking.
-// Useful for programs using builtins the typechecker doesn't know about.
 func (interp *Interpreter) EvalSourceRaw(src string) (*EvalResult, error) {
 	l := lexer.New(src)
 	p := parser.New(l)
@@ -156,7 +144,6 @@ func (interp *Interpreter) EvalSourceRaw(src string) (*EvalResult, error) {
 	return interp.EvalProgram(prog)
 }
 
-// Eval evaluates a parsed program (assumes it's already type-checked).
 func Eval(prog *parser.Program) (*EvalResult, error) {
 	interp := NewInterpreter()
 	return interp.EvalProgram(prog)
@@ -267,9 +254,6 @@ func (interp *Interpreter) runStatements(prog *parser.Program) *EvalResult {
 	return &EvalResult{LastValue: lastVal}
 }
 
-// setCurPosition records the source position of the statement being
-// evaluated so a panic unwinding through EvalProgram can be located by the
-// CLI (LastPosition).
 func (interp *Interpreter) setCurPosition(line, col int) {
 	if interp.curPosMu == nil {
 		return
@@ -279,9 +263,6 @@ func (interp *Interpreter) setCurPosition(line, col int) {
 	interp.curPosMu.Unlock()
 }
 
-// LastPosition returns the 1-based line:col of the most recently evaluated
-// top-level statement, and whether a position is known. Read after a panic
-// to locate the failure.
 func (interp *Interpreter) LastPosition() (line, col int, ok bool) {
 	if interp.curPosMu == nil {
 		return 0, 0, false
@@ -294,10 +275,6 @@ func (interp *Interpreter) LastPosition() (line, col int, ok bool) {
 	return interp.curLine, interp.curCol, true
 }
 
-// nodeLineCol extracts the token position from an AST node. Nodes store a
-// `Token lexer.Token` field (no shared base struct), so a small reflection
-// hop keeps this robust across all statement kinds; it runs once per
-// top-level statement, so the cost is negligible.
 func nodeLineCol(n parser.Node) (int, int) {
 	if n == nil {
 		return 0, 0
@@ -353,24 +330,14 @@ func (interp *Interpreter) Reset() {
 	interp.registerBuiltinEnums()
 }
 
-// SetClock injects the clock used by time-sensitive runtime machinery.
-// Tests call this with a *FakeClock to drive deterministic transitions.
 func (interp *Interpreter) SetClock(c Clock) {
 	interp.clock = c
 }
 
-// SetMCPPublisher wires the outbound MCP transport (Session 30). Called
-// from the MCP binary's generated main() BEFORE ServeStdio, and from
-// tests via a fake publisher to capture published frames without
-// touching stdio.
 func (interp *Interpreter) SetMCPPublisher(p MCPPublisher) {
 	interp.mcpPublisher = p
 }
 
-// InstallApprovalIO redirects the `.cli` approval channel reader/writer
-// (Session 31). Default is os.Stdin / os.Stderr; tests inject in-memory
-// buffers to drive the prompt without touching real stdio. nil
-// arguments leave the existing slot untouched.
 func (interp *Interpreter) InstallApprovalIO(r io.Reader, w io.Writer) {
 	if r != nil {
 		interp.approvalIOReader = r
@@ -428,10 +395,6 @@ func (interp *Interpreter) inheritingChild(env *Environment) *Interpreter {
 	return child
 }
 
-// ---------------------------------------------------------------------------
-// Pass 1: Collect declarations
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) collectDeclarations(prog *parser.Program) {
 	for _, stmt := range prog.Statements {
 		switch s := stmt.(type) {
@@ -487,7 +450,6 @@ func (interp *Interpreter) collectDeclarations(prog *parser.Program) {
 	}
 }
 
-// collectSingleDeclaration processes a single statement as a declaration.
 func (interp *Interpreter) collectSingleDeclaration(stmt parser.Statement) {
 	switch s := stmt.(type) {
 	case *parser.ObjectDecl:
@@ -528,7 +490,6 @@ func (interp *Interpreter) collectSingleDeclaration(stmt parser.Statement) {
 	}
 }
 
-// nameOfDecl extracts the declaration name from a statement, if applicable.
 func nameOfDecl(stmt parser.Statement) string {
 	switch s := stmt.(type) {
 	case *parser.FnDecl:
@@ -564,10 +525,6 @@ func nameOfDecl(stmt parser.Statement) string {
 	}
 	return ""
 }
-
-// ---------------------------------------------------------------------------
-// Builtins
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) registerBuiltins() {
 	interp.env.Set("print", &BuiltinVal{Name: "print", Fn: func(args []Value) (Value, error) {
@@ -1733,7 +1690,6 @@ func (interp *Interpreter) registerBuiltins() {
 	}})
 }
 
-// hasCapability returns true when the named capability is currently in scope.
 func (interp *Interpreter) hasCapability(name string) bool {
 	return slices.Contains(interp.capabilityStack, name)
 }
@@ -1786,11 +1742,8 @@ func (interp *Interpreter) buildAuditEntry(name string, decl *parser.ToolDecl, c
 	}
 }
 
-// SetAuditTrail installs the trail every governed tool action appends to;
-// propagated to child interpreters. nil disables recording (the default).
 func (interp *Interpreter) SetAuditTrail(t *audit.Trail) { interp.auditTrail = t }
 
-// AuditTrail returns the installed trail, or nil.
 func (interp *Interpreter) AuditTrail() *audit.Trail { return interp.auditTrail }
 
 type constructFrame struct {
@@ -1844,11 +1797,6 @@ func (interp *Interpreter) enterToolFrame(name string, decl *parser.ToolDecl) fu
 	return func() { interp.constructScope = interp.constructScope[:len(interp.constructScope)-1] }
 }
 
-// BuildManifest constructs the governance manifest from EVERY declaration the
-// interpreter has collected — including ones pulled in from imported files —
-// so a multi-file program binds a manifest covering the full merged surface,
-// not just the entry file's AST (which manifest.FromProgram alone would see).
-// Call after ProcessImports + EvalProgram so all decls are registered.
 func (interp *Interpreter) BuildManifest() *manifest.Manifest {
 	prog := &parser.Program{}
 	for _, d := range interp.toolDecls {
@@ -1866,8 +1814,6 @@ func (interp *Interpreter) BuildManifest() *manifest.Manifest {
 	for _, d := range interp.capabilityDecls {
 		prog.Statements = append(prog.Statements, d)
 	}
-	// FromProgram sorts constructs/grants deterministically, so the random map
-	// iteration order above does not affect the result.
 	return manifest.FromProgram(prog)
 }
 
@@ -1886,12 +1832,6 @@ func (interp *Interpreter) enterConstructFrame(kind, name string, declared []str
 	return func() { interp.constructScope = interp.constructScope[:len(interp.constructScope)-1] }
 }
 
-// CallGovernedHandler runs a service route handler on a child interpreter with
-// the service's construct frame pushed, so effects the handler performs
-// DIRECTLY (not only via a tool it invokes) are bound to the service's
-// manifest entry (governance Item 5). `declared` is the service's declared
-// effect set; an empty set means the service is ungoverned and the handler
-// runs unrestricted.
 func (interp *Interpreter) CallGovernedHandler(fn *FunctionVal, args map[string]Value, service string, declared []string) (Value, error) {
 	child := interp.cloneForChild(NewEnclosedEnvironment(fn.Env))
 	child.registerBuiltins()
@@ -1909,23 +1849,10 @@ func (interp *Interpreter) CallGovernedHandler(fn *FunctionVal, args map[string]
 	return result, nil
 }
 
-// enforceEffectAllowed is the runtime binding hook (Item 5): consulted every
-// time an effect namespace is reached. Within a governed construct, an effect
-// not in that construct's manifest entry is a hard fault (fail closed) and is
-// recorded to the trail. Outside any governed construct — or inside an
-// unrestricted (ungoverned) frame — it is a no-op.
 func (interp *Interpreter) enforceEffectAllowed(effect string) {
 	if !interp.enforceManifest {
 		return
 	}
-	// TRANSITIVE CONTAINMENT: the effect must be permitted by EVERY governed
-	// frame on the stack, not just the innermost. Otherwise a construct with a
-	// narrow ceiling (e.g. a service declaring only [DB]) could perform any
-	// effect by delegating it to a tool, whose own inner frame would allow it —
-	// escaping the outer ceiling and making the "declared authority matches
-	// runtime behavior" guarantee false. An unrestricted (nil) frame — an
-	// ungoverned construct — imposes no ceiling of its own but does not lift a
-	// governed caller's ceiling above it.
 	for i := len(interp.constructScope) - 1; i >= 0; i-- {
 		frame := interp.constructScope[i]
 		if frame.allowedEffects == nil {
@@ -1954,9 +1881,6 @@ func (interp *Interpreter) recordManifestFault(construct, effect string) {
 	interp.appendTrail(e)
 }
 
-// ApplyCallback is the exported alias for stdlib providers that need to
-// invoke a Yoru callback (FunctionVal or BuiltinVal) from Go land. Used by
-// DB.transaction and any future provider that takes a closure.
 func (interp *Interpreter) ApplyCallback(fn Value, args []Value) Value {
 	return interp.applyCallback(fn, args)
 }
@@ -1988,7 +1912,6 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 }
 
 func (interp *Interpreter) registerBuiltinEnums() {
-	// Option: Some(value) | None
 	interp.enumDecls["Option"] = &parser.EnumDecl{
 		Name: "Option",
 		Variants: []parser.EnumVariant{
@@ -1996,7 +1919,6 @@ func (interp *Interpreter) registerBuiltinEnums() {
 			{Name: "None"},
 		},
 	}
-	// Result: Ok(value) | Err(error)
 	interp.enumDecls["Result"] = &parser.EnumDecl{
 		Name: "Result",
 		Variants: []parser.EnumVariant{
@@ -2005,10 +1927,6 @@ func (interp *Interpreter) registerBuiltinEnums() {
 		},
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Statement evaluation
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalStatement(stmt parser.Statement) Value {
 	switch s := stmt.(type) {
@@ -2080,12 +1998,6 @@ func (interp *Interpreter) evalStatement(stmt parser.Statement) Value {
 	return &NilVal{}
 }
 
-// ---------------------------------------------------------------------------
-// Expression evaluation
-// ---------------------------------------------------------------------------
-
-// EvalExpressionPublic exposes evalExpression for callers in other packages
-// (e.g. service.resolveMiddlewares evaluating middleware-config args).
 func (interp *Interpreter) EvalExpressionPublic(expr parser.Expression) Value {
 	return interp.evalExpression(expr)
 }
@@ -2152,37 +2064,25 @@ func (interp *Interpreter) evalExpression(expr parser.Expression) Value {
 	case *parser.SuperExpression:
 		return interp.evalSuper()
 	case *parser.SpreadExpression:
-		// Spread only meaningful inside list literal; standalone returns nil
 		return &NilVal{}
 	}
 
 	return &NilVal{}
 }
 
-// ---------------------------------------------------------------------------
-// Identifier
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalIdentifier(ident *parser.Identifier) Value {
-	// Check if it's an effect namespace recognized by this interpreter.
 	if interp.runtimeEffects[ident.Value] {
 		return &EffectNamespaceVal{Name: ident.Value}
 	}
-	// Check env
 	if val, ok := interp.env.Get(ident.Value); ok {
 		return val
 	}
-	// Tool declaration → first-class ToolVal. Lets users `let t = MyTool`,
-	// pass tools as args, store in lists/maps. The existing `MyTool.run(...)`
-	// shape keeps working via method dispatch on this value.
 	if _, ok := interp.toolDecls[ident.Value]; ok {
 		return &ToolVal{Name: ident.Value, interp: interp}
 	}
-	// Check if it's a registered enum name — return a sentinel
 	if _, ok := interp.enumDecls[ident.Value]; ok {
 		return &StringVal{V: "__enum__" + ident.Value}
 	}
-	// Check if it's a pipeline name — return a sentinel for .run()
 	if _, ok := interp.pipelineDecls[ident.Value]; ok {
 		return &ObjectVal{
 			TypeName: "__pipeline__",
@@ -2193,10 +2093,6 @@ func (interp *Interpreter) evalIdentifier(ident *parser.Identifier) Value {
 	}
 	return &NilVal{}
 }
-
-// ---------------------------------------------------------------------------
-// Prefix
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalPrefix(expr *parser.PrefixExpression) Value {
 	right := interp.evalExpression(expr.Right)
@@ -2220,19 +2116,12 @@ func evalPrefixOp(operator string, right Value) Value {
 	return &NilVal{}
 }
 
-// ---------------------------------------------------------------------------
-// Postfix (? operator)
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalPostfix(expr *parser.PostfixExpression) Value {
 	if expr.Operator == "?" {
 		val := interp.evalExpression(expr.Left)
 		if rs, ok := val.(*ReturnSignal); ok {
 			return rs
 		}
-		// Only Result values participate in ? semantics.
-		// Anything else (plain Int, String, etc.) passes through — this lets
-		// arithmetic like `(a / b)?` work whether the result is IntVal or Result.Err.
 		ev, ok := val.(*EnumVal)
 		if !ok || ev.TypeName != "Result" {
 			return val
@@ -2240,15 +2129,10 @@ func (interp *Interpreter) evalPostfix(expr *parser.PostfixExpression) Value {
 		if ev.Variant == "Ok" {
 			return ev.Fields["value"]
 		}
-		// Err — propagate as early return
 		return &ReturnSignal{Value: val}
 	}
 	return &NilVal{}
 }
-
-// ---------------------------------------------------------------------------
-// Infix
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
 	if expr.Operator == "<-" {
@@ -2457,10 +2341,6 @@ func (interp *Interpreter) evalFloatInfix(op string, l, r float64) Value {
 	return &NilVal{}
 }
 
-// ---------------------------------------------------------------------------
-// Send: target <- Message or target <- Message(args)
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalSend(expr *parser.InfixExpression) Value {
 	target := interp.evalExpression(expr.Left)
 	ref, ok := target.(*ActorRef)
@@ -2482,7 +2362,6 @@ func (interp *Interpreter) evalSend(expr *parser.InfixExpression) Value {
 			if arg.Name != "" {
 				msg.Args[arg.Name] = val
 			} else {
-				// Positional: use param index as name won't work here — find receive block
 				msg.Args[arg.Name] = val
 			}
 		}
@@ -2491,10 +2370,6 @@ func (interp *Interpreter) evalSend(expr *parser.InfixExpression) Value {
 	ref.Mailbox <- msg
 	return &NilVal{}
 }
-
-// ---------------------------------------------------------------------------
-// Assignment
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Value {
 	val := interp.evalExpression(expr.Value)
@@ -2514,7 +2389,6 @@ func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Val
 			interp.env.Update(target.Value, newVal)
 		}
 	case *parser.FieldAccessExpression:
-		// self.field = val or self.field += val
 		leftVal := interp.evalExpression(target.Left)
 		if selfProxy, ok := leftVal.(*actorSelf); ok {
 			switch expr.Operator {
@@ -2579,10 +2453,6 @@ func subValuesRaw(a, b Value) Value {
 	panic(fmt.Sprintf("runtime error: cannot apply '-=' to %s and %s", a.Type(), b.Type()))
 }
 
-// ---------------------------------------------------------------------------
-// If
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalIf(expr *parser.IfExpression) Value {
 	cond := interp.evalExpression(expr.Condition)
 	if isTruthy(cond) {
@@ -2605,10 +2475,6 @@ func isTruthy(v Value) bool {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Block
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalBlock(block *parser.BlockExpression) Value {
 	if block == nil {
 		return &NilVal{}
@@ -2616,8 +2482,6 @@ func (interp *Interpreter) evalBlock(block *parser.BlockExpression) Value {
 	var result Value = &NilVal{}
 	for _, stmt := range block.Statements {
 		result = interp.evalStatement(stmt)
-		// Any unwinding signal (return, break, continue) propagates up so the
-		// enclosing function or loop can catch it.
 		switch result.(type) {
 		case *ReturnSignal, *BreakSignal, *ContinueSignal:
 			return result
@@ -2634,10 +2498,6 @@ func (interp *Interpreter) evalBlockScoped(block *parser.BlockExpression) Value 
 	return result
 }
 
-// ---------------------------------------------------------------------------
-// Match
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 	subject := interp.evalExpression(expr.Subject)
 
@@ -2651,8 +2511,6 @@ func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 		for k, v := range bindings {
 			interp.env.Set(k, v)
 		}
-		// Guard clause: `pattern if condition => body`. If guard is false,
-		// restore the env and fall through to the next arm.
 		if arm.Guard != nil {
 			cond := interp.evalExpression(arm.Guard)
 			interp.env = prev
@@ -2660,7 +2518,6 @@ func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 			if !ok || !b.V {
 				continue
 			}
-			// Guard passed — re-establish the bindings for the body.
 			interp.env = NewEnclosedEnvironment(prev)
 			for k, v := range bindings {
 				interp.env.Set(k, v)
@@ -2670,9 +2527,6 @@ func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 		interp.env = prev
 		return result
 	}
-	// No arm matched — a silent NilVal here hides real contract bugs (the
-	// worst offender: matching a bare-type tool result against Result.Ok).
-	// Panic so the CLI renders a located diagnostic (GAPS Tier 5 step 1).
 	panic(fmt.Sprintf("runtime error: match expression matched no arm for %s", subject.Type()))
 }
 
@@ -2684,7 +2538,6 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 		return true, bindings
 
 	case "literal":
-		// Compare string representation
 		switch sv := subject.(type) {
 		case *IntVal:
 			return fmt.Sprintf("%d", sv.V) == pat.Value, bindings
@@ -2696,7 +2549,6 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 		return false, bindings
 
 	case "identifier":
-		// Bool match: "true" / "false"
 		if pat.Value == "true" {
 			if bv, ok := subject.(*BoolVal); ok {
 				return bv.V, bindings
@@ -2710,8 +2562,6 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 			return false, bindings
 		}
 
-		// Enum variant match: "Type.Variant" or just "Variant" (capitalized).
-		// A qualified name (Foo.Bar) is always a variant match.
 		if strings.Contains(pat.Value, ".") {
 			if ev, ok := subject.(*EnumVal); ok {
 				parts := strings.SplitN(pat.Value, ".", 2)
@@ -2720,22 +2570,16 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 			return false, bindings
 		}
 
-		// Unqualified identifier: if it starts with an uppercase letter it's a
-		// variant name (matches an EnumVal with that variant). Otherwise it's
-		// a fresh binding that captures the whole subject — supports the
-		// `match n { x if x > 0 => ... }` pattern used by guard arms.
 		if len(pat.Value) > 0 && pat.Value[0] >= 'A' && pat.Value[0] <= 'Z' {
 			if ev, ok := subject.(*EnumVal); ok {
 				return ev.Variant == pat.Value, bindings
 			}
-			// Int match for identifiers that look like numbers (legacy quirk)
 			if iv, ok := subject.(*IntVal); ok {
 				return fmt.Sprintf("%d", iv.V) == pat.Value, bindings
 			}
 			return false, bindings
 		}
 
-		// Lowercase / underscore-prefixed identifier — bind the subject.
 		bindings[pat.Value] = subject
 		return true, bindings
 
@@ -2745,7 +2589,6 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 			return false, bindings
 		}
 
-		// Match variant
 		var variantMatch bool
 		if strings.Contains(pat.Value, ".") {
 			parts := strings.SplitN(pat.Value, ".", 2)
@@ -2758,8 +2601,6 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 			return false, bindings
 		}
 
-		// Bind payload fields to pattern bindings
-		// Get the enum variant's field names from the decl
 		if decl, ok := interp.enumDecls[ev.TypeName]; ok {
 			for _, variant := range decl.Variants {
 				if variant.Name == ev.Variant {
@@ -2786,19 +2627,15 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 		if ov.TypeName != pat.Value {
 			return false, bindings
 		}
-		// Match each declared field; bind names and check literal subpatterns.
 		for _, of := range pat.ObjectFields {
 			fieldVal, exists := ov.Fields[of.Field]
 			if !exists {
 				return false, bindings
 			}
 			if of.Subpattern == nil {
-				// Shorthand: bind field to a variable named after the field.
 				bindings[of.Field] = fieldVal
 				continue
 			}
-			// Recurse into the subpattern. If it matches, merge its bindings;
-			// otherwise the arm doesn't match.
 			ok, sub := interp.matchPattern(fieldVal, *of.Subpattern)
 			if !ok {
 				return false, bindings
@@ -2810,10 +2647,6 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 
 	return false, bindings
 }
-
-// ---------------------------------------------------------------------------
-// Call
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 	if fa, ok := expr.Function.(*parser.FieldAccessExpression); ok {
@@ -2933,10 +2766,6 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 	}
 	return result
 }
-
-// ---------------------------------------------------------------------------
-// Field access
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) Value {
 	if ident, ok := expr.Left.(*parser.Identifier); ok {
@@ -3247,11 +3076,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 	return &NilVal{}
 }
 
-// evalLeadingDot materializes a `.name(args...)` expression as a tagged
-// ObjectVal. The shape is stable so introspecting runtimes (the pipeline
-// fault-policy hook, future config readers) can dispatch on the `tag`
-// field without needing type-directed enum inference. Args are evaluated
-// in declaration order; named args land in `named`, positional in `args`.
 func (interp *Interpreter) evalLeadingDot(expr *parser.LeadingDotExpression) Value {
 	positional := make([]Value, 0, len(expr.Args))
 	named := make(map[string]Value, len(expr.Args))
@@ -3277,18 +3101,6 @@ func (interp *Interpreter) evalLeadingDot(expr *parser.LeadingDotExpression) Val
 	}
 }
 
-// maybeCoerceByLetAnnotation re-tags a generic ObjectVal (TypeName="Object")
-// as the declared type named by the let's annotation, validating that every
-// required field is present.
-//
-// Rules:
-//   - No annotation → return val unchanged.
-//   - Annotation doesn't match any known object decl → return val unchanged.
-//     (Could be a primitive type alias, a forward reference, or just a typo
-//     the typechecker will catch; the runtime stays out of the way.)
-//   - Val is not an ObjectVal with TypeName "Object" → already typed, return as-is.
-//     Don't overwrite an explicit constructor tag.
-//   - Missing field → return Result.Err{json_decode_failed} bound to the let.
 func (interp *Interpreter) maybeCoerceByLetAnnotation(typeExpr string, val Value) Value {
 	if typeExpr == "" {
 		return val
@@ -3311,10 +3123,6 @@ func (interp *Interpreter) maybeCoerceByLetAnnotation(typeExpr string, val Value
 	return ov
 }
 
-// GetObjectFields returns the declared fields of a named object type, or
-// nil and false if no such object exists. Used by stdlib providers (e.g.
-// JSON.decode's typed form) that need to validate against a declared
-// schema at runtime.
 func (interp *Interpreter) GetObjectFields(typeName string) ([]parser.Field, bool) {
 	decl, ok := interp.objectDecls[typeName]
 	if !ok {
@@ -3323,7 +3131,6 @@ func (interp *Interpreter) GetObjectFields(typeName string) ([]parser.Field, boo
 	return decl.Fields, true
 }
 
-// resolveImplMethod searches all impl declarations for a method on the given type.
 func (interp *Interpreter) resolveImplMethod(typeName, methodName string) *parser.FnDecl {
 	for _, impl := range interp.implDecls {
 		if impl.Target == typeName {
@@ -3337,8 +3144,6 @@ func (interp *Interpreter) resolveImplMethod(typeName, methodName string) *parse
 	return nil
 }
 
-// resolveFieldOnDelegate recursively searches delegate chains for a field or method.
-// visited prevents infinite loops from circular delegation.
 func (interp *Interpreter) resolveFieldOnDelegate(obj *ObjectVal, field string, visited map[string]bool) Value {
 	if visited[obj.TypeName] {
 		return nil
@@ -3359,11 +3164,9 @@ func (interp *Interpreter) resolveFieldOnDelegate(obj *ObjectVal, field string, 
 		if !ok {
 			continue
 		}
-		// Check delegate's own fields
 		if val, exists := delegateObj.Fields[field]; exists {
 			return val
 		}
-		// Check delegate's impl methods
 		if method := interp.resolveImplMethod(delegateObj.TypeName, field); method != nil {
 			return &FunctionVal{
 				Name:   method.Name,
@@ -3373,7 +3176,6 @@ func (interp *Interpreter) resolveFieldOnDelegate(obj *ObjectVal, field string, 
 				Self:   delegateObj,
 			}
 		}
-		// Recurse into delegate's own delegates
 		if result := interp.resolveFieldOnDelegate(delegateObj, field, visited); result != nil {
 			return result
 		}
@@ -3389,12 +3191,10 @@ func (interp *Interpreter) evalActorAskFromAST(ref *ActorRef, callArgs []parser.
 
 	if len(callArgs) > 0 {
 		argExpr := callArgs[0].Value
-		// The arg is either an Identifier (GetCount) or a CallExpression (Greet(name: "Yoru"))
 		switch a := argExpr.(type) {
 		case *parser.Identifier:
 			msg.Method = a.Value
 		case *parser.CallExpression:
-			// e.g. Greet(name: "Yoru")
 			if ident, ok := a.Function.(*parser.Identifier); ok {
 				msg.Method = ident.Value
 			}
@@ -3407,20 +3207,12 @@ func (interp *Interpreter) evalActorAskFromAST(ref *ActorRef, callArgs []parser.
 		}
 	}
 
-	// If the actor has already been stopped (mailbox closed), send-on-closed
-	// would panic. Recover and surface as Result.Err so .ask after .stop is
-	// a recoverable failure, not an unrecoverable crash.
 	if sendErr := safeMailboxSend(ref.Mailbox, msg); sendErr != nil {
 		return makeErrResult("actor_stopped", "actor mailbox is closed")
 	}
 
 	select {
 	case result := <-msg.ReplyCh:
-		// Wrap the bare reply value in Result.Ok so callers see a symmetric
-		// shape (Ok on success, Err on timeout). Lets `?` propagate and
-		// `match Ok(v) => ...; Err(_) => ...` always cover both arms.
-		// If the receive block itself returned a Result (e.g. it surfaced
-		// its own Err), pass it through unwrapped to avoid double-wrapping.
 		if ev, isResult := result.(*EnumVal); isResult && ev.TypeName == "Result" {
 			return ev
 		}
@@ -3428,15 +3220,10 @@ func (interp *Interpreter) evalActorAskFromAST(ref *ActorRef, callArgs []parser.
 	case <-time.After(AskTimeout):
 		return makeErrResult("ask_timeout", "actor ask exceeded "+AskTimeout.String())
 	case <-ref.Done:
-		// Actor stopped (e.g. supervisor.stop()) before producing a reply.
 		return makeErrResult("actor_stopped", "actor stopped before replying")
 	}
 }
 
-// safeMailboxSend wraps `mailbox <- msg` with a recover() so writes to a
-// closed channel surface as an error instead of panicking the caller.
-// Used by .ask so a stopped actor produces a Result.Err rather than
-// crashing the program.
 func safeMailboxSend(mailbox chan ActorMessage, msg ActorMessage) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -3446,10 +3233,6 @@ func safeMailboxSend(mailbox chan ActorMessage, msg ActorMessage) (err error) {
 	mailbox <- msg
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Index
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalIndex(expr *parser.IndexExpression) Value {
 	left := interp.evalExpression(expr.Left)
@@ -3502,10 +3285,6 @@ func indexValue(left, idx Value) Value {
 	return &NilVal{}
 }
 
-// ---------------------------------------------------------------------------
-// List
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalList(expr *parser.ListLiteral) Value {
 	var elems []Value
 	for _, e := range expr.Elements {
@@ -3523,27 +3302,17 @@ func (interp *Interpreter) evalList(expr *parser.ListLiteral) Value {
 	return &ListVal{Elements: elems}
 }
 
-// ---------------------------------------------------------------------------
-// Object literal
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalObjectLiteral(expr *parser.ObjectLiteral) Value {
 	fields := make(map[string]Value)
 	for _, f := range expr.Fields {
 		fields[f.Name] = interp.evalExpression(f.Value)
 	}
-	// Bare `{ k: v }` literals (no type name) get the generic "Object" type,
-	// matching what JSON.decode returns for inline records.
 	typeName := expr.Name
 	if typeName == "" {
 		typeName = "Object"
 	}
 	return &ObjectVal{TypeName: typeName, Fields: fields}
 }
-
-// ---------------------------------------------------------------------------
-// Lambda
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalLambda(expr *parser.LambdaExpression) Value {
 	return &FunctionVal{
@@ -3553,10 +3322,6 @@ func (interp *Interpreter) evalLambda(expr *parser.LambdaExpression) Value {
 		Env:    interp.env,
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Spawn
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalSpawn(expr *parser.SpawnExpression) Value {
 	var actorName string
@@ -3577,7 +3342,6 @@ func (interp *Interpreter) evalSpawn(expr *parser.SpawnExpression) Value {
 		actorName = call.Value
 	}
 
-	// Agents are spawned like actors but back-driven by an LLM reasoning loop.
 	if agentDecl, ok := interp.agentDecls[actorName]; ok {
 		return interp.spawnAgent(agentDecl)
 	}
@@ -3589,10 +3353,6 @@ func (interp *Interpreter) evalSpawn(expr *parser.SpawnExpression) Value {
 
 	return interp.spawnActor(decl, args)
 }
-
-// ---------------------------------------------------------------------------
-// Handle (effect handler)
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalHandle(expr *parser.HandleExpression) Value {
 	handler := interp.evalExpression(expr.Handler)
@@ -3611,10 +3371,6 @@ func (interp *Interpreter) evalHandle(expr *parser.HandleExpression) Value {
 	}
 	return result
 }
-
-// ---------------------------------------------------------------------------
-// For-in loop
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalForIn(expr *parser.ForInExpression) Value {
 	iterable := interp.evalExpression(expr.Iterable)
@@ -3668,10 +3424,6 @@ func (interp *Interpreter) evalWhile(expr *parser.WhileExpression) Value {
 	return result
 }
 
-// ---------------------------------------------------------------------------
-// Let destructure: let [a, b, ...rest] = expr
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalLetDestructure(stmt *parser.LetDestructureStatement) Value {
 	val := interp.evalExpression(stmt.Value)
 	if rs, ok := val.(*ReturnSignal); ok {
@@ -3683,7 +3435,6 @@ func (interp *Interpreter) evalLetDestructure(stmt *parser.LetDestructureStateme
 		panic("runtime error: list destructuring requires a list value, got " + val.Type())
 	}
 
-	// Bind positional names
 	for i, name := range stmt.Pattern.Names {
 		if i < len(list.Elements) {
 			interp.env.Set(name, list.Elements[i])
@@ -3692,7 +3443,6 @@ func (interp *Interpreter) evalLetDestructure(stmt *parser.LetDestructureStateme
 		}
 	}
 
-	// Bind rest
 	if stmt.Pattern.RestName != "" {
 		start := stmt.Pattern.RestIdx
 		if start < len(list.Elements) {
@@ -3707,10 +3457,6 @@ func (interp *Interpreter) evalLetDestructure(stmt *parser.LetDestructureStateme
 	return val
 }
 
-// ---------------------------------------------------------------------------
-// Super expression: super → delegate object
-// ---------------------------------------------------------------------------
-
 func (interp *Interpreter) evalSuper() Value {
 	selfVal, ok := interp.env.Get("self")
 	if !ok {
@@ -3724,17 +3470,12 @@ func (interp *Interpreter) evalSuper() Value {
 	if !ok || len(decl.Delegates) == 0 {
 		return &NilVal{}
 	}
-	// Return first delegate's value
 	delegateField := decl.Delegates[0].Name
 	if delegateVal, exists := obj.Fields[delegateField]; exists {
 		return delegateVal
 	}
 	return &NilVal{}
 }
-
-// ---------------------------------------------------------------------------
-// Enum construction
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalEnumConstruction(typeName, variant string, callArgs []parser.CallArg) Value {
 	fields := make(map[string]Value)
@@ -3744,7 +3485,6 @@ func (interp *Interpreter) evalEnumConstruction(typeName, variant string, callAr
 		return &EnumVal{TypeName: typeName, Variant: variant, Fields: fields}
 	}
 
-	// Find the variant declaration to get field names
 	for _, v := range decl.Variants {
 		if v.Name == variant {
 			for i, arg := range callArgs {
@@ -3761,10 +3501,6 @@ func (interp *Interpreter) evalEnumConstruction(typeName, variant string, callAr
 
 	return &EnumVal{TypeName: typeName, Variant: variant, Fields: fields}
 }
-
-// ---------------------------------------------------------------------------
-// Pipeline execution
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalPipeline(name string) Value {
 	decl, ok := interp.pipelineDecls[name]
@@ -3828,8 +3564,6 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 	return &ListVal{Elements: items}
 }
 
-// applyTransformWithErrorPolicy filters out Result.Err values (dead-letter policy).
-// Result.Ok values are unwrapped, Err values are silently dropped.
 func (interp *Interpreter) applyTransformWithErrorPolicy(items []Value, txFn Value) []Value {
 	var result []Value
 	for _, item := range items {
@@ -3838,7 +3572,6 @@ func (interp *Interpreter) applyTransformWithErrorPolicy(items []Value, txFn Val
 			if ev.Variant == "Ok" {
 				result = append(result, ev.Fields["value"])
 			}
-			// Err → dead letter (dropped)
 			continue
 		}
 		result = append(result, val)
@@ -3850,7 +3583,6 @@ func (interp *Interpreter) applyTransform(items []Value, txFn Value) []Value {
 	var result []Value
 	for _, item := range items {
 		val := interp.callTransformFn(txFn, item)
-		// Filter: None or nil are dropped; Some(x) is unwrapped
 		if ev, ok := val.(*EnumVal); ok {
 			if ev.TypeName == "Option" && ev.Variant == "None" {
 				continue
@@ -3904,23 +3636,19 @@ func (interp *Interpreter) applyBuiltin(f *BuiltinVal, args []Value) Value {
 }
 
 func (interp *Interpreter) evalPartitionedPipeline(items []Value, transforms []parser.Expression, n int64) []Value {
-	// Evaluate all transform functions
 	txFns := make([]Value, len(transforms))
 	for i, txExpr := range transforms {
 		txFns[i] = interp.evalExpression(txExpr)
 	}
 
-	// Create input and output channels
 	inCh := make(chan Value, len(items))
 	outCh := make(chan Value, len(items))
 
-	// Send items to input channel
 	for _, item := range items {
 		inCh <- item
 	}
 	close(inCh)
 
-	// Fan out to N workers
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
@@ -3929,7 +3657,6 @@ func (interp *Interpreter) evalPartitionedPipeline(items []Value, transforms []p
 				for _, txFn := range txFns {
 					result = interp.callTransformFn(txFn, result)
 				}
-				// Filter: skip None/nil
 				if ev, ok := result.(*EnumVal); ok {
 					if ev.TypeName == "Option" && ev.Variant == "None" {
 						continue
@@ -3949,29 +3676,22 @@ func (interp *Interpreter) evalPartitionedPipeline(items []Value, transforms []p
 		})
 	}
 
-	// Close output when all workers done
 	go func() {
 		wg.Wait()
 		close(outCh)
 	}()
 
-	// Collect results
 	var results []Value
 	for val := range outCh {
 		results = append(results, val)
 	}
 
-	// Sort for deterministic test output (by inspect string)
 	sort.Slice(results, func(i, j int) bool {
 		return results[i].Inspect() < results[j].Inspect()
 	})
 
 	return results
 }
-
-// ---------------------------------------------------------------------------
-// Tool execution
-// ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalToolRun(name string, callArgs []parser.CallArg) Value {
 	return interp.evalToolRunLabelled(name, callArgs, 0)
@@ -4023,27 +3743,13 @@ func (interp *Interpreter) evalToolRunLabelled(name string, callArgs []parser.Ca
 	return interp.validateToolOutput(decl, result)
 }
 
-// validateToolOutput checks the run-fn's return value against the tool's
-// declared output schema (when the tool uses the `output { ... }` block
-// form). Result is:
-//
-//   - `output: Type` form → return value passes through unchanged
-//     (no structured shape to validate against).
-//   - `output { ... }` form, result is Result.Err → pass through verbatim
-//     (the tool surfaced its own failure; don't double-wrap).
-//   - `output { ... }` form, result is ObjectVal matching the declared
-//     fields → re-tag as "<ToolName>.Output" and return.
-//   - `output { ... }` form, result is wrong shape → Result.Err{tool_output_invalid}.
 func (interp *Interpreter) validateToolOutput(decl *parser.ToolDecl, result Value) Value {
 	if len(decl.Outputs) == 0 {
 		return result
 	}
-	// Result.Err from the run body passes through.
 	if ev, ok := result.(*EnumVal); ok && ev.TypeName == "Result" && ev.Variant == "Err" {
 		return ev
 	}
-	// Unwrap Result.Ok(v) so the validator sees v directly — keeps callers
-	// from having to know whether the tool wrapped or not.
 	if ev, ok := result.(*EnumVal); ok && ev.TypeName == "Result" && ev.Variant == "Ok" {
 		if inner, ok := ev.Fields["value"]; ok {
 			result = inner
@@ -4102,11 +3808,6 @@ func (interp *Interpreter) evalToolRunFromValues(name string, args []Value) Valu
 	return interp.validateToolOutput(decl, result)
 }
 
-// evalToolOutputSchema returns the outputSchema as a JSON string when the
-// tool declared an `output { ... }` block, or NilVal when the tool used
-// the type-expression form (`output: Type`) and has no structured shape.
-// Lets callers distinguish "tool has no declared output schema" from
-// "schema generation failed".
 func (interp *Interpreter) evalToolOutputSchema(name string) Value {
 	decl, ok := interp.toolDecls[name]
 	if !ok {
@@ -4130,10 +3831,6 @@ func (interp *Interpreter) evalToolOutputSchema(name string) Value {
 	return &StringVal{V: string(data)}
 }
 
-// evalToolInputSchema returns just the inputSchema portion of the tool's
-// schema as a JSON string. Used by `MyTool.input_schema()` for callers
-// that want the input shape without the surrounding tool envelope
-// (name, description, etc.) that `.schema()` includes.
 func (interp *Interpreter) evalToolInputSchema(name string) Value {
 	decl, ok := interp.toolDecls[name]
 	if !ok {
@@ -4163,9 +3860,6 @@ func (interp *Interpreter) evalToolSchema(name string) Value {
 		return &StringVal{V: fmt.Sprintf("error: %s", err)}
 	}
 
-	// Yoru-visible schema uses the MCP wire format (`inputSchema`
-	// camelCase). The Anthropic-style `input_schema` is still emitted by
-	// the agent's Anthropic client via tool.ToolSchema.ToJSON().
 	data, err := schema.ToMCPJSON()
 	if err != nil {
 		return &StringVal{V: fmt.Sprintf("error: %s", err)}
@@ -4173,10 +3867,6 @@ func (interp *Interpreter) evalToolSchema(name string) Value {
 
 	return &StringVal{V: string(data)}
 }
-
-// ---------------------------------------------------------------------------
-// Bridge: parser.ToolDecl → tool.ToolDeclLike
-// ---------------------------------------------------------------------------
 
 type toolDeclAdapter struct {
 	decl   *parser.ToolDecl
@@ -4222,10 +3912,6 @@ func (f *fieldAdapter) FieldAnnotation() *tool.AnnotationLike {
 	return nil
 }
 
-// interpTypeResolver bridges the interpreter's object/enum declaration
-// tables to tool.TypeResolver, so the schema generator can lower
-// user-declared types to nested JSON Schema instead of the legacy
-// "string" fallback.
 type interpTypeResolver struct {
 	interp *Interpreter
 }
@@ -4278,16 +3964,10 @@ func (a *enumVariantAdapter) VariantFields() []tool.FieldLike {
 	return out
 }
 
-// ---------------------------------------------------------------------------
-// Public bridge methods for MCP server build
-// ---------------------------------------------------------------------------
-
-// GetMCPDecls returns all MCP declarations collected during evaluation.
 func (interp *Interpreter) GetMCPDecls() map[string]*parser.MCPDecl {
 	return interp.mcpDecls
 }
 
-// GetToolDecls returns all tool declarations collected during evaluation.
 func (interp *Interpreter) GetToolDecls() map[string]*parser.ToolDecl {
 	return interp.toolDecls
 }
@@ -4437,8 +4117,6 @@ func (interp *Interpreter) validateArgType(val any, typeExpr string) error {
 func (interp *Interpreter) validateEnumArg(val any, decl *parser.EnumDecl) error {
 	obj, ok := val.(map[string]any)
 	if !ok {
-		// Bare string accepted only when all variants are unit (an enum's
-		// JSON Schema form for that case is `{type:"string", enum:[...]}`).
 		if s, isString := val.(string); isString {
 			for _, v := range decl.Variants {
 				if v.Name == s && len(v.Fields) == 0 {
@@ -4498,12 +4176,6 @@ func (interp *Interpreter) validateObjectArg(val any, decl *parser.ObjectDecl) e
 	return nil
 }
 
-// jsonValueToAST lowers a JSON-decoded value into a parser.Expression
-// the evaluator can run. typeExpr guides reconstruction: a typed object
-// becomes ObjectLiteral{Name: T}, a typed enum becomes a variant call
-// (PatchOp.FuzzyReplace(...)), a list recurses element-wise. Untyped
-// objects/lists become anonymous literals (ObjectVal{TypeName:"Object"}
-// and ListVal respectively), matching what JSON.decode produces.
 func (interp *Interpreter) jsonValueToAST(val any, typeExpr string) parser.Expression {
 	typeExpr = stripOption(typeExpr)
 
@@ -4565,7 +4237,6 @@ func (interp *Interpreter) jsonValueToAST(val any, typeExpr string) parser.Expre
 }
 
 func (interp *Interpreter) jsonValueToEnumAST(val any, decl *parser.EnumDecl) parser.Expression {
-	// Unit-variant short form: bare string referencing a no-payload variant.
 	if s, isString := val.(string); isString {
 		return &parser.FieldAccessExpression{
 			Left:  &parser.Identifier{Value: decl.Name},
@@ -4633,27 +4304,15 @@ func (interp *Interpreter) jsonValueToObjectAST(val any, decl *parser.ObjectDecl
 	return &parser.ObjectLiteral{Name: decl.Name, Fields: fields}
 }
 
-// ---------------------------------------------------------------------------
-// Service support
-// ---------------------------------------------------------------------------
-
-// GetServiceDecls returns all service declarations collected during evaluation.
 func (interp *Interpreter) GetServiceDecls() map[string]*parser.ServiceDecl {
 	return interp.serviceDecls
 }
 
-// Env returns the interpreter's environment for function lookup.
 func (interp *Interpreter) Env() *Environment {
 	return interp.env
 }
 
-// CallFunctionWithValues calls a FunctionVal with a map of named argument values.
-// Creates a child interpreter for thread safety (safe for concurrent HTTP requests).
 func (interp *Interpreter) CallFunctionWithValues(fn *FunctionVal, args map[string]Value) (Value, error) {
-	// cloneForChild propagates the governance fields (auditTrail,
-	// manifestEffects, enforceManifest) that a hand-rolled literal would drop,
-	// so effects performed by a service/JWT handler running through this path
-	// stay enforced and audited (governance Items 4-5).
 	child := interp.cloneForChild(NewEnclosedEnvironment(fn.Env))
 	child.registerBuiltins()
 

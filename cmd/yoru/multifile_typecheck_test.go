@@ -9,18 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Multi-file typechecking (close-governance-bypasses, spec
-// multi-file-governance): imported files are typechecked before anything
-// runs; legal same-named private helpers across files don't false-positive.
-
 func TestCLI_Run_MultiFile_TypechecksImports(t *testing.T) {
 	tmp := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(tmp, "lib"), 0o755))
 
-	// The imported tool declares DB effects but calls HTTP.get — a static
-	// effect violation that must be caught before any statement runs.
-	// (Effect checking is opt-in on the declared set; an empty/absent set
-	// means ungoverned by design.)
 	libSrc := `
 tool Fetcher {
   description: "f"
@@ -51,8 +43,6 @@ func TestCLI_Run_MultiFile_LegalDuplicatePrivates_NoFalsePositive(t *testing.T) 
 	require.NoError(t, os.MkdirAll(filepath.Join(tmp, "a"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(tmp, "b"), 0o755))
 
-	// Two files, each with a PRIVATE same-named helper. Exported fns
-	// differ. This must not collide.
 	aSrc := "fn helper() -> Int { 1 }\nexport fn value_a() -> Int { helper() }\n"
 	bSrc := "fn helper() -> Int { 2 }\nexport fn value_b() -> Int { helper() }\n"
 	require.NoError(t, os.WriteFile(filepath.Join(tmp, "a", "a.yr"), []byte(aSrc), 0o644))

@@ -11,13 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Tier F — Agent-Actor Bridge
-//
-// Yoru code can spawn an `agent` declaration like an actor, and send chat
-// prompts to it via `.chat(prompt)`. The agent goroutine runs the existing
-// Go-level reasoning loop, using an injected LLMClient.
-// ---------------------------------------------------------------------------
 
 func evalWithLLM(t *testing.T, src string, client agent.LLMClient) Value {
 	t.Helper()
@@ -84,9 +77,6 @@ a.chat("read /tmp/x")
 		"final reply should reflect the minted tool's output")
 }
 
-// Tier 4 Pass 3: agent output { ... } blocks. Validated JSON reply gets
-// re-tagged as <AgentName>.Output so handlers see a typed value through
-// the same Result.Ok wrapper that .chat already uses.
 
 func Test_AgentOutput_BlockReturnsTypedOutput(t *testing.T) {
 	client := agent.NewMockClient(agent.CompletionResponse{
@@ -148,7 +138,7 @@ match c.chat("anything") {
 func Test_AgentOutput_RetriesOnInvalidReply(t *testing.T) {
 	client := agent.NewMockClient(
 		agent.CompletionResponse{
-			Content:    []agent.ContentBlock{{Type: "text", Text: "I think it's billing"}}, // not JSON
+			Content:    []agent.ContentBlock{{Type: "text", Text: "I think it's billing"}},
 			StopReason: "end_turn",
 		},
 		agent.CompletionResponse{
@@ -195,15 +185,9 @@ c.chat("x")
 	assert.Equal(t, "agent_output_invalid", errObj.Fields["kind"].(*StringVal).V)
 }
 
-// Tier 2 GAPS.md: with no LLM client installed, `spawn AgentName()` should
-// return a *dead* ActorRef rather than a Result.Err. Calling `.chat()` on
-// that ref returns Result.Err{kind: "llm_not_configured"}. This collapses
-// the awkward double-match (`match spawn` then `match .chat`) into a
-// single match at the call site that actually needs the answer.
 
 func Test_SpawnAgent_NoLLMClient_ReturnsDeadActorRef(t *testing.T) {
 	interp := NewInterpreter()
-	// Deliberately not calling SetLLMClient.
 	src := `
 agent Greeter {
   model: "test"
@@ -263,9 +247,6 @@ g
 }
 
 func Test_AgentChat_DirectReply(t *testing.T) {
-	// Tier 4 GAPS.md: .chat() now wraps success in Result.Ok to match the
-	// symmetric shape .ask adopted in Tier 2.5. Callers either match on
-	// Ok/Err or use ?/?? to consume.
 	client := agent.NewMockClient(agent.CompletionResponse{
 		Content:    []agent.ContentBlock{{Type: "text", Text: "hello from the LLM"}},
 		StopReason: "end_turn",
@@ -291,7 +272,6 @@ g.chat("hi")
 }
 
 func Test_AgentChat_MultiTurnConversation(t *testing.T) {
-	// Two chats to the same agent should produce two completion calls.
 	client := agent.NewMockClient(
 		agent.CompletionResponse{Content: []agent.ContentBlock{{Type: "text", Text: "first reply"}}, StopReason: "end_turn"},
 		agent.CompletionResponse{Content: []agent.ContentBlock{{Type: "text", Text: "second reply"}}, StopReason: "end_turn"},
@@ -316,7 +296,6 @@ a + " | " + b
 }
 
 func Test_AgentChat_MaxTurnsExceeded_ReturnsErrResult(t *testing.T) {
-	// Three tool_use responses but no real tool — the agent will exhaust max_turns.
 	responses := make([]agent.CompletionResponse, 3)
 	for i := range responses {
 		responses[i] = agent.CompletionResponse{
@@ -342,7 +321,6 @@ let l = spawn Looper()
 l.chat("go")
 `
 	v := evalWithLLM(t, src, client)
-	// Returns Result.Err on agent failure.
 	ev, ok := v.(*EnumVal)
 	require.True(t, ok, "expected Result.Err EnumVal, got %T (%s)", v, v.Inspect())
 	assert.Equal(t, "Result", ev.TypeName)
@@ -350,8 +328,7 @@ l.chat("go")
 }
 
 func Test_AgentChat_LLMError_ReturnsErrResult(t *testing.T) {
-	// Mock with no responses — second call (or any error path) errors out.
-	client := agent.NewMockClient() // exhausted on first call
+	client := agent.NewMockClient()
 
 	src := `
 agent Empty {
@@ -369,8 +346,6 @@ e.chat("hi")
 }
 
 func Test_AgentChat_SerializesConcurrentCalls(t *testing.T) {
-	// Two chats sent concurrently to the same agent — the mailbox serializes
-	// processing so both eventually complete (no deadlock or race).
 	client := agent.NewMockClient(
 		agent.CompletionResponse{Content: []agent.ContentBlock{{Type: "text", Text: "A"}}, StopReason: "end_turn"},
 		agent.CompletionResponse{Content: []agent.ContentBlock{{Type: "text", Text: "B"}}, StopReason: "end_turn"},
@@ -388,13 +363,11 @@ let w = spawn Worker()
 `)
 	require.NoError(t, err)
 
-	// Two sequential .chat calls (serialized by the mailbox)
 	res1, err := interp.EvalSourceRaw(`w.chat("first")`)
 	require.NoError(t, err)
 	res2, err := interp.EvalSourceRaw(`w.chat("second")`)
 	require.NoError(t, err)
 
-	// Unwrap Result.Ok wrappers introduced in Tier 4.
 	unwrap := func(v Value) string {
 		ev, ok := v.(*EnumVal)
 		require.True(t, ok, "expected Result, got %T", v)
@@ -402,19 +375,10 @@ let w = spawn Worker()
 	}
 	s1 := unwrap(res1.LastValue)
 	s2 := unwrap(res2.LastValue)
-	// Both should be one of "A" or "B", and together cover both.
 	assert.NotEqual(t, s1, s2, "both calls must serialize to distinct mock responses")
 }
 
-// ---------------------------------------------------------------------------
-// Session 29 — Circuit breaker integration with the agent bridge
-// ---------------------------------------------------------------------------
 
-// sequenceMock returns each scripted entry in order. Unlike the standard
-// MockClient (which only carries responses + an exhausted-error), this
-// one lets a test interleave errors and successes — essential for the
-// fallback test where the primary must fail three times then the fallback
-// must succeed.
 type sequenceMock struct {
 	seq      []sequenceEntry
 	idx      int
@@ -438,16 +402,11 @@ func (m *sequenceMock) Complete(req agent.CompletionRequest) (agent.CompletionRe
 
 var errMockExhausted = fmtErr("sequence_mock_exhausted")
 
-// fmtErr is a tiny helper to avoid pulling fmt for one literal.
 type fmtErr string
 
 func (e fmtErr) Error() string { return string(e) }
 
 func TestSpawnAgent_BreakerOpen_DoesNotCallLLM(t *testing.T) {
-	// Mock with zero scripted responses → every Complete returns an error,
-	// which surfaces as Result.Err{agent_error} from .chat(). After 3
-	// failures (threshold=3) the breaker opens; the 4th .chat() must NOT
-	// reach the mock — assert via the request counter.
 	client := agent.NewMockClient()
 	interp := NewInterpreter()
 	interp.SetLLMClient(client)
@@ -472,7 +431,6 @@ all
 	require.True(t, ok, "expected list, got %T", res.LastValue)
 	require.Len(t, list.Elements, 4)
 
-	// First three: Err{agent_error}
 	for i := 0; i < 3; i++ {
 		ev, ok := list.Elements[i].(*EnumVal)
 		require.True(t, ok, "result %d not Result: %T", i, list.Elements[i])
@@ -481,26 +439,21 @@ all
 		assert.Equal(t, "agent_error", errObj.Fields["kind"].(*StringVal).V)
 	}
 
-	// Fourth: Err{circuit_open}
 	r4ev := list.Elements[3].(*EnumVal)
 	require.Equal(t, "Err", r4ev.Variant, "4th chat should be Err{circuit_open}")
 	r4errObj := r4ev.Fields["error"].(*ObjectVal)
 	assert.Equal(t, "circuit_open", r4errObj.Fields["kind"].(*StringVal).V,
 		"4th chat should be short-circuited")
 
-	// Critical assertion: only 3 LLM calls were made.
 	assert.Equal(t, 3, len(client.Requests),
 		"4th chat must bypass the LLM entirely once the breaker is open")
 }
 
 func TestSpawnAgent_FallbackAgent_RoutesWhenOpen_AndMarksDegraded(t *testing.T) {
-	// 3 failures from primary → breaker opens. The 4th .chat() falls back
-	// to Backup, which returns a successful response. Result is Degraded.
 	mock := &sequenceMock{seq: []sequenceEntry{
 		{err: fmtErr("transient")},
 		{err: fmtErr("transient")},
 		{err: fmtErr("transient")},
-		// 4th Complete call comes from the fallback's synchronous chat
 		{resp: agent.CompletionResponse{
 			Content:    []agent.ContentBlock{{Type: "text", Text: "safe answer"}},
 			StopReason: "end_turn",
@@ -529,7 +482,6 @@ r4
 	res, err := interp.EvalSourceRaw(src)
 	require.NoError(t, err)
 
-	// r4 should be Result.Ok(Degraded { reply: "safe answer", degraded: true, fallback_from: "Primary" })
 	ev, ok := res.LastValue.(*EnumVal)
 	require.True(t, ok, "expected Result, got %T", res.LastValue)
 	require.Equal(t, "Ok", ev.Variant, "fallback success should be Result.Ok")
@@ -541,18 +493,12 @@ r4
 	assert.Equal(t, "Primary", deg.Fields["fallback_from"].(*StringVal).V)
 	assert.Equal(t, "safe answer", deg.Fields["reply"].(*StringVal).V)
 
-	// Verify the fallback was actually hit — model name in the 4th call
 	require.Len(t, mock.Requests, 4)
 	assert.Equal(t, "backup", mock.Requests[3].Model,
 		"4th LLM call must be the fallback agent")
 }
 
 func TestSpawnAgent_PanicInRun_RecordsBreakerFailureViaRecover(t *testing.T) {
-	// Confirms the deferred recover in runAgent releases the held Acquire
-	// token with success=false. We drive 2 panics via separate spawns of
-	// the same decl, then assert the *shared* breaker is now open. Each
-	// panic kills its ref's goroutine (close(done)); the breaker state is
-	// per-decl and survives ref death.
 	interp := NewInterpreter()
 	interp.SetLLMClient(&panickingClient{})
 
@@ -564,7 +510,6 @@ func TestSpawnAgent_PanicInRun_RecordsBreakerFailureViaRecover(t *testing.T) {
 	require.NotNil(t, decl)
 	require.NotNil(t, decl.Circuit)
 
-	// 2 separate spawns, each chat panics → 2 failures recorded.
 	for i := 0; i < 2; i++ {
 		v := interp.spawnAgent(decl)
 		ref, ok := v.(*ActorRef)
@@ -575,18 +520,13 @@ func TestSpawnAgent_PanicInRun_RecordsBreakerFailureViaRecover(t *testing.T) {
 			Args:    map[string]Value{"prompt": &StringVal{V: "go"}},
 			ReplyCh: replyCh,
 		}
-		// Wait for the goroutine to die. The panicked goroutine never
-		// writes to replyCh, but done is closed in the deferred handler.
 		select {
 		case <-ref.Done:
-			// recover ran; failure should now be recorded
 		case <-time.After(2 * time.Second):
 			t.Fatalf("agent goroutine never closed Done after panic (iteration %d)", i)
 		}
 	}
 
-	// Both panics should have recorded failures against the shared breaker.
-	// The breaker is now open (threshold=2).
 	breaker := interp.circuitBreakers[decl]
 	require.NotNil(t, breaker, "breaker should have been lazily created on first spawn")
 
@@ -595,8 +535,6 @@ func TestSpawnAgent_PanicInRun_RecordsBreakerFailureViaRecover(t *testing.T) {
 		"2 panics should have opened the breaker — proves recover handler records failures")
 }
 
-// panickingClient panics on every Complete call. Used to verify the
-// runAgent recover path records failures into the breaker.
 type panickingClient struct{}
 
 func (panickingClient) Complete(req agent.CompletionRequest) (agent.CompletionResponse, error) {
@@ -604,11 +542,6 @@ func (panickingClient) Complete(req agent.CompletionRequest) (agent.CompletionRe
 }
 
 func TestSpawnAgent_CachedFallback_ReturnsLiteralWhenOpen(t *testing.T) {
-	// Layer-3 smoke: the `.cached("...")` fallback shape returns a fixed
-	// safe response while open. Mirrors the user-space CircuitBreaker
-	// actor pattern from examples/showcase/circuit_breaker.yr but with
-	// the breaker fully declarative — the deliverable's "obsoletes the
-	// old showcase" signal.
 	client := agent.NewMockClient()
 	interp := NewInterpreter()
 	interp.SetLLMClient(client)
@@ -636,12 +569,10 @@ calls
 	list := res.LastValue.(*ListVal)
 	require.Len(t, list.Elements, 4)
 
-	// First 2: Err{agent_error} (mock exhausted)
 	for i := 0; i < 2; i++ {
 		ev := list.Elements[i].(*EnumVal)
 		assert.Equal(t, "Err", ev.Variant, "result %d should be Err", i)
 	}
-	// 3rd & 4th: Ok(Degraded { reply: "service temporarily unavailable" })
 	for i := 2; i < 4; i++ {
 		ev := list.Elements[i].(*EnumVal)
 		require.Equal(t, "Ok", ev.Variant, "result %d should be Ok(Degraded)", i)
@@ -650,16 +581,11 @@ calls
 		assert.Equal(t, "service temporarily unavailable", deg.Fields["reply"].(*StringVal).V)
 	}
 
-	// LLM was hit twice; cached responses came from the breaker.
 	assert.Equal(t, 2, len(client.Requests), "cached fallback must not touch the LLM")
 }
 
 func TestSpawnAgent_DegradedBuiltin_DistinguishesFallbackFromNormal(t *testing.T) {
-	// The `degraded()` builtin returns true for a Degraded ObjectVal and
-	// false for any other value. Existing code that unwraps Result.Ok
-	// continues to work — degraded() is opt-in for callers that care.
 	client := agent.NewMockClient(
-		// First call succeeds normally
 		agent.CompletionResponse{
 			Content:    []agent.ContentBlock{{Type: "text", Text: "live answer"}},
 			StopReason: "end_turn",
@@ -698,21 +624,16 @@ match live {
 	list := res.LastValue.(*ListVal)
 	require.Len(t, list.Elements, 2)
 
-	// First chat returned a bare String — degraded(v) → false
 	assert.Equal(t, false, list.Elements[0].(*BoolVal).V,
 		"normal reply should NOT be degraded")
-	// Third chat fell back to .cached("safe") → degraded(w) → true
 	assert.Equal(t, true, list.Elements[1].(*BoolVal).V,
 		"cached fallback should be degraded")
 }
 
 func TestSpawnAgent_CircuitReset_RestoresNormalPath(t *testing.T) {
-	// `agent_circuit_reset(name)` force-closes the breaker so the next
-	// chat hits the LLM again. Useful for ops escape hatches.
 	mock := &sequenceMock{seq: []sequenceEntry{
 		{err: fmtErr("transient")},
 		{err: fmtErr("transient")},
-		// After reset: a success
 		{resp: agent.CompletionResponse{
 			Content:    []agent.ContentBlock{{Type: "text", Text: "back online"}},
 			StopReason: "end_turn",
@@ -743,23 +664,17 @@ final
 	list := res.LastValue.(*ListVal)
 	require.Len(t, list.Elements, 3)
 
-	// r3 was rejected
 	r3ev := list.Elements[0].(*EnumVal)
 	require.Equal(t, "Err", r3ev.Variant)
 	assert.Equal(t, "circuit_open", r3ev.Fields["error"].(*ObjectVal).Fields["kind"].(*StringVal).V)
 
-	// agent_circuit_reset returned true
 	assert.Equal(t, true, list.Elements[1].(*BoolVal).V)
 
-	// r4 succeeded (live LLM call after reset)
 	r4ev := list.Elements[2].(*EnumVal)
 	require.Equal(t, "Ok", r4ev.Variant)
 	assert.Equal(t, "back online", r4ev.Fields["value"].(*StringVal).V)
 }
 
-// ---------------------------------------------------------------------------
-// Session 31 — Approval gate integration
-// ---------------------------------------------------------------------------
 
 func TestSpawnAgent_ApprovalOnToolsTypo_FailsAtSpawn(t *testing.T) {
 	interp := NewInterpreter()
@@ -789,9 +704,6 @@ spawn Bad()
 }
 
 func TestSpawnAgent_ApprovalProgramChannel_EndToEnd(t *testing.T) {
-	// Mock LLM: turn 1 calls Refund tool; turn 2 final reply mentions
-	// what happened. .program handler approves; assert the tool actually
-	// ran (registered the side effect).
 	mock := agent.NewMockClient(
 		agent.CompletionResponse{
 			Content: []agent.ContentBlock{{
@@ -841,9 +753,6 @@ r.chat("refund 750")
 }
 
 func TestSpawnAgent_ApprovalProgramChannel_DenyFlowsToLLM(t *testing.T) {
-	// Same setup as approve, but handler denies. The LLM's turn-2 reply
-	// reflects the denial (mock includes "denied" copy). We verify the
-	// flow by inspecting the tool_result the mock saw on turn 2.
 	mock := agent.NewMockClient(
 		agent.CompletionResponse{
 			Content: []agent.ContentBlock{{
@@ -888,7 +797,6 @@ r.chat("refund 2000")
 	require.Equal(t, "Ok", ev.Variant)
 	assert.Contains(t, ev.Fields["value"].(*StringVal).V, "denied")
 
-	// Mock's 2nd request should have a tool_result with IsError=true
 	require.GreaterOrEqual(t, len(mock.Requests), 2)
 	lastReq := mock.Requests[len(mock.Requests)-1]
 	require.GreaterOrEqual(t, len(lastReq.Messages), 3)
@@ -899,8 +807,6 @@ r.chat("refund 2000")
 }
 
 func TestSpawnAgent_ApprovalPredicateFalse_SkipsChannel(t *testing.T) {
-	// when: fn(args) => args.amount > 500 — and we call with amount=100.
-	// Predicate returns false → channel never consulted → tool runs.
 	mock := agent.NewMockClient(
 		agent.CompletionResponse{
 			Content: []agent.ContentBlock{{
@@ -948,15 +854,9 @@ r.chat("small refund")
 	require.NoError(t, err)
 	ev := res.LastValue.(*EnumVal)
 	require.Equal(t, "Ok", ev.Variant)
-	// If predicate returned true incorrectly, handler would deny and
-	// the final text would mention denial; reaching "small refund issued"
-	// proves the channel was skipped.
 	assert.Equal(t, "small refund issued", ev.Fields["value"].(*StringVal).V)
 }
 
-// blockingReader satisfies io.Reader by blocking until release is closed.
-// Used to make the CLI approval channel hang so the test can advance
-// the FakeClock past the approval timeout deterministically.
 type blockingReader struct{ release chan struct{} }
 
 func (b *blockingReader) Read(p []byte) (int, error) {
@@ -984,9 +884,6 @@ func TestSpawnAgent_ApprovalTimeout_AppliesPolicy(t *testing.T) {
 	fake := NewFakeClock()
 	interp.SetClock(fake)
 
-	// CLI channel reads from a reader that blocks forever (until the
-	// test releases it). The gate's clock.After fires first; on_timeout
-	// deny path wins.
 	br := &blockingReader{release: make(chan struct{})}
 	defer close(br.release)
 	interp.InstallApprovalIO(br, &bytes.Buffer{})
@@ -1019,7 +916,6 @@ r.chat("go")
 		done <- res
 	}()
 
-	// Wait for the gate to reach its clock.After call, then advance.
 	time.Sleep(100 * time.Millisecond)
 	fake.Advance(11 * time.Second)
 

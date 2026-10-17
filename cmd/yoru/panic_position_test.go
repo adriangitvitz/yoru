@@ -9,10 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Runtime panics must render file:line:col plus a source snippet, using the
-// position of the failing top-level statement (design D2 of
-// agent-observability).
-
 func TestCLI_Run_Panic_ShowsPositionAndSnippet(t *testing.T) {
 	src := "let x = 1\n" +
 		"let y = 2\n" +

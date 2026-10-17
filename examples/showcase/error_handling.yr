@@ -1,24 +1,15 @@
-// Error Handling — Result.Err for silent-error-free arithmetic
-//
-// Tier A change: division and modulo by zero return Result.Err{kind: "div_by_zero"}
-// instead of silent NilVal. The ? operator propagates the error; ?? supplies a fallback.
-//
-// Before:  10 / 0  → nil (silent corruption)
-// After:   10 / 0  → Result.Err{error: {kind: "div_by_zero", message: "..."}}
 
 fn safe_percentage(part: Int, total: Int) -> Int {
-  // `?` short-circuits — if total is 0, the function returns Result.Err immediately.
   let ratio = ((part * 100) / total)?
   ratio
 }
 
 fn pct_or_zero(part: Int, total: Int) -> Int {
-  // `??` provides a fallback value on the error path.
   ((part * 100) / total) ?? 0
 }
 
 fn main() {
   println("50/100 = " + to_string(safe_percentage(50, 100)))
-  println("50/0   = " + to_string(safe_percentage(50, 0)))    // prints Result.Err
+  println("50/0   = " + to_string(safe_percentage(50, 0)))
   println("50/0 with fallback = " + to_string(pct_or_zero(50, 0)))
 }

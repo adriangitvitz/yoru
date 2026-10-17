@@ -10,11 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Path effect provider — pure-Go path manipulation backed by
-// path/filepath. Separate from FS so non-IO code can compose paths
-// without taking the FS dependency (and so sandboxing utilities live
-// next to the algorithms they enforce).
-
 func pathProvider() *PathProvider {
 	return &PathProvider{}
 }
@@ -83,8 +78,6 @@ func TestPath_Extname_NoDot_IsEmpty(t *testing.T) {
 	assert.Equal(t, "", res.(*interpreter.StringVal).V)
 }
 
-// ---- is_within: the sandbox primitive --------------------------------------
-
 func TestPath_IsWithin_ChildInsideParent(t *testing.T) {
 	dir := t.TempDir()
 	child := filepath.Join(dir, "sub", "file.txt")
@@ -117,7 +110,6 @@ func TestPath_IsWithin_ChildOutsideParent(t *testing.T) {
 
 func TestPath_IsWithin_DotDotEscapeIsRejected(t *testing.T) {
 	dir := t.TempDir()
-	// `..` in the relative path tries to escape; resolving must catch this.
 	bad := filepath.Join(dir, "sub", "..", "..", "etc", "passwd")
 	res := callMethod(t, pathProvider(), "is_within",
 		&interpreter.StringVal{V: bad},
@@ -128,9 +120,6 @@ func TestPath_IsWithin_DotDotEscapeIsRejected(t *testing.T) {
 
 func TestPath_IsWithin_RelativeChild_IsResolvedAgainstParent(t *testing.T) {
 	dir := t.TempDir()
-	// "sub/file.txt" without leading slash → resolve against cwd; usually
-	// not within dir. The contract: is_within takes already-known paths and
-	// answers a yes/no after resolving both sides. Document by example.
 	rel := "sub/file.txt"
 	res := callMethod(t, pathProvider(), "is_within",
 		&interpreter.StringVal{V: rel},

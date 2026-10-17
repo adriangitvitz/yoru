@@ -16,10 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 func loadRateLimitInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	rlSrc, err := os.ReadFile("ratelimit.yr")
@@ -64,14 +60,9 @@ func askReset(t *testing.T, interp *interpreter.Interpreter, limiter interpreter
 	require.NoError(t, err)
 }
 
-// ---------------------------------------------------------------------------
-// RATE LIMITER TESTS (Tests 40-47)
-// ---------------------------------------------------------------------------
-
 func TestRateLimiter_AllowsUnderLimit(t *testing.T) {
 	interp := loadRateLimitInterp(t)
 	limiter := spawnLimiter(t, interp, 60)
-	// 10 rapid Allow messages should all be true (burst absorbs)
 	for i := range 10 {
 		assert.True(t, askAllow(t, interp, limiter), "allow %d should be true", i)
 	}
@@ -87,15 +78,12 @@ func TestRateLimiter_BlocksWhenExhausted(t *testing.T) {
 
 func TestRateLimiter_Refills_OverTime(t *testing.T) {
 	interp := loadRateLimitInterp(t)
-	// rpm=60 means 1 token per second. Start with 1 token, exhaust it.
 	limiter := spawnLimiter(t, interp, 60)
-	// Exhaust all 60 tokens
 	for range 60 {
 		askAllow(t, interp, limiter)
 	}
 	assert.False(t, askAllow(t, interp, limiter), "should be exhausted")
 
-	// Sleep 1.1s to allow refill (60 rpm = 1/sec → 1.1s → ~1 token)
 	time.Sleep(1100 * time.Millisecond)
 	assert.True(t, askAllow(t, interp, limiter), "should have refilled after 1.1s")
 }
@@ -116,11 +104,9 @@ func TestRateLimiter_PerActor_Isolation(t *testing.T) {
 	limiter1 := spawnLimiter(t, interp, 1)
 	limiter2 := spawnLimiter(t, interp, 1)
 
-	// Exhaust first
 	assert.True(t, askAllow(t, interp, limiter1))
 	assert.False(t, askAllow(t, interp, limiter1))
 
-	// Second should still work
 	assert.True(t, askAllow(t, interp, limiter2))
 }
 
@@ -144,7 +130,6 @@ func TestRateLimiter_NeverExceedsMaxTokens(t *testing.T) {
 	interp := loadRateLimitInterp(t)
 	limiter := spawnLimiter(t, interp, 2)
 
-	// Sleep to accumulate refill time, then check we can only use max_tokens
 	time.Sleep(200 * time.Millisecond)
 	allowed := 0
 	for range 10 {

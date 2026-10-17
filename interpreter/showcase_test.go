@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// evalRaw evaluates without typechecking (for programs using builtins the
-// typechecker doesn't know about).
 func evalRaw(t *testing.T, src string) Value {
 	t.Helper()
 	interp := NewInterpreter()
@@ -16,10 +14,6 @@ func evalRaw(t *testing.T, src string) Value {
 	require.NoError(t, err, "evalRaw failed")
 	return result.LastValue
 }
-
-// ---------------------------------------------------------------------------
-// Builtin tests (5)
-// ---------------------------------------------------------------------------
 
 func TestBuiltin_StringIndexing_ReturnsChar(t *testing.T) {
 	val := evalOK(t, `
@@ -51,10 +45,6 @@ func TestBuiltin_ContainsKey_TrueWhenPresent(t *testing.T) {
 	`)
 	assert.Equal(t, "true", val.Inspect())
 }
-
-// ---------------------------------------------------------------------------
-// Showcase 1: Result/Option combinators (4 tests)
-// ---------------------------------------------------------------------------
 
 func TestShowcase_Result_MapOk(t *testing.T) {
 	val := evalOK(t, `
@@ -114,12 +104,7 @@ func TestShowcase_Option_OptionToResult(t *testing.T) {
 	assert.Equal(t, `Result.Err(error: missing value)`, val.Inspect())
 }
 
-// ---------------------------------------------------------------------------
-// Showcase 2: Trie (4 tests)
-// ---------------------------------------------------------------------------
-
 func TestShowcase_Trie_InsertAndSearch(t *testing.T) {
-	// Prefix trie using sorted list of (char, subtrie) pairs for children
 	val := evalRaw(t, `
 		// Trie stored as list of words (simplified persistent structure)
 		fn trie_new() { [] }
@@ -141,7 +126,6 @@ func TestShowcase_Trie_InsertAndSearch(t *testing.T) {
 }
 
 func TestShowcase_Trie_StartsWithPrefix(t *testing.T) {
-	// Simplified: check if first char exists in children
 	val := evalRaw(t, `
 		fn starts_with(word, prefix) {
 			if len(prefix) == 0 { return true }
@@ -174,7 +158,6 @@ func TestShowcase_Trie_MissingKey(t *testing.T) {
 }
 
 func TestShowcase_Trie_Persistence_OriginalUnchanged(t *testing.T) {
-	// Demonstrate persistent data: appending to a list creates new list
 	val := evalRaw(t, `
 		let original = [1, 2, 3]
 		let extended = append(original, 4)
@@ -182,10 +165,6 @@ func TestShowcase_Trie_Persistence_OriginalUnchanged(t *testing.T) {
 	`)
 	assert.Equal(t, "3", val.Inspect())
 }
-
-// ---------------------------------------------------------------------------
-// Showcase 3: Merkle tree (3 tests)
-// ---------------------------------------------------------------------------
 
 func TestShowcase_Merkle_BuildTree(t *testing.T) {
 	val := evalRaw(t, `
@@ -253,10 +232,6 @@ func TestShowcase_Merkle_RootHashChangesOnDataChange(t *testing.T) {
 	`)
 	assert.Equal(t, "true", val.Inspect())
 }
-
-// ---------------------------------------------------------------------------
-// Showcase 4: Queue via actor (4 tests)
-// ---------------------------------------------------------------------------
 
 func TestShowcase_Queue_EnqueueDequeue(t *testing.T) {
 	val := evalRaw(t, `
@@ -352,10 +327,6 @@ func TestShowcase_Queue_DrainEmpty(t *testing.T) {
 	assert.Equal(t, "-1", val.Inspect())
 }
 
-// ---------------------------------------------------------------------------
-// Showcase 5: PubSub via actor (4 tests)
-// ---------------------------------------------------------------------------
-
 func TestShowcase_PubSub_SubscribeAndPublish(t *testing.T) {
 	val := evalOK(t, `
 		actor PubSub {
@@ -444,10 +415,6 @@ func TestShowcase_PubSub_ResetState(t *testing.T) {
 	assert.Equal(t, "", val.Inspect())
 }
 
-// ---------------------------------------------------------------------------
-// Showcase 6: Retry with backoff (3 tests)
-// ---------------------------------------------------------------------------
-
 func TestShowcase_Retry_SucceedsFirstTry(t *testing.T) {
 	val := evalRaw(t, `
 		fn retry(f, max_attempts) {
@@ -522,10 +489,6 @@ func TestShowcase_Retry_ExhaustsMaxAttempts(t *testing.T) {
 	`)
 	assert.Equal(t, "fail", val.Inspect())
 }
-
-// ---------------------------------------------------------------------------
-// Showcase 7: Pipeline builder (3 tests)
-// ---------------------------------------------------------------------------
 
 func TestShowcase_Pipeline_ItemsFlowThrough(t *testing.T) {
 	val := evalOK(t, `

@@ -10,11 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// DB_URL selects the real driver at InstallAll time. Policy under test:
-// a bad DB_URL must NOT silently fall back to the in-memory mock — every
-// DB call fails loudly with db_open_failed instead, so a misconfigured
-// service can't run against a database that evaporates on restart.
-
 func installAllInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -35,8 +30,6 @@ row.body
 `)
 	assert.Equal(t, "from yoru", v.(*interpreter.StringVal).V)
 
-	// Proof it hit the real file, not the in-memory mock: a second driver
-	// on the same path sees the row.
 	d, err := NewSQLiteDriver(path)
 	require.NoError(t, err)
 	defer d.Close()
@@ -74,15 +67,11 @@ func TestInstallAll_DBURL_SQLiteUnopenablePath_FailsLoudAtFirstUse(t *testing.T)
 	t.Setenv("DB_URL", "sqlite:///nonexistent-yoru-dir/sub/app.db")
 
 	interp := installAllInterp(t)
-	// Every DB op fails with the original open error — exec too, not
-	// just query, so the failure can't hide behind a write-only path.
 	v := evalLast(t, interp, `DB.exec("CREATE TABLE IF NOT EXISTS t (id TEXT)", [])`)
 	assert.Equal(t, DBErrOpenFailed, resultErrKind(t, v))
 }
 
 func TestInstallAll_NoDBURL_DefaultsToMemoryDriver(t *testing.T) {
-	// Regression: without DB_URL the test-friendly in-memory driver stays
-	// the default (schemaless inserts keep working for existing programs).
 	interp := installAllInterp(t)
 	v := evalLast(t, interp, `
 DB.exec("INSERT INTO anything (id) VALUES ($1)", ["x"])

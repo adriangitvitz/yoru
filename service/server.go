@@ -16,27 +16,20 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// ServiceConfig holds everything needed to build a service server.
 type ServiceConfig struct {
 	Decl   *parser.ServiceDecl
 	Interp *interpreter.Interpreter
 }
 
-// Server is an HTTP server built from a Yoru service declaration.
 type Server struct {
-	router    *Router
-	config    ServiceConfig
-	openAPI   []byte
-	tlsConfig *tls.Config // non-nil when the decl uses .https
-	// Warnings collects non-fatal construction notices (e.g. a
-	// user-declared /metrics route shadowing the auto endpoint).
-	Warnings []string
-	// userMetricsRoute: the app declared GET /metrics itself, so the
-	// auto endpoint steps aside.
+	router           *Router
+	config           ServiceConfig
+	openAPI          []byte
+	tlsConfig        *tls.Config
+	Warnings         []string
 	userMetricsRoute bool
 }
 
-// NewServer creates a Server from config, wiring routes to handler functions.
 func NewServer(config ServiceConfig) (*Server, error) {
 	router := NewRouter()
 
@@ -44,7 +37,6 @@ func NewServer(config ServiceConfig) (*Server, error) {
 	for _, route := range config.Decl.Routes {
 		handlerName := route.Handler
 
-		// Register inline handlers in the interpreter environment
 		if route.InlineHandler != nil {
 			handlerName = route.InlineHandler.Name
 			fnVal := &interpreter.FunctionVal{
@@ -56,7 +48,6 @@ func NewServer(config ServiceConfig) (*Server, error) {
 			config.Interp.Env().Set(handlerName, fnVal)
 		}
 
-		// Validate that the handler function exists
 		if _, ok := config.Interp.Env().Get(handlerName); !ok {
 			return nil, fmt.Errorf("service '%s': handler '%s' not found", config.Decl.Name, handlerName)
 		}
@@ -66,12 +57,9 @@ func NewServer(config ServiceConfig) (*Server, error) {
 		}
 	}
 
-	// Pre-generate OpenAPI spec
 	spec := GenerateOpenAPI(config.Decl)
 	openAPIJSON, _ := spec.ToJSON()
 
-	// Validate TLS material now — a service that cannot serve must fail
-	// at startup, not on its first request.
 	var tlsConfig *tls.Config
 	if config.Decl.TLS {
 		var err error
@@ -98,9 +86,6 @@ func NewServer(config ServiceConfig) (*Server, error) {
 	return srv, nil
 }
 
-// resolveMiddlewares maps service declaration middleware refs to actual
-// Middleware functions. The interpreter handle is used to evaluate any
-// Args inside a parameterised ref (e.g. CORS.allow_origin("*")).
 func resolveMiddlewares(refs []parser.MiddlewareRef, interp *interpreter.Interpreter) []Middleware {
 	var mws []Middleware
 	for _, ref := range refs {
@@ -112,12 +97,7 @@ func resolveMiddlewares(refs []parser.MiddlewareRef, interp *interpreter.Interpr
 	return mws
 }
 
-// buildMiddleware dispatches a single MiddlewareRef to its Go factory.
-// Unknown (Name, Method) combinations return nil and are silently skipped
-// — mirrors prior behavior of the bare-name-only resolver.
 func buildMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware {
-	// User-registered factories take precedence over the built-ins so
-	// applications can replace defaults if they want.
 	customMu.RLock()
 	factory, ok := customMiddlewares[ref.Name]
 	customMu.RUnlock()
@@ -140,9 +120,6 @@ func buildMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) 
 	return nil
 }
 
-// MiddlewareFactory builds a Middleware from a MiddlewareRef. The interpreter
-// handle lets the factory evaluate the ref's args (e.g. for a custom
-// JWT.verify("...") helper that needs to resolve the secret literal).
 type MiddlewareFactory func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware
 
 var (
@@ -150,37 +127,22 @@ var (
 	customMiddlewares = map[string]MiddlewareFactory{}
 )
 
-// RegisterMiddleware installs a custom middleware factory under the given
-// name. Lets applications and security-sensitive add-ons (JWT, rate limit,
-// observability) plug into the same `middleware: [...]` slot as the
-// built-in Logger/CORS/Recover/RequestID without forking the interpreter.
-//
-// Registering an existing name (including a built-in) overrides the prior
-// binding for the lifetime of the process.
 func RegisterMiddleware(name string, factory MiddlewareFactory) {
 	customMu.Lock()
 	defer customMu.Unlock()
 	customMiddlewares[name] = factory
 }
 
-// UnregisterMiddleware removes a previously-registered factory. Mainly
-// useful in tests to keep the registry clean across runs.
 func UnregisterMiddleware(name string) {
 	customMu.Lock()
 	defer customMu.Unlock()
 	delete(customMiddlewares, name)
 }
 
-// buildCORSMiddleware handles the bare `CORS` form (defaults) plus the
-// two parameterised forms documented in the book:
-//
-//	CORS.allow_origin("https://app.example.com")
-//	CORS.allow_origins(["https://a.com", "https://b.com"])
 func buildCORSMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware {
 	cfg := CORSConfig{}
 	switch ref.Method {
 	case "":
-		// Bare `CORS` — wide-open defaults (Access-Control-Allow-Origin: *).
 		cfg.AllowedOrigins = []string{"*"}
 	case "allow_origin":
 		if origin, ok := middlewareStringArg(ref, 0, interp); ok {
@@ -198,7 +160,6 @@ func buildCORSMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpret
 	return CORSMiddleware(cfg)
 }
 
-// middlewareStringArg evaluates ref.Args[idx] and returns its string value.
 func middlewareStringArg(ref parser.MiddlewareRef, idx int, interp *interpreter.Interpreter) (string, bool) {
 	if idx >= len(ref.Args) || interp == nil {
 		return "", false
@@ -210,7 +171,6 @@ func middlewareStringArg(ref parser.MiddlewareRef, idx int, interp *interpreter.
 	return "", false
 }
 
-// middlewareListArg evaluates ref.Args[idx] and returns its list elements.
 func middlewareListArg(ref parser.MiddlewareRef, idx int, interp *interpreter.Interpreter) ([]interpreter.Value, bool) {
 	if idx >= len(ref.Args) || interp == nil {
 		return nil, false
@@ -222,7 +182,6 @@ func middlewareListArg(ref parser.MiddlewareRef, idx int, interp *interpreter.In
 	return nil, false
 }
 
-// Handler returns an http.Handler for this server.
 func (s *Server) Handler() http.Handler {
 	handler := s.coreHandler()
 	if len(s.config.Decl.Middlewares) > 0 {
@@ -292,11 +251,6 @@ func (s *Server) coreHandler() http.Handler {
 	})
 }
 
-// ListenAndServe starts the server on the configured host:port, over TLS
-// when the declaration uses `transport: .https(...)`. Empty host binds all
-// interfaces (the historical behaviour); a non-empty host (e.g.
-// "127.0.0.1") restricts the bind so the service only accepts traffic
-// from the named address.
 func (s *Server) ListenAndServe() error {
 	addr := fmt.Sprintf("%s:%d", s.config.Decl.Host, s.config.Decl.Port)
 	ln, err := net.Listen("tcp", addr)
@@ -306,9 +260,6 @@ func (s *Server) ListenAndServe() error {
 	return s.Serve(ln)
 }
 
-// Serve accepts connections on ln, wrapping it in TLS when the service
-// declares an .https transport. Split from ListenAndServe so tests can
-// serve on an ephemeral port.
 func (s *Server) Serve(ln net.Listener) error {
 	if s.tlsConfig != nil {
 		ln = tls.NewListener(ln, s.tlsConfig)
@@ -316,10 +267,6 @@ func (s *Server) Serve(ln net.Listener) error {
 	return http.Serve(ln, s.Handler())
 }
 
-// loadTLSConfig validates the declaration's cert/key at construction time
-// so a bad path or broken PEM fails at startup, not on the first request.
-// The kind prefixes (tls_cert_not_found, tls_key_not_found,
-// tls_cert_invalid, tls_keypair_mismatch) are part of the API.
 func loadTLSConfig(decl *parser.ServiceDecl) (*tls.Config, error) {
 	if _, err := os.Stat(decl.TLSCert); err != nil {
 		return nil, fmt.Errorf("service '%s': tls_cert_not_found: %s", decl.Name, decl.TLSCert)
@@ -339,8 +286,6 @@ func loadTLSConfig(decl *parser.ServiceDecl) (*tls.Config, error) {
 		MinVersion:   tls.VersionTLS12,
 	}
 
-	// client_ca: enables mTLS — every client must present a certificate
-	// signed by this CA bundle.
 	if decl.TLSClientCA != "" {
 		pemData, err := os.ReadFile(decl.TLSClientCA)
 		if err != nil {

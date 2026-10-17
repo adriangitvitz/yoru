@@ -1,12 +1,5 @@
 package stdlib
 
-// Client-side TLS + mTLS tests (Sprint 34, T5).
-//
-// API under test: HTTP.client({ ca: "...", cert: "...", key: "..." })
-// returns a configured client handle (get/post) — the tx-handle pattern.
-// Policy pinned here: there is NO insecure_skip_verify. Verification
-// failures must FAIL with http_tls_verify_failed, never be bypassed.
-
 import (
 	"crypto/tls"
 	"fmt"
@@ -20,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// httpInterp builds an interpreter with only the HTTP provider installed.
 func httpInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -28,7 +20,6 @@ func httpInterp(t *testing.T) *interpreter.Interpreter {
 	return interp
 }
 
-// startTLSServer serves "tls ok" over TLS with the given keypair.
 func startTLSServer(t *testing.T, certPath, keyPath string, clientCAs *tls.Config) *httptest.Server {
 	t.Helper()
 	pair, err := tls.LoadX509KeyPair(certPath, keyPath)
@@ -74,7 +65,6 @@ func TestHTTPClient_UnknownCA_VerifyFails(t *testing.T) {
 	require.NoError(t, err)
 	ts := startTLSServer(t, cert, key, nil)
 
-	// Plain HTTP.get uses system roots — the test CA is not among them.
 	interp := httpInterp(t)
 	v := evalLast(t, interp, fmt.Sprintf(`HTTP.get(%q)`, ts.URL))
 	assert.Equal(t, "http_tls_verify_failed", resultErrKind(t, v))
@@ -90,7 +80,6 @@ func TestHTTPClient_ExpiredCert_VerifyFails(t *testing.T) {
 	require.NoError(t, err)
 	ts := startTLSServer(t, cert, key, nil)
 
-	// Even with the right CA, an expired leaf must fail verification.
 	interp := httpInterp(t)
 	v := evalLast(t, interp, fmt.Sprintf(`
 let c = HTTP.client({ ca: %q })
@@ -106,7 +95,6 @@ func TestHTTPClient_HostnameMismatch_VerifyFails(t *testing.T) {
 	dir := t.TempDir()
 	ca, err := testcert.NewCA("yoru-client-ca")
 	require.NoError(t, err)
-	// Cert valid only for a name the server is NOT reached by.
 	cert, key, err := ca.IssueServer(dir, "server", "wrong.test")
 	require.NoError(t, err)
 	caPath, err := ca.WriteCert(dir)
@@ -140,16 +128,12 @@ func TestHTTPClient_CertWithoutKey_ConfigInvalid(t *testing.T) {
 }
 
 func TestHTTPClient_InsecureSkipVerify_Rejected(t *testing.T) {
-	// Policy: there is no verification bypass. The option does not exist
-	// and asking for it is an error, pinned so it can't be added quietly.
 	interp := httpInterp(t)
 	v := evalLast(t, interp, `HTTP.client({ insecure_skip_verify: true })`)
 	assert.Equal(t, "http_invalid_option", resultErrKind(t, v))
 }
 
 func TestHTTPClient_NonObjectOptions_Rejected(t *testing.T) {
-	// `{}` parses as an empty block (nil), not an object literal, so the
-	// reachable misuse shapes are a non-object argument or no argument.
 	interp := httpInterp(t)
 	v := evalLast(t, interp, `HTTP.client("/some/ca.pem")`)
 	assert.Equal(t, "http_bad_args", resultErrKind(t, v))
@@ -173,7 +157,6 @@ func TestHTTPClient_MTLS_EndToEnd(t *testing.T) {
 
 	interp := httpInterp(t)
 
-	// Without a client certificate the handshake is rejected.
 	v := evalLast(t, interp, fmt.Sprintf(`
 let bare = HTTP.client({ ca: %q })
 bare.get(%q)
@@ -181,7 +164,6 @@ bare.get(%q)
 	assert.Equal(t, "Err", v.(*interpreter.EnumVal).Variant,
 		"mTLS server must reject a client without a certificate")
 
-	// With CA + client cert + key, the same request succeeds.
 	v = evalLast(t, interp, fmt.Sprintf(`
 let c = HTTP.client({ ca: %q, cert: %q, key: %q })
 let resp = c.get(%q)

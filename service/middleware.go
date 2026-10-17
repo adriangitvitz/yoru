@@ -14,10 +14,8 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// Middleware is a function that wraps an http.Handler.
 type Middleware func(http.Handler) http.Handler
 
-// Chain applies middlewares in order (first middleware is outermost).
 func Chain(handler http.Handler, middlewares ...Middleware) http.Handler {
 	for _, middleware := range slices.Backward(middlewares) {
 		handler = middleware(handler)
@@ -25,12 +23,6 @@ func Chain(handler http.Handler, middlewares ...Middleware) http.Handler {
 	return handler
 }
 
-// ---------------------------------------------------------------------------
-// Logger Middleware
-// ---------------------------------------------------------------------------
-
-// LoggerMiddleware logs method, path, status, and duration for each request.
-// Output is written as JSON to the provided writer.
 func LoggerMiddleware(logFn func(method, path string, status int, duration time.Duration)) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +34,6 @@ func LoggerMiddleware(logFn func(method, path string, status int, duration time.
 	}
 }
 
-// responseWriter wraps http.ResponseWriter to capture the status code.
 type responseWriter struct {
 	http.ResponseWriter
 	status int
@@ -53,18 +44,12 @@ func (rw *responseWriter) WriteHeader(code int) {
 	rw.ResponseWriter.WriteHeader(code)
 }
 
-// ---------------------------------------------------------------------------
-// CORS Middleware
-// ---------------------------------------------------------------------------
-
-// CORSConfig configures CORS behavior.
 type CORSConfig struct {
 	AllowedOrigins []string
 	AllowedMethods []string
 	AllowedHeaders []string
 }
 
-// CORSMiddleware handles Cross-Origin Resource Sharing.
 func CORSMiddleware(config CORSConfig) Middleware {
 	if len(config.AllowedMethods) == 0 {
 		config.AllowedMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
@@ -94,7 +79,6 @@ func CORSMiddleware(config CORSConfig) Middleware {
 				return
 			}
 
-			// Set CORS headers
 			if len(config.AllowedOrigins) == 1 && config.AllowedOrigins[0] == "*" {
 				w.Header().Set("Access-Control-Allow-Origin", "*")
 			} else {
@@ -103,7 +87,6 @@ func CORSMiddleware(config CORSConfig) Middleware {
 			w.Header().Set("Access-Control-Allow-Methods", strings.Join(config.AllowedMethods, ", "))
 			w.Header().Set("Access-Control-Allow-Headers", strings.Join(config.AllowedHeaders, ", "))
 
-			// Preflight
 			if r.Method == "OPTIONS" {
 				w.WriteHeader(200)
 				return
@@ -114,11 +97,6 @@ func CORSMiddleware(config CORSConfig) Middleware {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Recover Middleware
-// ---------------------------------------------------------------------------
-
-// RecoverMiddleware catches panics and returns 500.
 func RecoverMiddleware() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -136,11 +114,6 @@ func RecoverMiddleware() Middleware {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// RequestID Middleware
-// ---------------------------------------------------------------------------
-
-// RequestIDMiddleware adds an X-Request-ID header if not already present.
 func RequestIDMiddleware() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -152,8 +125,6 @@ func RequestIDMiddleware() Middleware {
 			}
 			w.Header().Set("X-Request-ID", id)
 			r = r.WithContext(context.WithValue(r.Context(), requestIDKey, id))
-			// Also stamp the Yoru-visible request bag so handlers can read
-			// req.context.get("request_id") — same channel jwt_claims uses.
 			r = SetRequestContext(r, "request_id", &interpreter.StringVal{V: id})
 			next.ServeHTTP(w, r)
 		})
@@ -164,12 +135,6 @@ type contextKey string
 
 const requestIDKey contextKey = "request_id"
 
-// ---------------------------------------------------------------------------
-// Auth Middleware (Yoru bridge)
-// ---------------------------------------------------------------------------
-
-// AuthMiddleware calls a Yoru jwt_verify function on each request.
-// If valid, sets the user claims in the request context.
 func AuthMiddleware(verifyFn *interpreter.FunctionVal, secret string, interp *interpreter.Interpreter) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +157,6 @@ func AuthMiddleware(verifyFn *interpreter.FunctionVal, secret string, interp *in
 
 const userKey contextKey = "user"
 
-// AuthRequiredMiddleware rejects requests without authenticated user.
 func AuthRequiredMiddleware() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -214,9 +178,3 @@ func extractBearer(r *http.Request) string {
 	}
 	return ""
 }
-
-// Rate-limit middleware (RateLimit.rps / RateLimit.per_ip) lives in
-// ratelimit_middleware.go alongside its tests. The legacy Yoru-actor-backed
-// bridge that lived here was unused — the middleware resolver never
-// dispatched to it — and was replaced by a pure-Go token bucket as part of
-// the Tier 3 GAPS.md cleanup. clientIP moved with it.

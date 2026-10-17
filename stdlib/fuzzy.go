@@ -6,18 +6,6 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// FuzzyProvider implements the Fuzzy effect namespace. The single
-// operation, find_replace, ports llm_tools' 4-level progressive
-// matcher (which itself follows Codex CLI's seek_sequence): exact →
-// trim trailing → trim all → unicode-normalized. At levels ≥ trim
-// all, the replacement is re-indented to match the haystack's
-// existing leading whitespace, so an LLM emitting unindented code
-// still slots into an indented call site.
-//
-// Returns Object{result, match_level, replacements} on success;
-// Result.Err{kind: "fuzzy_*"} on bad arguments / no match / empty
-// needle so callers can branch in the same shape they already use
-// for FS and HTTP failures.
 type FuzzyProvider struct{}
 
 func (p *FuzzyProvider) EffectName() string { return "Fuzzy" }
@@ -73,10 +61,6 @@ func (p *FuzzyProvider) findReplace(args []interpreter.Value) (interpreter.Value
 	}, nil
 }
 
-// ---------------------------------------------------------------------------
-// Algorithm
-// ---------------------------------------------------------------------------
-
 type matchLevel int
 
 const (
@@ -100,9 +84,6 @@ func (l matchLevel) String() string {
 	return "unknown"
 }
 
-// fuzzyReplaceLoop runs find/replace iteratively. count=0 means
-// "all matches". The worst match level across all replacements is
-// reported so the caller can audit how strict the run was.
 func fuzzyReplaceLoop(content, oldText, newText string, count int) (string, matchLevel, int, bool) {
 	current := content
 	trailingNL := strings.HasSuffix(content, "\n")
@@ -209,10 +190,6 @@ func detectIndent(line string) string {
 	return line[:len(line)-len(trimmed)]
 }
 
-// applyIndent rebases `text` onto baseIndent. Each line's indentation
-// relative to the first line's indentation is preserved; the first
-// line's indentation IS baseIndent. Empty lines stay empty (no
-// trailing whitespace).
 func applyIndent(text, baseIndent string) []string {
 	lines := toLines(text)
 	if len(lines) == 0 {
@@ -236,10 +213,6 @@ func applyIndent(text, baseIndent string) []string {
 	return out
 }
 
-// normalizeUnicode maps a small set of LLM-friendly Unicode punctuation
-// to ASCII equivalents. Catches the common cases where the model emits
-// smart quotes / em-dashes / nbsp into code that the file has in
-// plain ASCII. Anything outside this set passes through unchanged.
 func normalizeUnicode(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))

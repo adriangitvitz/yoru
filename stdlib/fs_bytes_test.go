@@ -10,11 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// FS.read is text-only — anything with a null byte or invalid UTF-8
-// is rejected with `fs_binary` so an agent can't silently corrupt a
-// PNG into UTF-8-ish nonsense. FS.read_bytes / FS.write_bytes own
-// the binary path. FS.is_binary is the cheap pre-flight check.
-
 func TestFS_Read_BinaryFile_ReturnsErr(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "bin")
@@ -28,7 +23,6 @@ func TestFS_Read_BinaryFile_ReturnsErr(t *testing.T) {
 func TestFS_Read_InvalidUTF8_ReturnsErr(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "garbled")
-	// 0xC3 is a UTF-8 continuation lead byte; on its own it's invalid.
 	require.NoError(t, os.WriteFile(p, []byte{0xC3}, 0o644))
 
 	res := callMethod(t, fsProvider(), "read", &interpreter.StringVal{V: p})
@@ -46,12 +40,10 @@ func TestFS_Read_ValidUTF8_StillWorks(t *testing.T) {
 	assert.Equal(t, "hello ☃ world", s.V)
 }
 
-// ---- read_bytes -----------------------------------------------------------
-
 func TestFS_ReadBytes_Binary(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "bin")
-	data := []byte{0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF} // PNG-ish prefix
+	data := []byte{0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF}
 	require.NoError(t, os.WriteFile(p, data, 0o644))
 
 	res := callMethod(t, fsProvider(), "read_bytes", &interpreter.StringVal{V: p})
@@ -75,8 +67,6 @@ func TestFS_ReadBytes_Missing(t *testing.T) {
 	res := callMethod(t, fsProvider(), "read_bytes", &interpreter.StringVal{V: "/no/such/file/yoru"})
 	assert.Equal(t, "fs_not_found", fsErrKind(t, res))
 }
-
-// ---- write_bytes ----------------------------------------------------------
 
 func TestFS_WriteBytes_RoundTripThroughReadBytes(t *testing.T) {
 	dir := t.TempDir()
@@ -103,8 +93,6 @@ func TestFS_WriteBytes_BadArgs(t *testing.T) {
 	)
 	assert.Equal(t, "fs_bad_args", fsErrKind(t, res))
 }
-
-// ---- is_binary -------------------------------------------------------------
 
 func TestFS_IsBinary_TextFile_False(t *testing.T) {
 	dir := t.TempDir()
@@ -136,7 +124,7 @@ func TestFS_IsBinary_UTF8WithSnowman_False(t *testing.T) {
 func TestFS_IsBinary_InvalidUTF8_True(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "garbled")
-	require.NoError(t, os.WriteFile(p, []byte{0xC3, 0x28}, 0o644)) // invalid 2-byte seq
+	require.NoError(t, os.WriteFile(p, []byte{0xC3, 0x28}, 0o644))
 
 	res := callMethod(t, fsProvider(), "is_binary", &interpreter.StringVal{V: p})
 	assert.True(t, res.(*interpreter.BoolVal).V)

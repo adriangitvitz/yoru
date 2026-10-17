@@ -1,16 +1,5 @@
 package stdlib
 
-// Driver conformance suite (Sprint 34, T1).
-//
-// Every DBDriver implementation must pass RunDBDriverConformance and
-// RunDBProviderConformance unmodified. The suite is the contract: it locks
-// the error taxonomy (db_error.go), transaction persistence semantics, and
-// the Yoru-visible failure shape (Result.Err, never an interpreter panic).
-//
-// MemoryDriver runs it first so the semantics are pinned before any real
-// driver exists. SQLite (T2) and Postgres (T3) register their factories
-// against the identical suite.
-
 import (
 	"errors"
 	"fmt"
@@ -23,8 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// DriverFactory builds a fresh, empty driver per subtest. Drivers needing
-// cleanup should register it via t.Cleanup.
 type DriverFactory func(t *testing.T) DBDriver
 
 func TestDBConformance_MemoryDriver(t *testing.T) {
@@ -33,24 +20,15 @@ func TestDBConformance_MemoryDriver(t *testing.T) {
 	RunDBProviderConformance(t, factory)
 }
 
-// conformanceSchema is the DDL every driver must accept. Real SQL engines
-// need tables to exist before INSERT; MemoryDriver treats CREATE TABLE
-// IF NOT EXISTS as a no-op registration.
 var conformanceSchema = []string{
 	`CREATE TABLE IF NOT EXISTS users (id TEXT, name TEXT, role TEXT)`,
-	// BIGINT, not INTEGER: Postgres INTEGER is 32-bit (int4) and the
-	// suite pins int64 boundary round-trips. SQLite treats both as the
-	// same 64-bit INTEGER affinity.
 	`CREATE TABLE IF NOT EXISTS nums (id TEXT, n BIGINT)`,
-	// BYTEA, not BLOB: Postgres has no BLOB type, while SQLite's type
-	// affinity stores []byte as a blob whatever the column is called.
 	`CREATE TABLE IF NOT EXISTS blobs (id TEXT, data BYTEA)`,
 	`CREATE TABLE IF NOT EXISTS orders (id TEXT)`,
 	`CREATE TABLE IF NOT EXISTS audit (id TEXT)`,
 	`CREATE TABLE IF NOT EXISTS events (id TEXT)`,
 }
 
-// setupDriver builds a driver and applies the conformance schema.
 func setupDriver(t *testing.T, factory DriverFactory) DBDriver {
 	t.Helper()
 	d := factory(t)
@@ -61,11 +39,6 @@ func setupDriver(t *testing.T, factory DriverFactory) DBDriver {
 	return d
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-// requireDBErrKind asserts err is a *DBError with exactly the given kind.
 func requireDBErrKind(t *testing.T, err error, kind string) {
 	t.Helper()
 	require.Error(t, err)
@@ -75,7 +48,6 @@ func requireDBErrKind(t *testing.T, err error, kind string) {
 	assert.NotEmpty(t, de.Message, "DBError.Message must carry driver detail")
 }
 
-// confInterp builds an interpreter with the DB provider wired to the driver.
 func confInterp(t *testing.T, driver DBDriver) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
@@ -83,7 +55,6 @@ func confInterp(t *testing.T, driver DBDriver) *interpreter.Interpreter {
 	return interp
 }
 
-// evalLast evaluates Yoru source and returns the last value.
 func evalLast(t *testing.T, interp *interpreter.Interpreter, src string) interpreter.Value {
 	t.Helper()
 	res, err := interp.EvalSourceInto(src)
@@ -91,7 +62,6 @@ func evalLast(t *testing.T, interp *interpreter.Interpreter, src string) interpr
 	return res.LastValue
 }
 
-// resultErrKind unwraps Result.Err{error: {kind}} and returns the kind.
 func resultErrKind(t *testing.T, v interpreter.Value) string {
 	t.Helper()
 	ev, ok := v.(*interpreter.EnumVal)
@@ -104,7 +74,6 @@ func resultErrKind(t *testing.T, v interpreter.Value) string {
 	return kind.V
 }
 
-// requireOkValue unwraps Result.Ok and returns the payload.
 func requireOkValue(t *testing.T, v interpreter.Value) interpreter.Value {
 	t.Helper()
 	ev, ok := v.(*interpreter.EnumVal)
@@ -112,10 +81,6 @@ func requireOkValue(t *testing.T, v interpreter.Value) interpreter.Value {
 	require.Equal(t, "Ok", ev.Variant, "expected Result.Ok, got Result.%s (%v)", ev.Variant, ev.Fields)
 	return ev.Fields["value"]
 }
-
-// ---------------------------------------------------------------------------
-// Driver-level conformance — Go-side DBDriver semantics
-// ---------------------------------------------------------------------------
 
 func RunDBDriverConformance(t *testing.T, factory DriverFactory) {
 	t.Run("Driver_Insert_QueryAll_RoundTrips", func(t *testing.T) {
@@ -261,8 +226,6 @@ func RunDBDriverConformance(t *testing.T, factory DriverFactory) {
 		d := setupDriver(t, factory)
 		tx, err := d.Begin()
 		require.NoError(t, err)
-		// A write that happens outside the tx, after Begin but before the
-		// tx's own first write, must survive the commit.
 		_, err = d.Exec("INSERT INTO audit (id) VALUES ($1)", []any{"a1"})
 		require.NoError(t, err)
 		_, err = tx.Exec("INSERT INTO orders (id) VALUES ($1)", []any{"o1"})
@@ -331,10 +294,6 @@ func RunDBDriverConformance(t *testing.T, factory DriverFactory) {
 		assert.Len(t, rows, workers*perWorker)
 	})
 }
-
-// ---------------------------------------------------------------------------
-// Provider-level conformance — Yoru-visible semantics
-// ---------------------------------------------------------------------------
 
 func RunDBProviderConformance(t *testing.T, factory DriverFactory) {
 	t.Run("Provider_MalformedQuery_ResultErr_NotPanic", func(t *testing.T) {
@@ -430,8 +389,6 @@ DB.transaction(fn(tx) => {
   tx.exec("THIS IS NOT SQL", [])
 })
 `)
-		// The tx.exec Result.Err is the closure's last value, so it
-		// propagates out and the transaction rolls back.
 		assert.Equal(t, DBErrExecFailed, resultErrKind(t, v))
 	})
 
@@ -446,9 +403,6 @@ leaked.exec("INSERT INTO orders (id) VALUES ($1)", ["o1"])
 	})
 
 	t.Run("Provider_Transaction_ZeroParamClosure_StillAccepted", func(t *testing.T) {
-		// Back-compat: zero-param closures run outside tx routing (their
-		// DB.* calls are direct, non-transactional). The Result shape is
-		// unchanged.
 		interp := confInterp(t, setupDriver(t, factory))
 		v := evalLast(t, interp, `DB.transaction(fn() => Result.Ok("pure"))`)
 		payload := requireOkValue(t, v)

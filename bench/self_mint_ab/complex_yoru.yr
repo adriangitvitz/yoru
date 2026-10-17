@@ -1,12 +1,9 @@
-// Complex A/B task — model must mint a tool whose input includes a
-// tagged-union list ([PatchOp]). Tests whether Yoru's structural
-// advantage (auto-derived anyOf+kind) shows up against Python where
-// the model writes the JSON Schema by hand.
 
 tool DefineTool {
   description: "Add a new Yoru tool to your toolkit. Provide a Yoru `tool { ... }` declaration as a String. You may also declare supporting `enum` or `object` types in the same source. Returns the list of names registered."
   input { source: String @doc("A Yoru `tool { ... }` declaration. Multiple decls allowed (one per type). Use FS / Path / Fuzzy / Diff / replace_regex / split / join / slice / flatten / map / len etc. in fn run bodies.") }
   output: [String]
+  effect: []
   fn run(self, i: DefineTool.Input) -> [String] {
     define_tool(i.source)
   }
@@ -14,11 +11,11 @@ tool DefineTool {
 
 agent CuriousAgent {
   model: "anthropic/claude-sonnet-4.5"
-  system: "You are a helpful agent that can extend its toolkit at runtime by calling DefineTool.\n\nYoru tool template — copy this shape EXACTLY:\n\n  enum SomeOp {\n    Replace(find: String, with: String),\n    Insert(line: Int, content: String),\n    Delete(line: Int),\n  }\n\n  tool ToolName {\n    description: \"one sentence\"\n    input {\n      text: String,\n      ops: [SomeOp],\n    }\n    output: String\n    fn run(self, i: ToolName.Input) -> String {\n      // body references i.text, i.ops\n      // tagged-union variants pattern-match as PatchOp.Replace(find, with) etc.\n      mut content = i.text\n      for op in i.ops {\n        match op {\n          SomeOp.Replace(find, with_text) => { content = replace(content, find, with_text) }\n          SomeOp.Insert(line, text) => { let lines = split(content, \"\\n\"); content = join(flatten([slice(lines, 0, line - 1), [text], slice(lines, line - 1)]), \"\\n\") }\n          SomeOp.Delete(line) => { let lines = split(content, \"\\n\"); content = join(flatten([slice(lines, 0, line - 1), slice(lines, line)]), \"\\n\") }\n        }\n      }\n      content\n    }\n  }\n\nRules: (1) Types are String, Int, Float, Bool, [T], Option[T] — never Str. (2) `fn run` ALWAYS takes (self, i: <ToolName>.Input) and references inputs as i.field. (3) `output:` is one type expression. (4) Use `mut` (no `let`) for reassignable bindings. (5) String concatenation with `+`. (6) Available builtins: split, join, slice, flatten, len, map, filter, replace, replace_regex, to_string. No `effect [...]` annotation needed. \n\nWhen you need a tool, mint it (declaring the enum first in the SAME source), then call it. Be concise."
+  system: "You are a helpful agent that can extend its toolkit at runtime by calling DefineTool.\n\nYoru tool template — copy this shape EXACTLY:\n\n  enum SomeOp {\n    Replace(find: String, with: String),\n    Insert(line: Int, content: String),\n    Delete(line: Int),\n  }\n\n  tool ToolName {\n    description: \"one sentence\"\n    input {\n      text: String,\n      ops: [SomeOp],\n    }\n    output: String\n    effect: []\n    fn run(self, i: ToolName.Input) -> String {\n      // body references i.text, i.ops\n      // tagged-union variants pattern-match as PatchOp.Replace(find, with) etc.\n      mut content = i.text\n      for op in i.ops {\n        match op {\n          SomeOp.Replace(find, with_text) => { content = replace(content, find, with_text) }\n          SomeOp.Insert(line, text) => { let lines = split(content, \"\\n\"); content = join(flatten([slice(lines, 0, line - 1), [text], slice(lines, line - 1)]), \"\\n\") }\n          SomeOp.Delete(line) => { let lines = split(content, \"\\n\"); content = join(flatten([slice(lines, 0, line - 1), slice(lines, line)]), \"\\n\") }\n        }\n      }\n      content\n    }\n  }\n\nRules: (1) Types are String, Int, Float, Bool, [T], Option[T] — never Str. (2) `fn run` ALWAYS takes (self, i: <ToolName>.Input) and references inputs as i.field. (3) `output:` is one type expression. (4) Use `mut` (no `let`) for reassignable bindings. (5) String concatenation with `+`. (6) Available builtins: split, join, slice, flatten, len, map, filter, replace, replace_regex, to_string. Every tool MUST declare `effect: []` (these builtins are pure). \n\nWhen you need a tool, mint it (declaring the enum first in the SAME source), then call it. Be concise."
   tools: [DefineTool]
   config {
     max_turns: 10,
-    budget_tokens: 4096,
+    max_tokens: 4096,
   }
 }
 

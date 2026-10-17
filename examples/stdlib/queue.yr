@@ -1,4 +1,3 @@
-// Actor-backed FIFO queue demonstrating iso ownership + actor isolation
 actor Queue {
   state items: [Int] = []
 
@@ -18,7 +17,6 @@ actor Queue {
   }
 }
 
-// --- Demo ---
 let q = spawn Queue()
 q <- Enqueue(item: 10)
 q <- Enqueue(item: 20)

@@ -11,16 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Parity test (close-governance-bypasses, task 1.5): the same program +
-// audit env must produce equivalent trails via `yoru run` and via the
-// built CLI binary — same entry count, same tool/decision/denied-cap
-// fields. Timestamps and correlation ids may differ by design.
 func TestCLI_AuditTrail_Parity_RunVsBinary(t *testing.T) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "app.yr")
 	require.NoError(t, os.WriteFile(srcPath, []byte(auditDenialSrc), 0o644))
 
-	// Path 1: yoru run.
 	runTrail := filepath.Join(tmp, "run.jsonl")
 	runCmd := exec.Command(yoruBin, "run", srcPath)
 	runCmd.Env = append(os.Environ(),
@@ -31,7 +26,6 @@ func TestCLI_AuditTrail_Parity_RunVsBinary(t *testing.T) {
 	runData, err := os.ReadFile(runTrail)
 	require.NoError(t, err, "yoru run must write the trail; out: %s", runOut)
 
-	// Path 2: built binary.
 	binPath := filepath.Join(tmp, "app")
 	rb := runYoru(t, []string{"build", "--target", "cli", "--output", binPath, srcPath}, "")
 	require.Equal(t, 0, rb.exitCode, "build failed: %s", rb.stderr)

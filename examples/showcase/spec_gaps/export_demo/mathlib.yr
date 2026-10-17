@@ -1,7 +1,4 @@
-// mathlib.yr — demonstrates export keyword
-// Only exported names are visible to importers.
 
-// Exported: these are part of the public API
 export fn add(a: Int, b: Int) -> Int {
   a + b
 }
@@ -16,7 +13,6 @@ export fn factorial(n: Int) -> Int {
 
 export let PI_APPROX = 314
 
-// NOT exported: internal helpers, invisible to importers
 fn _validate(n: Int) -> Int {
   if n < 0 { 0 } else { n }
 }

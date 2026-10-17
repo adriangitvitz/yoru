@@ -1,6 +1,10 @@
 package audit
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 func TestResumeContinuesChainAcrossProcesses(t *testing.T) {
 	first := New("run-1")
@@ -46,5 +50,56 @@ func TestResumeEmptyIsFreshTrail(t *testing.T) {
 	}
 	if e := tr.Append(Entry{Tool: "x", Decision: Allowed}); e.Seq != 0 || e.PrevHash != "" {
 		t.Fatal("first entry of a fresh resumed trail must be seq 0 with no prev")
+	}
+}
+
+func TestOpenFileContinuesAPersistedChain(t *testing.T) {
+	path := t.TempDir() + "/trail.jsonl"
+	first, f1, err := OpenFile(path, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.AppendAndFlush(Entry{Tool: "census", Decision: Allowed})
+	f1.Close()
+	second, f2, err := OpenFile(path, "run-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := second.AppendAndFlush(Entry{Tool: "mark", Decision: Denied}); e.Seq != 1 {
+		t.Fatalf("seq = %d, want 1", e.Seq)
+	}
+	f2.Close()
+	all, err := LoadTrailFile(path)
+	if err != nil || len(all) != 2 || VerifyEntries(all) != -1 {
+		t.Fatalf("two runs must leave one intact chain of 2: %v %d", err, len(all))
+	}
+	if all[0].CorrelationID != "run-1" || all[1].CorrelationID != "run-2" {
+		t.Fatal("each run keeps its own correlation id")
+	}
+}
+
+func TestOpenFileRefusesABrokenChainAndWritesNothing(t *testing.T) {
+	path := t.TempDir() + "/trail.jsonl"
+	tr, f, _ := OpenFile(path, "run-1")
+	tr.AppendAndFlush(Entry{Tool: "census", Decision: Allowed})
+	tr.AppendAndFlush(Entry{Tool: "mark", Decision: Allowed})
+	f.Close()
+	data, _ := os.ReadFile(path)
+	tampered := strings.Replace(string(data), `"census"`, `"rewritten"`, 1)
+	os.WriteFile(path, []byte(tampered), 0o644)
+	if _, _, err := OpenFile(path, "run-2"); err == nil || !strings.Contains(err.Error(), "broken at seq 0") {
+		t.Fatalf("want refusal at seq 0, got %v", err)
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != tampered {
+		t.Fatal("a refused open must not write")
+	}
+}
+
+func TestOpenFileRefusesALegacyArrayFile(t *testing.T) {
+	path := t.TempDir() + "/trail.json"
+	os.WriteFile(path, []byte(`[{"seq":0}]`), 0o644)
+	if _, _, err := OpenFile(path, "x"); err == nil || !strings.Contains(err.Error(), "legacy") {
+		t.Fatalf("want legacy refusal, got %v", err)
 	}
 }

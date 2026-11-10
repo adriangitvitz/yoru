@@ -125,8 +125,8 @@ func TestAgent_TokenBudgetPassedToClient(t *testing.T) {
 		StopReason: "end_turn",
 	})
 	ag := NewAgent(AgentConfig{
-		Model:        "test",
-		BudgetTokens: 2048,
+		Model:     "test",
+		MaxTokens: 2048,
 	}, client, nil)
 
 	_, err := ag.Run("test")
@@ -391,10 +391,10 @@ func TestAgent_Integration_SimpleQuestion(t *testing.T) {
 
 	// Quick smoke test: if API key isn't set, the SDK will fail with an auth error
 	ag := NewAgent(AgentConfig{
-		Model:        "claude-haiku-4-5-20251001",
-		System:       "Answer concisely in one word or number.",
-		MaxTurns:     1,
-		BudgetTokens: 64,
+		Model:     "claude-haiku-4-5-20251001",
+		System:    "Answer concisely in one word or number.",
+		MaxTurns:  1,
+		MaxTokens: 64,
 	}, client, nil)
 
 	result, err := ag.Run("What is 2+2? Reply with just the number.")
@@ -430,11 +430,11 @@ func TestAgent_Integration_WithTool(t *testing.T) {
 
 	client := NewAnthropicClient()
 	ag := NewAgent(AgentConfig{
-		Model:        "claude-haiku-4-5-20251001",
-		System:       "Use the add tool to answer. Reply with just the number.",
-		Tools:        []*tool.ToolSchema{schema},
-		MaxTurns:     5,
-		BudgetTokens: 256,
+		Model:     "claude-haiku-4-5-20251001",
+		System:    "Use the add tool to answer. Reply with just the number.",
+		Tools:     []*tool.ToolSchema{schema},
+		MaxTurns:  5,
+		MaxTokens: 256,
 	}, client, reg)
 
 	result, err := ag.Run("What is 15+27? Use the add tool.")

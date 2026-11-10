@@ -74,7 +74,7 @@ agent MintAgent {
   model: "test"
   system: "you can mint tools"
   tools: [DefineTool]
-  config { max_turns: 4, budget_tokens: 1024 }
+  config { max_turns: 4, max_tokens: 1024 }
 }
 
 let a = spawn MintAgent()

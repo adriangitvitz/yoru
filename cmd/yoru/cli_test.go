@@ -145,6 +145,15 @@ let x = n()
 	assert.Contains(t, r.stderr, "return type mismatch: expected Int, got String")
 }
 
+func TestCLI_Check_PrintsWarningsAndSucceeds(t *testing.T) {
+	f := writeTempFile(t, "warn.yr", `agent A { model: "m" system: "s" config { budget_tokens: 1024 } }
+`)
+	r := runYoru(t, []string{"check", f}, "")
+	assert.Equal(t, 0, r.exitCode)
+	assert.Contains(t, r.stderr, "warn.yr: warning: agent 'A': budget_tokens is deprecated")
+	assert.Contains(t, r.stdout, "warn.yr: ok")
+}
+
 func TestCLI_Check_ParseError(t *testing.T) {
 	f := writeTempFile(t, "bad.yr", `fn foo( {`)
 	r := runYoru(t, []string{"check", f}, "")

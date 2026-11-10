@@ -29,7 +29,7 @@ func (a *Agent) Run(userPrompt string) (string, error) {
 		maxTurns = 10
 	}
 
-	maxTokens := a.Config.BudgetTokens
+	maxTokens := a.Config.MaxTokens
 	if maxTokens == 0 {
 		maxTokens = 4096
 	}
@@ -47,7 +47,12 @@ func (a *Agent) Run(userPrompt string) (string, error) {
 		retriesLeft = 2
 	}
 
+	budget := a.startBudget()
+
 	for turn := 0; turn < maxTurns; turn++ {
+		if err := budget.beforeCompletion(); err != nil {
+			return "", err
+		}
 		tools := a.Config.Tools
 		if a.Config.RefreshTools != nil {
 			if fresh := a.Config.RefreshTools(); fresh != nil {
@@ -69,6 +74,9 @@ func (a *Agent) Run(userPrompt string) (string, error) {
 		a.LastTurns++
 		a.LastUsage.InputTokens += resp.Usage.InputTokens
 		a.LastUsage.OutputTokens += resp.Usage.OutputTokens
+		if err := budget.afterCompletion(resp.Usage); err != nil {
+			return "", err
+		}
 		if a.Debug {
 			fmt.Fprintf(os.Stderr, "[agent] turn=%d in=%d out=%d cumulative_in=%d cumulative_out=%d\n",
 				a.LastTurns, resp.Usage.InputTokens, resp.Usage.OutputTokens,
@@ -100,7 +108,10 @@ func (a *Agent) Run(userPrompt string) (string, error) {
 		}
 
 		if resp.StopReason == "tool_use" {
-			toolResults := a.processToolCalls(resp.Content)
+			toolResults, err := a.processToolCalls(resp.Content, budget)
+			if err != nil {
+				return "", err
+			}
 			messages = append(messages, Message{Role: "user", Content: toolResults})
 			continue
 		}
@@ -154,12 +165,15 @@ func validateAgainstSchema(text string, schema *OutputSchema) (string, error) {
 }
 
 // processToolCalls invokes each tool_use block and returns tool_result blocks.
-func (a *Agent) processToolCalls(content []ContentBlock) []ContentBlock {
+func (a *Agent) processToolCalls(content []ContentBlock, budget budgetSet) ([]ContentBlock, error) {
 	var results []ContentBlock
 
 	for _, block := range content {
 		if block.Type != "tool_use" {
 			continue
+		}
+		if err := budget.beforeToolCall(block.ToolName, block.Input); err != nil {
+			return nil, err
 		}
 
 		var resultText string
@@ -234,7 +248,7 @@ func (a *Agent) processToolCalls(content []ContentBlock) []ContentBlock {
 		})
 	}
 
-	return results
+	return results, nil
 }
 
 func truncate(s string, n int) string {

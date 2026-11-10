@@ -13,21 +13,21 @@ agent Drafter {
   model: "anthropic/claude-sonnet-4.5"
   system: "Write a one-paragraph draft response to the user's question."
   tools: []
-  config { max_turns: 1, budget_tokens: 512 }
+  config { max_turns: 1, max_tokens: 512 }
 }
 
 agent Polisher {
   model: "anthropic/claude-haiku-4.5"
   system: "Polish the draft for clarity and concision. Output the polished version only."
   tools: []
-  config { max_turns: 1, budget_tokens: 512 }
+  config { max_turns: 1, max_tokens: 512 }
 }
 
 agent Critic {
   model: "anthropic/claude-sonnet-4.5"
   system: "Review the polished response. Reply with one line: 'OK' or 'ISSUE: <reason>'."
   tools: []
-  config { max_turns: 1, budget_tokens: 128 }
+  config { max_turns: 1, max_tokens: 128 }
 }
 
 mesh DraftPolishCritic {

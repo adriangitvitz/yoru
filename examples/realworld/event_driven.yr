@@ -50,21 +50,21 @@ agent ClassifierAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "Classify the post in one word from: tech, finance, sports, politics, spam, other."
   tools: []
-  config { max_turns: 1, budget_tokens: 64 }
+  config { max_turns: 1, max_tokens: 64 }
 }
 
 agent ResearchAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "Given a short post, identify the single most relevant Wikipedia topic and use LookupTopic to fetch context. Reply with 1 sentence of context."
   tools: [LookupTopic]
-  config { max_turns: 4, budget_tokens: 512 }
+  config { max_turns: 4, max_tokens: 512 }
 }
 
 agent SafetyAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "Decide if the post violates content policy (spam, hate, illegal). Reply with one word: OK or FLAG."
   tools: []
-  config { max_turns: 1, budget_tokens: 16 }
+  config { max_turns: 1, max_tokens: 16 }
 }
 
 // ---------------------------------------------------------------------------

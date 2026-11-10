@@ -82,7 +82,7 @@ type AgentConfig struct {
 	System             string
 	Tools              []*tool.ToolSchema
 	MaxTurns           int
-	BudgetTokens       int
+	MaxTokens          int
 	Temperature        float64
 	OutputSchema       *OutputSchema
 	RetryInvalidOutput int // 0 = use default (2); negative disables retries
@@ -98,6 +98,8 @@ type AgentConfig struct {
 	// "tool_error" (invocation failed), "approval" (decision recorded).
 	// Must be non-blocking — it runs on the agent's turn goroutine.
 	OnToolEvent func(kind, toolName string)
+	Budget      *Budget
+	MeshBudget  *Budget
 }
 
 // OutputSchema describes the structured response shape an agent must

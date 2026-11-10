@@ -184,20 +184,22 @@ func (t *ToolDecl) TokenLiteral() string { return t.Token.Literal }
 // Circuit is optional. When non-nil, the orchestrator wraps every
 // .chat() call with an Acquire/Release breaker check; see CircuitConfig.
 type AgentDecl struct {
-	Token              lexer.Token // the AGENT token
-	Name               string
-	Model              string
-	System             string
-	Tools              []string // tool name references
-	MaxTurns           int
-	BudgetTokens       int
-	Temperature        float64
-	Outputs            []Field
-	RetryInvalidOutput int
-	Circuit            *CircuitConfig
-	Approval           *ApprovalConfig
-	Effects            []string // declared governed effects (`effect: [...]`)
-	Capabilities       []string // declared permission-capability grant references
+	Token                  lexer.Token // the AGENT token
+	Name                   string
+	Model                  string
+	System                 string
+	Tools                  []string // tool name references
+	MaxTurns               int
+	MaxTokens              int
+	DeprecatedBudgetTokens bool
+	Budget                 *BudgetConfig
+	Temperature            float64
+	Outputs                []Field
+	RetryInvalidOutput     int
+	Circuit                *CircuitConfig
+	Approval               *ApprovalConfig
+	Effects                []string // declared governed effects (`effect: [...]`)
+	Capabilities           []string // declared permission-capability grant references
 }
 
 // ApprovalConfig captures an agent's `config { approval { ... } }` block
@@ -230,6 +232,16 @@ type ApprovalConfig struct {
 // names a sibling agent, .chat() routes there and the success result
 // is wrapped as a Degraded ObjectVal. FallbackCached stores a literal
 // string returned directly while the breaker is open.
+type BudgetConfig struct {
+	Tokens        int64
+	USD           float64
+	ToolCalls     int64
+	WallMs        int64
+	RepeatLimit   int
+	Scope         string
+	FallbackAgent string
+}
+
 type CircuitConfig struct {
 	Threshold      int
 	CooldownMs     int64
@@ -350,6 +362,7 @@ type MeshDecl struct {
 	Pipeline          []string // ordered list of agent names
 	OnErrorPolicy     string   // "fail_fast" (default) | "retry"
 	OnErrorMaxRetries int      // 0 unless OnErrorPolicy == "retry"
+	Budget            *BudgetConfig
 }
 
 func (m *MeshDecl) statementNode()       {}

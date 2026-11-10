@@ -78,7 +78,7 @@ agent ResearchAgent {
   tools: [LookupTopic, ArchiveTopic]
   config {
     max_turns: 6,
-    budget_tokens: 2048,
+    max_tokens: 2048,
   }
 }
 

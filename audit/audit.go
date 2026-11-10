@@ -64,6 +64,7 @@ type Entry struct {
 	ArgLabels      []string        `json:"arg_labels,omitempty"`
 	DeniedFlow     string          `json:"denied_flow,omitempty"`
 	Endorsement    *Endorsement    `json:"endorsement,omitempty"`
+	Budget         string          `json:"budget,omitempty"`
 	Context        Context         `json:"context"`
 	PrevHash       string          `json:"prev_hash"`
 	Hash           string          `json:"hash"`

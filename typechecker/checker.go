@@ -13,7 +13,8 @@ import (
 
 // CheckResult holds the outcome of type checking.
 type CheckResult struct {
-	Errors []string
+	Errors   []string
+	Warnings []string
 }
 
 // CheckSource parses and type-checks a Yoru source string.
@@ -76,6 +77,7 @@ type Checker struct {
 	globalActors map[string]*ActorType
 	scope        *Scope
 	errors       []string
+	warnings     []string
 
 	// Function context
 	currentFnName      string
@@ -195,7 +197,7 @@ func typesMatch(a, b Type) bool {
 func (c *Checker) Check(prog *parser.Program) *CheckResult {
 	c.collectDeclarations(prog)
 	c.checkBodies(prog)
-	return &CheckResult{Errors: c.errors}
+	return &CheckResult{Errors: c.errors, Warnings: c.warnings}
 }
 
 // ---------------------------------------------------------------------------
@@ -593,6 +595,14 @@ func (c *Checker) authorizedEffects(capNames []string, onUndeclared func(string)
 }
 
 func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
+	if decl.DeprecatedBudgetTokens {
+		c.warnings = append(c.warnings, fmt.Sprintf("agent '%s': budget_tokens is deprecated: it is the per-request max_tokens; use max_tokens, or budget { tokens: N } for a cumulative cap", decl.Name))
+	}
+	if decl.Budget != nil && decl.Budget.FallbackAgent != "" {
+		if _, ok := c.globalActors[decl.Budget.FallbackAgent]; !ok {
+			c.addError(fmt.Sprintf("agent '%s': budget fallback '%s' is not a declared agent", decl.Name, decl.Budget.FallbackAgent))
+		}
+	}
 	if len(decl.Effects) == 0 {
 		return // ungoverned agent
 	}

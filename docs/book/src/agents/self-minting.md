@@ -33,7 +33,7 @@ agent CuriousAgent {
   tools: [DefineTool]
   config {
     max_turns: 10,
-    budget_tokens: 4096,
+    max_tokens: 4096,
   }
 }
 ```

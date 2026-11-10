@@ -15,7 +15,7 @@ agent SupportAgent {
   tools: [LookupCustomer, SearchOrders, RefundOrder]
   config {
     max_turns: 10,
-    budget_tokens: 4096,
+    max_tokens: 4096,
   }
 }
 ```
@@ -25,7 +25,7 @@ agent SupportAgent {
 | `model`        | Model name. For OpenRouter use `provider/model` form.         |
 | `system`       | System prompt. Define persona, rules, output format.          |
 | `tools`        | List of tool types the agent may call.                        |
-| `config`       | `max_turns`, `budget_tokens`, `temperature`.                  |
+| `config`       | `max_turns`, `max_tokens` (per response), `temperature`, and the `budget`, `circuit` and `approval` blocks. |
 
 ## Spawning and chatting
 
@@ -77,8 +77,49 @@ The blocking wait is bounded by `ChatTimeout` (120 seconds by default).
    - **A tool call** — the runtime executes the tool, feeds the result
      back, and loops to step 2.
    - **A final text message** — the runtime returns it.
-3. If `max_turns` or `budget_tokens` is exceeded, the runtime returns
-   `Result.Err{kind: "agent_error"}` with the reason.
+3. If `max_turns` is exceeded, the runtime returns
+   `Result.Err{kind: "agent_error"}` with the reason. If a `budget { }` cap
+   is crossed, it returns `budget_exceeded` (see below).
+
+## Budgets
+
+`max_tokens` caps each LLM response. A `budget { }` block caps what an agent
+spends in total:
+
+```yoru
+agent Researcher {
+  model: "anthropic/claude-sonnet-4.5"
+  system: "Research the question."
+  config {
+    max_tokens: 2048,
+    budget {
+      tokens: 200000
+      tool_calls: 40
+      wall: 10m
+      repeat_limit: 3
+      scope: .chat
+    }
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `tokens` | Input + output tokens across every LLM call |
+| `usd` | Spend in USD, from the per-model prices in the `YORU_PRICES` JSON file (`{"model": {"input_per_mtok": 3.0, "output_per_mtok": 15.0}}`); spawning fails with `budget_price_unknown` when the model has no price |
+| `tool_calls` | Tool invocations |
+| `wall` | Elapsed time, as a duration literal |
+| `repeat_limit` | The N-th call of the same tool with identical arguments ends the chat with `loop_detected` (default 3) |
+| `scope` | `.chat` (default) resets every chat; `.instance` accumulates for the life of the spawned agent |
+| `on_exceeded` | `.stop` (default) or `.fallback(Agent)`, which answers with a `Degraded` reply from a cheaper agent |
+
+Caps are checked before every LLM call and tool call, and after every LLM
+response. Crossing one ends the chat with
+`Result.Err{kind: "budget_exceeded"}` carrying `dimension`, `limit` and
+`spent`, records a trail entry, and increments
+`yoru_agent_budget_exceeded_total`. A `mesh` can declare its own `budget { }`,
+shared by all its stages. `budget_tokens` is a deprecated alias for
+`max_tokens`.
 
 ## Failure modes
 
@@ -86,7 +127,10 @@ The blocking wait is bounded by `ChatTimeout` (120 seconds by default).
 |------------------------|--------------------------------------------------------|
 | `llm_not_configured`   | No `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY` set.    |
 | `chat_timeout`         | The loop did not finish in `ChatTimeout`.              |
-| `agent_error`          | The loop hit a model error or exhausted the budget.   |
+| `agent_error`          | The loop hit a model error or `max_turns`.            |
+| `budget_exceeded`      | A `budget { }` cap was crossed.                       |
+| `loop_detected`        | The same tool was called with identical arguments `repeat_limit` times. |
+| `budget_price_unknown` | A `usd` cap on a model with no price in `YORU_PRICES`.|
 | `agent_output_invalid` | `output { ... }` schema failed validation after all retries. |
 | `capability_denied`    | A tool call needed a capability not in scope.          |
 | `http_request_failed`  | A tool issued an HTTP call that failed.                |

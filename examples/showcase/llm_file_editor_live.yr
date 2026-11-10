@@ -185,7 +185,7 @@ agent EditorAgent {
   tools: [ListWorkspace, ReadFile, ApplyPatches]
   config {
     max_turns: 8,
-    budget_tokens: 4096,
+    max_tokens: 4096,
   }
 }
 

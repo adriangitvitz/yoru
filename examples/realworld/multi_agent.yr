@@ -64,28 +64,28 @@ agent HistoryAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "You are a history specialist. Use WikiSummary to look up factual context about places. Answer in 2 sentences, citing Wikipedia."
   tools: [WikiSummary]
-  config { max_turns: 4, budget_tokens: 1024 }
+  config { max_turns: 4, max_tokens: 1024 }
 }
 
 agent FinanceAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "You are a currency specialist. Use FxQuote for live rates. Answer in 1 sentence with the rate."
   tools: [FxQuote]
-  config { max_turns: 3, budget_tokens: 512 }
+  config { max_turns: 3, max_tokens: 512 }
 }
 
 agent SynthesizerAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "You combine specialist reports into a single concise traveler briefing. Do not invent facts; use only what the prior stages provided."
   tools: []
-  config { max_turns: 2, budget_tokens: 1024 }
+  config { max_turns: 2, max_tokens: 1024 }
 }
 
 agent CriticAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "You review briefings for clarity and factual coherence. Reply with one short verdict line: 'OK: <reason>' or 'ISSUE: <reason>'."
   tools: []
-  config { max_turns: 1, budget_tokens: 256 }
+  config { max_turns: 1, max_tokens: 256 }
 }
 
 // ---------------------------------------------------------------------------

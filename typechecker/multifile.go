@@ -42,6 +42,7 @@ func CheckMultiFile(programs []*parser.Program) *CheckResult {
 		c.collectDeclarations(prog)
 		c.checkBodies(prog)
 		result.Errors = append(result.Errors, c.errors...)
+		result.Warnings = append(result.Warnings, c.warnings...)
 	}
 	return result
 }

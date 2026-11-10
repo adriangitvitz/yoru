@@ -27,7 +27,7 @@ agent ConciergeAgent {
   tools: [TimeNow]
   config {
     max_turns: 5,
-    budget_tokens: 2048,
+    max_tokens: 2048,
   }
 }
 

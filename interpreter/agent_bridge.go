@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -95,6 +96,10 @@ func (interp *Interpreter) spawnSupervisedAgent(decl *parser.AgentDecl, onCrash 
 // spawnAgentWithCrash is the common implementation behind spawnAgent and
 // spawnSupervisedAgent. Returns Result.Err if no LLM client is installed.
 func (interp *Interpreter) spawnAgentWithCrash(decl *parser.AgentDecl, onCrash func(ref *ActorRef, reason string)) Value {
+	return interp.spawnAgentWithBudget(decl, onCrash, nil)
+}
+
+func (interp *Interpreter) spawnAgentWithBudget(decl *parser.AgentDecl, onCrash func(ref *ActorRef, reason string), meshBudget *agent.Budget) Value {
 	// Spawn-time validation: approval.on_tools must reference tools
 	// the agent actually declared. Typos here would silently disable
 	// the gate; surface immediately as a Result.Err. (Session 31)
@@ -111,6 +116,12 @@ func (interp *Interpreter) spawnAgentWithCrash(decl *parser.AgentDecl, onCrash f
 		}
 	}
 
+	if decl.Budget != nil && decl.Budget.USD > 0 {
+		if _, _, ok := lookupPrice(decl.Model); !ok {
+			return makeErrResult("budget_price_unknown", "no price for model '"+decl.Model+"' (set YORU_PRICES)")
+		}
+	}
+
 	if interp.llmClient == nil {
 		// No LLM client installed. Return a dead-config ActorRef whose
 		// .chat() always replies Result.Err{llm_not_configured}. This lets
@@ -121,6 +132,7 @@ func (interp *Interpreter) spawnAgentWithCrash(decl *parser.AgentDecl, onCrash f
 
 	base := interp.inheritingChild(interp.env)
 	ag, flowCtx := base.buildAgentForDecl(decl)
+	ag.Config.MeshBudget = meshBudget
 
 	// Look up (or lazily create) the breaker for this declaration. State
 	// is shared across every spawn of the same decl.
@@ -229,7 +241,7 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Age
 		System:             decl.System,
 		Tools:              toolSchemas,
 		MaxTurns:           decl.MaxTurns,
-		BudgetTokens:       decl.BudgetTokens,
+		MaxTokens:          decl.MaxTokens,
 		Temperature:        decl.Temperature,
 		OutputSchema:       outputSchema,
 		RetryInvalidOutput: decl.RetryInvalidOutput,
@@ -247,6 +259,14 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Age
 	}
 	if decl.Approval != nil {
 		cfg.ApprovalGate = interp.buildApprovalGateFor(decl, flowCtx)
+	}
+	if b := decl.Budget; b != nil {
+		in, out, _ := lookupPrice(decl.Model)
+		cfg.Budget = &agent.Budget{
+			Tokens: b.Tokens, USD: b.USD, ToolCalls: b.ToolCalls,
+			Wall: time.Duration(b.WallMs) * time.Millisecond, RepeatLimit: b.RepeatLimit,
+			Scope: b.Scope, PriceInput: in, PriceOutput: out, Clock: interp.clock.Now,
+		}
 	}
 	ag := agent.NewAgent(cfg, interp.llmClient, reg)
 	if os.Getenv("YORU_AGENT_DEBUG") != "" {
@@ -590,6 +610,11 @@ func runAgent(
 		}
 
 		reply, err := ag.Run(promptStr)
+		if handled := interp.budgetOutcome(err, agentName, promptStr, promptLabels); handled != nil {
+			releaseFailure()
+			msg.ReplyCh <- handled
+			continue
+		}
 		if err != nil {
 			// agent_output_invalid surfaces with its own kind so callers can
 			// distinguish "agent didn't conform to the schema" from generic
@@ -687,4 +712,73 @@ func jsonValueToYoruValue(v any) Value {
 		return &ObjectVal{TypeName: "Object", Fields: f}
 	}
 	return &NilVal{}
+}
+
+func lookupPrice(model string) (float64, float64, bool) {
+	path := os.Getenv("YORU_PRICES")
+	if path == "" {
+		return 0, 0, false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, 0, false
+	}
+	var table map[string]struct {
+		InputPerMTok  float64 `json:"input_per_mtok"`
+		OutputPerMTok float64 `json:"output_per_mtok"`
+	}
+	if json.Unmarshal(raw, &table) != nil {
+		return 0, 0, false
+	}
+	p, ok := table[model]
+	if !ok {
+		return 0, 0, false
+	}
+	return p.InputPerMTok / 1e6, p.OutputPerMTok / 1e6, true
+}
+
+func (interp *Interpreter) budgetOutcome(err error, agentName, prompt string, promptLabels Label) Value {
+	var loop *agent.LoopDetectedError
+	if errors.As(err, &loop) {
+		interp.metricCounterInc("yoru_agent_budget_exceeded_total", "dimension", "repeat")
+		interp.recordBudget(agentName, "repeat "+loop.Tool)
+		return makeErrResultWithFields("loop_detected", loop.Error(),
+			errField{"tool", &StringVal{V: loop.Tool}}, errField{"count", &IntVal{V: int64(loop.Count)}})
+	}
+	var be *agent.BudgetExceededError
+	if !errors.As(err, &be) {
+		return nil
+	}
+	interp.metricCounterInc("yoru_agent_budget_exceeded_total", "dimension", be.Dimension)
+	interp.recordBudget(agentName, be.Dimension+" "+formatSpent(be))
+	if decl, ok := interp.agentDecls[agentName]; ok && decl.Budget != nil && decl.Budget.FallbackAgent != "" {
+		if fbDecl, ok := interp.agentDecls[decl.Budget.FallbackAgent]; ok {
+			fbAgent, fbCtx := interp.buildAgentForDecl(fbDecl)
+			fbCtx.labels = promptLabels
+			if fbReply, fbErr := fbAgent.Run(prompt); fbErr == nil {
+				return makeDegradedValue(withLabels(&StringVal{V: fbReply}, fbCtx.labels), agentName)
+			}
+		}
+	}
+	return makeErrResultWithFields("budget_exceeded", be.Error(),
+		errField{"dimension", &StringVal{V: be.Dimension}},
+		errField{"limit", &FloatVal{V: be.Limit}},
+		errField{"spent", &FloatVal{V: be.Spent}})
+}
+
+func formatSpent(be *agent.BudgetExceededError) string {
+	msg := be.Error()
+	return strings.TrimPrefix(msg, "budget exceeded: "+be.Dimension+" spent ")
+}
+
+func (interp *Interpreter) recordBudget(agentName, detail string) {
+	if interp.auditTrail == nil {
+		return
+	}
+	interp.auditTrail.AppendAndFlush(audit.Entry{
+		Tool:     agentName,
+		Decision: audit.Denied,
+		Budget:   detail,
+		Context:  audit.Context{Agent: agentName},
+	})
 }

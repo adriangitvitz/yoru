@@ -105,9 +105,8 @@ if hasImports(prog) {
 	}
 }
 
-	// Evaluate to collect declarations
 	interp := interpreter.NewInterpreter()
-	_, err = interp.EvalProgram(prog)
+	err = interp.LoadDeclarations(prog)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", sourceFile, err)
 		return 2
@@ -518,6 +517,12 @@ func main() {
 	stdlib.InstallAll(interp, os.Stderr)
 
 	trail, trailCleanup := setupAuditTrail(interp, "mcp")
+	closeJournal, jerr := interp.JournalFromEnv()
+	if jerr != nil {
+		fmt.Fprintf(os.Stderr, "yoru: %%s\n", jerr)
+		os.Exit(1)
+	}
+	defer closeJournal()
 	defer trailCleanup()
 	if trail != nil {
 		interp.SetAuditTrail(trail)
@@ -611,6 +616,12 @@ func main() {
 	stdlib.InstallAll(interp, os.Stderr)
 
 	trail, trailCleanup := setupAuditTrail(interp, "http")
+	closeJournal, jerr := interp.JournalFromEnv()
+	if jerr != nil {
+		fmt.Fprintf(os.Stderr, "yoru: %%s\n", jerr)
+		os.Exit(1)
+	}
+	defer closeJournal()
 	defer trailCleanup()
 	if trail != nil {
 		interp.SetAuditTrail(trail)
@@ -684,6 +695,12 @@ func main() {
 	stdlib.InstallAll(interp, os.Stderr)
 
 	trail, trailCleanup := setupAuditTrail(interp, "cli")
+	closeJournal, jerr := interp.JournalFromEnv()
+	if jerr != nil {
+		fmt.Fprintf(os.Stderr, "yoru: %%s\n", jerr)
+		os.Exit(1)
+	}
+	defer closeJournal()
 	defer trailCleanup()
 	if trail != nil {
 		interp.SetAuditTrail(trail)

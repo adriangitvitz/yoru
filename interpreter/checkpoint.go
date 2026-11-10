@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"unicode/utf8"
 )
 
 // Durable execution — value serialization (governance Item 6).
@@ -31,6 +32,7 @@ type snapNode struct {
 	Fields map[string]snapNode `json:"fields,omitempty"` // Object/Enum/Map entries
 	Order  []string            `json:"order,omitempty"`  // Map key order
 	Labels []string            `json:"labels,omitempty"`
+	Enc    string              `json:"enc,omitempty"`
 }
 
 // SnapshotValue serializes a Value into deterministic, tagged JSON bytes, or
@@ -72,6 +74,10 @@ func toSnapNode(v Value) (snapNode, error) {
 		raw, _ := json.Marshal(val.V)
 		return snapNode{T: "Float", Val: raw}, nil
 	case *StringVal:
+		if !utf8.ValidString(val.V) {
+			raw, _ := json.Marshal(base64.StdEncoding.EncodeToString([]byte(val.V)))
+			return snapNode{T: "String", Val: raw, Enc: "base64"}, nil
+		}
 		raw, _ := json.Marshal(val.V)
 		return snapNode{T: "String", Val: raw}, nil
 	case *BoolVal:
@@ -167,6 +173,13 @@ func fromSnapNode(n snapNode) (Value, error) {
 		var s string
 		if err := json.Unmarshal(n.Val, &s); err != nil {
 			return nil, err
+		}
+		if n.Enc == "base64" {
+			decoded, err := base64.StdEncoding.DecodeString(s)
+			if err != nil {
+				return nil, fmt.Errorf("malformed checkpoint: %w", err)
+			}
+			s = string(decoded)
 		}
 		return &StringVal{V: s}, nil
 	case "Bool":

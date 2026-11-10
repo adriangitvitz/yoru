@@ -3,6 +3,7 @@ package interpreter
 import (
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/adriangitvitz/yoru/parser"
@@ -127,11 +128,20 @@ type ObjectVal struct {
 
 func (v *ObjectVal) Type() string { return v.TypeName }
 func (v *ObjectVal) Inspect() string {
-	pairs := make([]string, 0, len(v.Fields))
-	for k, val := range v.Fields {
-		pairs = append(pairs, k+": "+val.Inspect())
+	return v.TypeName + " { " + strings.Join(sortedPairs(v.Fields), ", ") + " }"
+}
+
+func sortedPairs(fields map[string]Value) []string {
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
 	}
-	return v.TypeName + " { " + strings.Join(pairs, ", ") + " }"
+	sort.Strings(keys)
+	pairs := make([]string, len(keys))
+	for i, k := range keys {
+		pairs[i] = k + ": " + fields[k].Inspect()
+	}
+	return pairs
 }
 func (v *ObjectVal) Equals(o Value) bool {
 	ov, ok := o.(*ObjectVal)
@@ -163,11 +173,7 @@ func (v *EnumVal) Inspect() string {
 	if len(v.Fields) == 0 {
 		return v.TypeName + "." + v.Variant
 	}
-	pairs := make([]string, 0, len(v.Fields))
-	for k, val := range v.Fields {
-		pairs = append(pairs, k+": "+val.Inspect())
-	}
-	return v.TypeName + "." + v.Variant + "(" + strings.Join(pairs, ", ") + ")"
+	return v.TypeName + "." + v.Variant + "(" + strings.Join(sortedPairs(v.Fields), ", ") + ")"
 }
 func (v *EnumVal) Equals(o Value) bool {
 	ov, ok := o.(*EnumVal)

@@ -2221,6 +2221,18 @@ common single-file path sound; the residuals are documented, not hidden.
 - [Session44] `yoru eval <file|dir> [--json] [--junit]`: shares `typecheckProgram` and a new `loadProgram` (manifest bind + imports + declaration eval, extracted from `run.go`) so an eval runs under exactly the governance of `yoru run`. JSON indented with two spaces; exit 1 on failure, 2 on type error. Evals are inert in run/build (no-op statement).
 - [Session44] `evals/prompt_injection.yr` runs in CI (`TestCLI_Eval_RepositoryEvalsPass`). Writing it, the trifecta check rejected the first draft (an HTTP fetch tool is also an egress, next to a DB tool) — fixed the way a user would, with approval on the egress tools and a program handler. Verified the eval is meaningful: with an approve-all handler it fails with the exact `never`/`calls` messages.
 
+## Session 45 — effect-journal-replay
+
+- [Session45] new package `journal` (hash-chained JSONL, fsync per entry, Verify/Load/Resume/Index), shaped like `audit`. Entries: `{seq, key, kind: effect|live|llm|approval, ns, method, args_sha256, result}`.
+- [Session45] keys = instance path + per-instance sequence (`main#3`, `main/agent:Researcher#1#2`, `.../actor:Name#k`); paths from deterministic spawn counters in a shared `journalState`. Agent invokers and actor interpreters get their own path; tool bodies share their caller's.
+- [Session45] the effect wrapper journals AFTER the sink check — a replay can never bypass flow policy even with byte-identical arguments (test: same string, now untrusted, is denied). The raw provider result is recorded and labels re-derived on replay. Callback-taking methods are not journaled (their inner effects are); non-serializable results become `live` placeholders; a Token/Secret result stops the run (`journal: cannot record a Token or Secret result`).
+- [Session45] LLM completions via a `journalingClient` wrapper per agent; approval decisions journaled with whether a human decided (so endorsement replays correctly). Every interpreter trail write goes through `appendTrail`, which marks `replayed: true` while the journal still has unconsumed entries.
+- [Session45] interface: `YORU_JOURNAL` / `YORU_REPLAY` environment variables (like `YORU_AUDIT`) instead of the planned `--journal/--replay` flags — one `Interpreter.JournalFromEnv` serves `yoru run` and all three build templates, and no flag collides with the program's `args()`. A broken replay journal is refused (`journal is broken at entry N`). `yoru journal verify|show`.
+- [Session45] PRE-EXISTING: `yoru build` executed the program's top-level statements at build time (`EvalProgram` used to collect declarations) — an `HTTP.post` at top level would have hit the network while compiling. `EvalProgram` is now `LoadDeclarations` + `runStatements`; build uses only `LoadDeclarations`.
+- [Session45] PRE-EXISTING (found by the record/replay sweep): `SnapshotValue` corrupted non-UTF-8 strings (JSON replaced invalid bytes with U+FFFD), silently breaking `Checkpoint` of binary data held in a String. Such strings are now `enc: "base64"`; valid strings serialize byte-identically.
+- [Session45] PRE-EXISTING: `ObjectVal`/`EnumVal.Inspect` printed fields in Go map order, so the same value printed differently between runs. Fields now print sorted.
+- [Session45] sweep: 75 examples recorded and replayed — 69 identical, 0 divergences, 6 differing only in concurrent print interleaving or Go-measured timings (documented limits).
+
 ## Deferred Tests
 
 ## Session 39 — Cred effect (AGENT-SUBSTRATE §4)

@@ -176,6 +176,13 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		interp.SetAuditTrail(trail)
 	}
 
+	closeJournal, jerr := interp.JournalFromEnv()
+	if jerr != nil {
+		fmt.Fprintf(os.Stderr, "yoru: %s\n", jerr)
+		return 1
+	}
+	defer closeJournal()
+
 	if code := loadProgram(interp, filename, prog); code != 0 {
 		return code
 	}

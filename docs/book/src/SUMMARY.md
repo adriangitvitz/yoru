@@ -53,6 +53,7 @@
 
 - [Governance runtime](./governance.md)
 - [Information flow](./governance/information-flow.md)
+- [Durable execution](./governance/durable-execution.md)
 
 # HTTP Services
 

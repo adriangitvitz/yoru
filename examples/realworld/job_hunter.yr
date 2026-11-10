@@ -113,6 +113,7 @@ tool ReadCV {
   description: "Read the user's CV from disk. Call this exactly once at the start of ranking. Returns the CV as plain text."
   input { }
   output: String
+  effect: [FS]
   fn run(self, i: ReadCV.Input) -> String {
     match FS.read("/tmp/yoru_cv.md") {
       Err(e) => "[CV unavailable: " + to_string(e) + "]"

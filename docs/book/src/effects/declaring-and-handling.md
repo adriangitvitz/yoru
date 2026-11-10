@@ -94,9 +94,10 @@ tool ReadRecord {
 }
 ```
 
-Effect checking on these constructs is **opt-in by declaration**: a construct
-with no `effect:` clause is ungoverned (legacy) and skipped, so adding an
-`effect:` clause is what turns governance on. See the
+Every tool must declare `effect: [...]` (`effect: []` for a pure tool) or opt
+out explicitly with `ungoverned: "<reason>"`, which is recorded in the signed
+manifest. Agents, pipelines and services are opt-in: an `effect:` clause on
+them is what turns their own ceiling on. See the
 [Governance runtime](../governance.md#declaring-effects-layer-1) for how these
 declared sets flow into the signed manifest and the runtime fail-closed
 binding.

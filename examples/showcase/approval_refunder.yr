@@ -26,6 +26,7 @@ tool IssueRefund {
     amount: Int,
   }
   output: String
+  effect: []
   fn run(self, i: IssueRefund.Input) -> String {
     "refunded " + i.order_id + " for " + to_string(i.amount)
   }
@@ -35,6 +36,7 @@ tool LookupOrder {
   description: "Look up an order by id"
   input { order_id: String, }
   output: String
+  effect: []
   fn run(self, i: LookupOrder.Input) -> String {
     "order " + i.order_id + ": amount=750, status=fulfilled"
   }

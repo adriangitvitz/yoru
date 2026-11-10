@@ -84,6 +84,7 @@ tool A {
   description: "a"
   input { x: String }
   output: String
+  effect: []
   fn run(self, i: A.Input) -> String { i.x }
 }
 `
@@ -106,6 +107,7 @@ tool A {
   description: "a"
   input { x: String }
   output: String
+  effect: []
   fn run(self, i: A.Input) -> String { i.x }
 }
 `

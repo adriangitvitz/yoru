@@ -42,7 +42,7 @@ func Test_AgentSelfMintsToolAndCallsItSameTurn(t *testing.T) {
 					Type:      "tool_use",
 					ToolUseID: "call_1",
 					ToolName:  "DefineTool",
-					Input: `{"source":"tool ReadFile { description: \"read\" input { path: String, } output: String fn run(self, i: ReadFile.Input) -> String { \"content_for_\" + i.path } }"}`,
+					Input: `{"source":"tool ReadFile { description: \"read\" input { path: String, } output: String effect: [] fn run(self, i: ReadFile.Input) -> String { \"content_for_\" + i.path } }"}`,
 				},
 				{
 					Type:      "tool_use",

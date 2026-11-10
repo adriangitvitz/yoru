@@ -732,6 +732,7 @@ func TestBuild_MCPBinary_Compiles(t *testing.T) {
     b: Int,
   }
   output: Int
+  effect: []
   fn run(self, i: Add.Input) -> Int {
     i.a + i.b
   }
@@ -925,6 +926,7 @@ func TestBuild_MCPBinary_RespondsToInitialize(t *testing.T) {
     b: Int,
   }
   output: Int
+  effect: []
   fn run(self, i: Add.Input) -> Int {
     i.a + i.b
   }
@@ -1177,6 +1179,7 @@ func TestE2E_ToolBodyEmits_ClientReceivesNotification(t *testing.T) {
   description: "Emits an event and returns ack"
   input { msg: String, }
   output: String
+  effect: []
   fn run(self, i: Ping.Input) -> String {
     mcp_notify("Heartbeat", { msg: i.msg })
     "ack"

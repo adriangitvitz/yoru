@@ -158,3 +158,47 @@ T.run(x: "a")
 	assert.True(t, ceilingFault(trail.Entries(), "T", "HTTP"), "got %+v", trail.Entries())
 	assertErrResult(t, res.LastValue, "agent_crashed")
 }
+
+func TestInterp_EmptyEffectClauseTool_IsGovernedAtRuntime(t *testing.T) {
+	interp, trail, httpCalls := ceilingInterp(manifest.Construct{Kind: "tool", Name: "Pure"})
+
+	assert.PanicsWithValue(t, "runtime error: tool 'Pure' performed effect 'HTTP' not in its manifest", func() {
+		_, _ = interp.EvalSourceRaw(`
+tool Pure {
+  description: "d"
+  input { x: String }
+  output: String
+  effect: []
+  fn run(self, i: Pure.Input) -> String { HTTP.echo(i.x) }
+}
+Pure.run(x: "a")
+`)
+	})
+	assert.Equal(t, 0, *httpCalls)
+	assert.True(t, ceilingFault(trail.Entries(), "Pure", "HTTP"), "got %+v", trail.Entries())
+}
+
+func TestInterp_UngovernedTool_StillBoundByGovernedCaller(t *testing.T) {
+	interp, _, httpCalls := ceilingInterp(manifest.Construct{Kind: "tool", Name: "Outer"}, manifest.Construct{Kind: "tool", Name: "Legacy"})
+
+	assert.PanicsWithValue(t, "runtime error: tool 'Outer' performed effect 'HTTP' not in its manifest", func() {
+		_, _ = interp.EvalSourceRaw(`
+tool Legacy {
+  description: "d"
+  input { x: String }
+  output: String
+  ungoverned: "legacy shim"
+  fn run(self, i: Legacy.Input) -> String { HTTP.echo(i.x) }
+}
+tool Outer {
+  description: "d"
+  input { x: String }
+  output: String
+  effect: []
+  fn run(self, i: Outer.Input) -> String { Legacy.run(x: i.x) }
+}
+Outer.run(x: "a")
+`)
+	})
+	assert.Equal(t, 0, *httpCalls)
+}

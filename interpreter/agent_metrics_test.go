@@ -103,6 +103,7 @@ tool Echo {
   description: "echoes"
   input { text: String }
   output: String
+  effect: []
   fn run(self, i: Echo.Input) -> String { i.text }
 }
 let a = Echo.run(text: "one")
@@ -132,6 +133,7 @@ tool Secret {
   input { x: String }
   output: String
   capability: [.gated]
+  effect: []
   fn run(self, i: Secret.Input) -> String { i.x }
 }
 let denied = Secret.run(x: "nope")

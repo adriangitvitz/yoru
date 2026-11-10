@@ -22,6 +22,7 @@ tool Fetch {
   input { url: String }
   output: String
   capability: [.Web]
+  effect: []
   fn run(self, i: Fetch.Input) -> String { "ok" }
 }
 with_capability("Web", fn() => Fetch.run(url: "u"))
@@ -52,6 +53,7 @@ tool Fetch {
   input { url: String }
   output: String
   capability: [.Web]
+  effect: []
   fn run(self, i: Fetch.Input) -> String { "ok" }
 }
 Fetch.run(url: "u")
@@ -80,6 +82,7 @@ tool Echo {
   description: "d"
   input { x: String }
   output: String
+  effect: []
   fn run(self, i: Echo.Input) -> String { i.x }
 }
 Echo.run(x: "hi")
@@ -199,6 +202,7 @@ tool Echo {
   description: "d"
   input { x: String }
   output: String
+  ungoverned: "test: no manifest entry required"
   fn run(self, i: Echo.Input) -> String { i.x }
 }
 Echo.run(x: "hi")

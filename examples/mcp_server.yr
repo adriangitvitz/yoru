@@ -5,6 +5,7 @@ tool Add {
     b: Int,
   }
   output: Int
+  effect: []
   fn run(self, i: Add.Input) -> Int {
     i.a + i.b
   }
@@ -17,6 +18,7 @@ tool Substraction {
     b: Int,
   }
   output: Int
+  effect: []
   fn run(self, i: Substraction.Input) -> Int {
     i.a - i.b
   }
@@ -29,6 +31,7 @@ tool Multiply {
     b: Int,
   }
   output: Int
+  effect: []
   fn run(self, i: Multiply.Input) -> Int {
     i.a * i.b
   }
@@ -40,6 +43,7 @@ tool Greet {
     name: String,
   }
   output: String
+  effect: []
   fn run(self, i: Greet.Input) -> String {
     "Hello, " + i.name + "!"
   }

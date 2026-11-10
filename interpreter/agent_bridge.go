@@ -470,7 +470,7 @@ func spawnDeadAgent(name string) *ActorRef {
 				continue
 			}
 			msg.ReplyCh <- makeErrResult("llm_not_configured",
-				"no LLMClient installed on the interpreter; call SetLLMClient or handle(LLM) first")
+				"no LLM client configured: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY (embedders: Interpreter.SetLLMClient)")
 		}
 	}()
 

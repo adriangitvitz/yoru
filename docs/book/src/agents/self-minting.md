@@ -21,6 +21,7 @@ tool DefineTool {
     source: String @doc("A Yoru `tool { ... }` declaration."),
   }
   output: [String]
+  effect: []
   fn run(self, i: DefineTool.Input) -> [String] {
     define_tool(i.source)
   }
@@ -82,6 +83,7 @@ Yoru tool template — copy this shape exactly:
     description: "one sentence"
     input { field: String, }
     output: String
+    effect: [FS]
     fn run(self, i: ToolName.Input) -> String {
       // body references i.field (NOT bare field)
       FS.read(i.field)
@@ -93,7 +95,7 @@ Rules:
 - `fn run` ALWAYS takes (self, i: <ToolName>.Input).
 - `output:` is one type expression, not a block.
 - Providers available inside fn run: FS, Path, Crypto, HTTP, Fuzzy,
-  Diff. No `effect [...]` annotation needed.
+  Diff. Every tool must declare `effect: [...]` with each namespace its body calls.
 
 Mint a tool when you'll call it more than once. Otherwise inline it.
 ```
@@ -157,3 +159,21 @@ There's also an A/B benchmark against the equivalent Python harness in
 — the structural finding is that Yoru's output tokens consistently
 land at ~60% of Python's because the JSON Schema is derived from the
 declaration instead of being written by hand on every mint.
+
+## Governance of minted tools
+
+A tool minted with `define_tool` is held to stricter rules than a declared
+one, because an LLM wrote it:
+
+- it must declare `effect: [...]` — otherwise `define_tool` returns
+  `Result.Err{kind: "define_tool_effects_required"}`;
+- it cannot use `ungoverned:` (`define_tool_ungoverned_forbidden`);
+- it cannot reuse the name of a tool that already exists
+  (`define_tool_name_taken`), so a model cannot replace a governed tool
+  with its own version.
+
+Minted tools are not in the signed manifest (they did not exist at build
+time). Their declared effect set is their runtime ceiling, and they remain
+bound by every governed construct above them — an agent's `effect:`
+ceiling, for example.
+

@@ -161,10 +161,14 @@ type ToolDecl struct {
 	//   output { fields }   → Outputs populated, OutputType "" (structured)
 	// When Outputs is non-empty the runtime validates the fn's return shape
 	// against it and the schema layer emits an outputSchema in tools/list.
-	OutputType string
-	Outputs    []Field
-	Effects    []string
-	RunFn      *FnDecl
+	OutputType       string
+	Outputs          []Field
+	Effects          []string
+	EffectsDeclared  bool
+	Ungoverned       bool
+	UngovernedReason string
+	Minted           bool
+	RunFn            *FnDecl
 }
 
 func (t *ToolDecl) statementNode()       {}

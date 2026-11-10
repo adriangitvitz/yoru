@@ -74,6 +74,7 @@ tool ListWorkspace {
   description: "List files in the workspace, up to depth 2"
   input {}
   output: [String]
+  effect: [FS]
   fn run(self, i: ListWorkspace.Input) -> [String] {
     match FS.list_recursive(workspace, 2) {
       Err(_) => []
@@ -88,6 +89,7 @@ tool ReadFile {
     path: String @doc("Path under the workspace"),
   }
   output: String
+  effect: [FS, Path]
   fn run(self, i: ReadFile.Input) -> String {
     if !within_workspace(i.path) {
       "ERROR: path escapes workspace"
@@ -111,6 +113,7 @@ tool ApplyPatches {
     applied: Int    @doc("Number of patches that produced changes"),
     error:   String @doc("Empty on success; populated when the file is missing or escaped"),
   }
+  effect: [FS, Diff, Path, Fuzzy, Label]
   fn run(self, i: ApplyPatches.Input) -> Object {
     if !within_workspace(i.path) {
       { diff: "", applied: 0, error: "path escapes workspace" }
@@ -131,7 +134,7 @@ tool ApplyPatches {
                 applied = applied + 1
               }
             }
-            match FS.write_tracked(i.path, content) {
+            match FS.write_tracked(i.path, Label.endorse(content, "patched copy of the file's own content, written back inside the workspace sandbox")) {
               Err(e) => { diff: "", applied: applied, error: e.kind + ": " + e.message }
               _ => {
                 let d = Diff.unified_named(original, content, i.path)

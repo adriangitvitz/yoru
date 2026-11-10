@@ -34,6 +34,7 @@ type Construct struct {
 	Name         string   `json:"name"`
 	Effects      []string `json:"effects"`
 	Capabilities []string `json:"capabilities,omitempty"`
+	Ungoverned   string   `json:"ungoverned,omitempty"`
 }
 
 // Grant is a permission-capability declaration: the effects it authorizes.
@@ -56,45 +57,7 @@ type Manifest struct {
 // Callers MUST type-check first; the manifest records declarations verbatim
 // and does not itself validate them.
 func FromProgram(prog *parser.Program) *Manifest {
-	m := &Manifest{SchemaVersion: SchemaVersion}
-	for _, stmt := range prog.Statements {
-		switch s := stmt.(type) {
-		case *parser.ToolDecl:
-			m.Constructs = append(m.Constructs, Construct{
-				Kind: "tool", Name: s.Name,
-				Effects: sortedCopy(s.Effects), Capabilities: sortedCopy(s.Capabilities),
-			})
-		case *parser.AgentDecl:
-			m.Constructs = append(m.Constructs, Construct{
-				Kind: "agent", Name: s.Name,
-				Effects: sortedCopy(s.Effects), Capabilities: sortedCopy(s.Capabilities),
-			})
-		case *parser.PipelineDecl:
-			m.Constructs = append(m.Constructs, Construct{
-				Kind: "pipeline", Name: s.Name, Effects: sortedCopy(s.Effects),
-			})
-		case *parser.ServiceDecl:
-			m.Constructs = append(m.Constructs, Construct{
-				Kind: "service", Name: s.Name, Effects: sortedCopy(s.Effects),
-			})
-		case *parser.CapabilityDecl:
-			m.Capabilities = append(m.Capabilities, Grant{
-				Name: s.Name, Effects: sortedCopy(s.Effects), AllowFlow: sortedCopy(s.AllowFlow),
-			})
-		}
-	}
-	// Deterministic ordering so the canonical bytes (and signature) are
-	// stable across builds of the same source.
-	sort.Slice(m.Constructs, func(i, j int) bool {
-		if m.Constructs[i].Kind != m.Constructs[j].Kind {
-			return m.Constructs[i].Kind < m.Constructs[j].Kind
-		}
-		return m.Constructs[i].Name < m.Constructs[j].Name
-	})
-	sort.Slice(m.Capabilities, func(i, j int) bool {
-		return m.Capabilities[i].Name < m.Capabilities[j].Name
-	})
-	return m
+	return FromPrograms([]*parser.Program{prog})
 }
 
 // FromSource lexes, parses, and builds a manifest. It does NOT type-check —

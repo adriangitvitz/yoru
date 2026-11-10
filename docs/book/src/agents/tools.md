@@ -188,6 +188,7 @@ tool ApplyPatches {
     ops:  [PatchOp],
   }
   output: String
+  effect: [FS, Fuzzy]
   fn run(self, i: ApplyPatches.Input) -> String {
     mut content = FS.read(i.path) ?? ""
     for op in i.ops {

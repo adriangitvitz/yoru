@@ -24,6 +24,7 @@ tool Echo {
     text: String,
   }
   output: String
+  effect: []
   fn run(self, i: Echo.Input) -> String {
     i.text
   }
@@ -43,6 +44,7 @@ tool ReadPHI {
   }
   output: String
   capability: .phi_read
+  effect: []
   fn run(self, i: ReadPHI.Input) -> String {
     "patient " + i.mrn
   }
@@ -69,6 +71,7 @@ tool ReadPHI {
   }
   output: String
   capability: .phi_read
+  effect: []
   fn run(self, i: ReadPHI.Input) -> String {
     "patient " + i.mrn
   }
@@ -88,6 +91,7 @@ tool ReadPHI {
   input { mrn: String }
   output: String
   capability: .phi_read
+  effect: []
   fn run(self, i: ReadPHI.Input) -> String { "ok" }
 }
 
@@ -112,6 +116,7 @@ tool NeedsY {
   input { x: Int }
   output: Int
   capability: .write_admin
+  effect: []
   fn run(self, i: NeedsY.Input) -> Int { i.x }
 }
 with_capability("phi_read", fn() => NeedsY.run(x: 7))
@@ -132,6 +137,7 @@ tool NeedsA {
   input { x: Int }
   output: Int
   capability: .cap_a
+  effect: []
   fn run(self, i: NeedsA.Input) -> Int { i.x }
 }
 
@@ -160,6 +166,7 @@ tool T {
   input { x: Int }
   output: Int
   capability: [.a, .b]
+  effect: []
   fn run(self, i: T.Input) -> Int { i.x }
 }
 with_capability("a", fn() => T.run(x: 1))
@@ -180,6 +187,7 @@ tool T {
   input { x: Int }
   output: Int
   capability: [.a, .b]
+  effect: []
   fn run(self, i: T.Input) -> Int { i.x }
 }
 with_capability("a", fn() => with_capability("b", fn() => T.run(x: 7)))

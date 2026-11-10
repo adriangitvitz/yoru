@@ -68,6 +68,7 @@ tool Ping {
   description: "Records a ping and notifies subscribed clients"
   input { from: String, }
   output: String
+  effect: []
   fn run(self, i: Ping.Input) -> String {
     // Direct MCP notification — no in-process trigger needed for this one.
     mcp_notify("Heartbeat", { caller: i.from })

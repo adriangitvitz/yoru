@@ -3,11 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/adriangitvitz/yoru/lexer"
 	"github.com/adriangitvitz/yoru/parser"
-	"github.com/adriangitvitz/yoru/typechecker"
 )
 
 func checkCmd(filename string) int {
@@ -28,15 +26,8 @@ func checkCmd(filename string) int {
 		errors = append(errors, fmt.Sprintf("%s: parse error: %s", filename, e))
 	}
 
-	// Type-check (only if parse succeeded enough to have an AST)
 	if len(p.Errors()) == 0 && prog != nil {
-		c := typechecker.NewChecker()
-		res := c.Check(prog)
-		for _, e := range res.Errors {
-			// Strip "parse error: " prefix if typechecker wraps it
-			msg := strings.TrimPrefix(e, "parse error: ")
-			errors = append(errors, fmt.Sprintf("%s: type error: %s", filename, msg))
-		}
+		errors = append(errors, typecheckProgram(filename, prog)...)
 	}
 
 	if len(errors) > 0 {

@@ -85,6 +85,7 @@ tool SendBriefingEmail {
   }
   output: String
   capability: .send_email
+  effect: []
   fn run(self, i: SendBriefingEmail.Input) -> String {
     // In a real deployment this would call an SMTP/SES provider. For this
     // demo we just log what would have been sent.

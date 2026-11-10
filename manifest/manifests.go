@@ -15,28 +15,27 @@ import (
 func FromPrograms(programs []*parser.Program) *Manifest {
 	m := &Manifest{SchemaVersion: SchemaVersion}
 	seen := map[string]bool{}
-	addConstruct := func(kind, name string, effects, capabilities []string) {
-		key := kind + ":" + name
+	addConstruct := func(c Construct) {
+		key := c.Kind + ":" + c.Name
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		m.Constructs = append(m.Constructs, Construct{
-			Kind: kind, Name: name,
-			Effects: sortedCopy(effects), Capabilities: sortedCopy(capabilities),
-		})
+		c.Effects = sortedCopy(c.Effects)
+		c.Capabilities = sortedCopy(c.Capabilities)
+		m.Constructs = append(m.Constructs, c)
 	}
 	for _, prog := range programs {
 		for _, stmt := range prog.Statements {
 			switch s := stmt.(type) {
 			case *parser.ToolDecl:
-				addConstruct("tool", s.Name, s.Effects, s.Capabilities)
+				addConstruct(Construct{Kind: "tool", Name: s.Name, Effects: s.Effects, Capabilities: s.Capabilities, Ungoverned: s.UngovernedReason})
 			case *parser.AgentDecl:
-				addConstruct("agent", s.Name, s.Effects, s.Capabilities)
+				addConstruct(Construct{Kind: "agent", Name: s.Name, Effects: s.Effects, Capabilities: s.Capabilities})
 			case *parser.PipelineDecl:
-				addConstruct("pipeline", s.Name, s.Effects, nil)
+				addConstruct(Construct{Kind: "pipeline", Name: s.Name, Effects: s.Effects})
 			case *parser.ServiceDecl:
-				addConstruct("service", s.Name, s.Effects, nil)
+				addConstruct(Construct{Kind: "service", Name: s.Name, Effects: s.Effects})
 			case *parser.CapabilityDecl:
 				key := "capability:" + s.Name
 				if seen[key] {
@@ -44,7 +43,7 @@ func FromPrograms(programs []*parser.Program) *Manifest {
 				}
 				seen[key] = true
 				m.Capabilities = append(m.Capabilities, Grant{
-					Name: s.Name, Effects: sortedCopy(s.Effects),
+					Name: s.Name, Effects: sortedCopy(s.Effects), AllowFlow: sortedCopy(s.AllowFlow),
 				})
 			}
 		}

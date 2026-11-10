@@ -596,13 +596,13 @@ tool T {
 }`)
 }
 
-func TestChecker_ToolRun_NoEffectDecl_Ungoverned_OK(t *testing.T) {
-	// A tool with no `effect:` clause is legacy/ungoverned — not checked.
+func TestChecker_ToolRun_ExplicitlyUngoverned_IsNotEffectChecked(t *testing.T) {
 	checkOK(t, `
 tool T {
 	description: "d"
 	input { id: String }
 	output: String
+	ungoverned: "legacy DB shim"
 	fn run(self, i: T.Input) -> String { DB.query("x") }
 }`)
 }
@@ -635,6 +635,7 @@ tool Peek {
 	description: "d"
 	input { url: String }
 	output: String
+	ungoverned: "test: effects inferred from the body"
 	fn run(self, i: Peek.Input) -> String { HTTP.get(i.url) }
 }
 agent A {
@@ -650,6 +651,7 @@ tool Peek {
 	description: "d"
 	input { url: String }
 	output: String
+	ungoverned: "test: effects inferred from the body"
 	fn run(self, i: Peek.Input) -> String { HTTP.get(i.url) }
 }
 agent A {
@@ -665,6 +667,7 @@ tool Peek {
 	description: "d"
 	input { url: String }
 	output: String
+	ungoverned: "test: effects inferred from the body"
 	fn run(self, i: Peek.Input) -> String {
 		handle(HTTP) { using: MockHTTP.new() } in { HTTP.get(i.url) }
 	}
@@ -682,6 +685,7 @@ tool Loose {
 	description: "d"
 	input { url: String }
 	output: String
+	ungoverned: "test: effects inferred from the body"
 	fn run(self, i: Loose.Input) -> String {
 		let x: Int = "s"
 		HTTP.get(i.url)
@@ -828,6 +832,7 @@ tool Peek {
 	description: "d"
 	input { url: String }
 	output: String
+	ungoverned: "test: effects inferred from the body"
 	fn run(self, i: Peek.Input) -> String { HTTP.get(i.url) }
 }
 agent A {
@@ -867,6 +872,106 @@ agent A {
 }`)
 	require.Len(t, result.Errors, 1, "got %v", result.Errors)
 	assert.Equal(t, "agent 'A' combines private data (DB), untrusted input (HTTP) and egress (HTTP) via tool 'Notify' without an approval gate", result.Errors[0])
+}
+
+func TestChecker_Tool_WithoutEffectClause_Errors(t *testing.T) {
+	checkError(t, `
+tool T {
+	description: "d"
+	input { x: Int }
+	output: Int
+	fn run(self, i: T.Input) -> Int { i.x }
+}`, `tool 'T' must declare its effects (effect: [...]) or opt out with ungoverned: "<reason>"`)
+}
+
+func TestChecker_Tool_EmptyEffectClause_IsGoverned(t *testing.T) {
+	checkError(t, `
+tool T {
+	description: "d"
+	input { url: String }
+	output: String
+	effect: []
+	fn run(self, i: T.Input) -> String { HTTP.get(i.url) }
+}`, "tool 'T' run: effect 'HTTP' used but not declared")
+}
+
+func TestChecker_Tool_EmptyEffectClause_PureBody_Passes(t *testing.T) {
+	checkOK(t, `
+tool T {
+	description: "d"
+	input { x: Int }
+	output: Int
+	effect: []
+	fn run(self, i: T.Input) -> Int { i.x + 1 }
+}`)
+}
+
+func TestChecker_Tool_UngovernedWithReason_Passes(t *testing.T) {
+	checkOK(t, `
+tool T {
+	description: "d"
+	input { url: String }
+	output: String
+	ungoverned: "wraps a legacy client; tracked in OPS-12"
+	fn run(self, i: T.Input) -> String { HTTP.get(i.url) }
+}`)
+}
+
+func TestChecker_Tool_UngovernedWithEmptyReason_Errors(t *testing.T) {
+	checkError(t, `
+tool T {
+	description: "d"
+	input { x: Int }
+	output: Int
+	ungoverned: ""
+	fn run(self, i: T.Input) -> Int { i.x }
+}`, "tool 'T': ungoverned requires a non-empty reason")
+}
+
+func TestChecker_Tool_UngovernedAndEffectClause_Errors(t *testing.T) {
+	checkError(t, `
+tool T {
+	description: "d"
+	input { x: Int }
+	output: Int
+	effect: []
+	ungoverned: "why"
+	fn run(self, i: T.Input) -> Int { i.x }
+}`, "tool 'T' declares effect: and ungoverned: — choose one")
+}
+
+func TestChecker_ObjectFieldAsTailExpression_HasTheFieldType(t *testing.T) {
+	checkOK(t, `
+object Circle { radius: Int }
+fn radius_of(c: Circle) -> Int { c.radius }`)
+}
+
+func TestChecker_ObjectFieldThroughLet_HasTheFieldType(t *testing.T) {
+	checkOK(t, `
+object Circle { radius: Int }
+fn radius_of(c: Circle) -> Int {
+	let r = c.radius
+	r
+}`)
+}
+
+func TestChecker_ObjectFieldOfWrongType_IsAReturnMismatch(t *testing.T) {
+	checkError(t, `
+object Circle { radius: Int }
+fn label(c: Circle) -> String { c.radius }`, "return type mismatch: expected String, got Int")
+}
+
+func TestChecker_ObjectFieldUsedBeforeTheObjectIsDeclared_Resolves(t *testing.T) {
+	checkOK(t, `
+fn radius_of(c: Circle) -> Int { c.radius }
+object Circle { radius: Int }`)
+}
+
+func TestChecker_ObjectFieldOfObjectType_Resolves(t *testing.T) {
+	checkOK(t, `
+object Point { x: Int }
+object Circle { center: Point }
+fn x_of(c: Circle) -> Int { c.center.x }`)
 }
 
 func TestChecker_Agent_ToolEffectNotDeclared_Errors(t *testing.T) {

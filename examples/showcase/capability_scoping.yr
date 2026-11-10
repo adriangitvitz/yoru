@@ -20,6 +20,7 @@ tool ReadPatient {
   }
   output: String
   capability: .phi_read
+  effect: []
   fn run(self, i: ReadPatient.Input) -> String {
     "patient record for " + i.mrn
   }
@@ -31,6 +32,7 @@ tool LogSummary {
     text: String,
   }
   output: String
+  effect: []
   fn run(self, i: LogSummary.Input) -> String {
     "logged: " + i.text
   }

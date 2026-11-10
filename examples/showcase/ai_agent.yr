@@ -16,6 +16,7 @@ tool LookupCustomer {
     email: String,
   }
   output: Customer
+  effect: []
   fn run(self, i: LookupCustomer.Input) -> Customer {
     // Simulated database lookup
     Customer { name: "Alice", tier: "pro" }
@@ -29,6 +30,7 @@ tool SearchOrders {
     limit: Int = 10,
   }
   output: [OrderSummary]
+  effect: []
   fn run(self, i: SearchOrders.Input) -> [OrderSummary] {
     [
       OrderSummary { id: "ord-1", item: "Widget", status: "delivered" },
@@ -44,6 +46,7 @@ tool RefundOrder {
     reason: String,
   }
   output: String
+  effect: []
   fn run(self, i: RefundOrder.Input) -> String {
     "Refund issued for " + i.order_id + ": " + i.reason
   }

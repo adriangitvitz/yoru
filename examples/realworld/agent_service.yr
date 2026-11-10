@@ -60,6 +60,7 @@ tool ArchiveTopic {
   }
   output: String
   capability: .archive_admin
+  effect: []
   fn run(self, i: ArchiveTopic.Input) -> String {
     // Stand-in for a real write to a knowledge base.
     println("[archive] topic=" + i.topic + " notes=" + i.notes)

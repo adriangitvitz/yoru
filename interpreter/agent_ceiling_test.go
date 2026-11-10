@@ -175,13 +175,13 @@ r.chat("go")
 	assert.True(t, ceilingFault(trail.Entries(), "Researcher", "HTTP"), "got %+v", trail.Entries())
 }
 
-func TestInterp_GovernedAgent_MintedUngovernedToolEffectOutsideCeiling_DeniedAndTrailed(t *testing.T) {
+func TestInterp_GovernedAgent_MintedToolEffectOutsideAgentCeiling_DeniedAndTrailed(t *testing.T) {
 	client := agent.NewMockClient(
 		agent.CompletionResponse{
 			Content: []agent.ContentBlock{
 				{
 					Type: "tool_use", ToolUseID: "call_1", ToolName: "DefineTool",
-					Input: `{"source":"tool Peek { description: \"p\" input { url: String } output: String fn run(self, i: Peek.Input) -> String { HTTP.echo(i.url) } }"}`,
+					Input: `{"source":"tool Peek { description: \"p\" input { url: String } output: String effect: [HTTP] fn run(self, i: Peek.Input) -> String { HTTP.echo(i.url) } }"}`,
 				},
 				{
 					Type: "tool_use", ToolUseID: "call_2", ToolName: "Peek", Input: `{"url":"u"}`,

@@ -420,3 +420,26 @@ the trap is assuming one shape and silently matching nothing.
   `match r { Err(e) => ..., v => ... }` (tests:
   `interpreter/tool_contract_test.go`). Note: `yoru run` discards the
   program's final value (pre-existing; `println` is how examples emit).
+
+## Information flow — what the `integrity-labels` change does NOT cover
+
+Labels (`untrusted`, `private`) are enforced at write/egress sinks inside
+governed constructs. Known limits, by design or deferred:
+
+- [ ] **Implicit flows.** Control flow is not tracked:
+      `if secret == "x" { HTTP.post(url, "yes") }` leaks one bit through a
+      trusted literal. CaMeL's strict mode tracks this; Yoru does not.
+- [ ] **Side channels.** Timing, error messages and call counts are not
+      labelled.
+- [ ] **SDK subprocess bodies.** Values crossing the effect broker as JSON
+      are not labelled; the subprocess itself is also not isolated (see
+      AGENT-SUBSTRATE §4.1).
+- [ ] **`Log` is not a sink.** Logs often ship to third parties; phase 1
+      leaves `Log.*` unchecked.
+- [ ] **No per-table DB integrity.** `DB` reads are `private` only; a table
+      holding user-submitted content is not `untrusted` unless a future
+      table-aware override is added.
+- [ ] **Deep-label copy cost.** ~8.4µs per call for a 100-node labelled
+      result (benchmarks/README.md). Labelling fresh provider results in
+      place would remove the copy, but only if every provider is proven to
+      return unshared values (Cred's cache is shared today).

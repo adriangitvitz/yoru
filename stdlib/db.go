@@ -464,7 +464,8 @@ func execFn(name string, exec func(string, []any) (int64, error)) *interpreter.B
 // the same Result.Err mapping, so a leaked handle fails loudly.
 func makeTxHandle(tx Transaction) *interpreter.ObjectVal {
 	return &interpreter.ObjectVal{
-		TypeName: "DBTx",
+		TypeName:        "DBTx",
+		HandleNamespace: "DB",
 		Fields: map[string]interpreter.Value{
 			"query": queryFn("tx.query", tx.Query),
 			"query_one": queryOneFn("tx.query_one", func(query string, args []any) (map[string]any, error) {

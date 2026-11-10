@@ -88,10 +88,10 @@ func GoRequestToYoru(r *http.Request) *interpreter.ObjectVal {
 	return &interpreter.ObjectVal{
 		TypeName: "Request",
 		Fields: map[string]interpreter.Value{
-			"method":  &interpreter.StringVal{V: r.Method},
-			"path":    &interpreter.StringVal{V: r.URL.Path},
-			"headers": &interpreter.ObjectVal{TypeName: "Headers", Fields: headerFields},
-			"query":   &interpreter.ObjectVal{TypeName: "Query", Fields: queryFields},
+			"method":  untrusted(&interpreter.StringVal{V: r.Method}),
+			"path":    untrusted(&interpreter.StringVal{V: r.URL.Path}),
+			"headers": untrusted(&interpreter.ObjectVal{TypeName: "Headers", Fields: headerFields}),
+			"query":   untrusted(&interpreter.ObjectVal{TypeName: "Query", Fields: queryFields}),
 			"context": &interpreter.MapVal{Entries: ctxEntries, Order: ctxOrder},
 		},
 	}
@@ -222,4 +222,8 @@ func FormatValueAsString(v interpreter.Value) string {
 	default:
 		return v.Inspect()
 	}
+}
+
+func untrusted(v interpreter.Value) interpreter.Value {
+	return interpreter.DeepLabel(v, interpreter.LabelUntrusted)
 }

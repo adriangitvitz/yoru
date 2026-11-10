@@ -283,27 +283,7 @@ func (s *Server) coreHandler() http.Handler {
 			return
 		}
 
-		// Build argument map
-		args := make(map[string]interpreter.Value)
-
-		// Convert Go request to Yoru Request object
-		reqObj := GoRequestToYoru(r)
-
-		// Inject path params into the request query (or as top-level args)
-		for k, v := range match.Params {
-			args[k] = &interpreter.StringVal{V: v}
-		}
-
-		// Parse body for POST/PUT/PATCH
-		if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
-			body, err := ParseBody(r)
-			if err == nil && body != nil {
-				args["body"] = body
-			}
-		}
-
-		// Add request object
-		args["req"] = reqObj
+		args := buildHandlerArgs(r, match.Params)
 
 		// Call the handler function under the service's governance frame, so
 		// effects it performs directly are bound to the service's manifest
@@ -383,4 +363,19 @@ func loadTLSConfig(decl *parser.ServiceDecl) (*tls.Config, error) {
 		cfg.ClientAuth = tls.RequireAndVerifyClientCert
 	}
 	return cfg, nil
+}
+
+func buildHandlerArgs(r *http.Request, params map[string]string) map[string]interpreter.Value {
+	args := make(map[string]interpreter.Value)
+	for k, v := range params {
+		args[k] = untrusted(&interpreter.StringVal{V: v})
+	}
+	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
+		body, err := ParseBody(r)
+		if err == nil && body != nil {
+			args["body"] = untrusted(body)
+		}
+	}
+	args["req"] = GoRequestToYoru(r)
+	return args
 }

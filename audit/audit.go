@@ -44,6 +44,11 @@ type Context struct {
 	GrantedCaps []string `json:"granted_capabilities,omitempty"`
 }
 
+type Endorsement struct {
+	Label  string `json:"label"`
+	Reason string `json:"reason"`
+}
+
 // Entry is one governed action in the trail.
 type Entry struct {
 	Seq            int             `json:"seq"`
@@ -56,6 +61,9 @@ type Entry struct {
 	Decision       Decision        `json:"decision"`
 	DeniedCap      string          `json:"denied_capability,omitempty"`
 	Approval       ApprovalOutcome `json:"approval,omitempty"`
+	ArgLabels      []string        `json:"arg_labels,omitempty"`
+	DeniedFlow     string          `json:"denied_flow,omitempty"`
+	Endorsement    *Endorsement    `json:"endorsement,omitempty"`
 	Context        Context         `json:"context"`
 	PrevHash       string          `json:"prev_hash"`
 	Hash           string          `json:"hash"`
@@ -177,4 +185,23 @@ func (t *Trail) Verify() bool {
 		prev = e.Hash
 	}
 	return true
+}
+
+// Resume returns a trail seeded with a previously persisted chain, so a new
+// process continues the same chain instead of starting a fresh one at seq 0.
+// The prior entries are adopted verbatim — their hashes are not recomputed —
+// because a resumed chain must stay byte-identical to what was already
+// written and verified; the next Append links to the last adopted hash.
+//
+// It reports whether the adopted chain verifies. A caller that resumes an
+// already-broken chain would otherwise extend it and make the break look
+// like it happened later than it did, so the bool is deliberately not an
+// error to swallow: callers decide whether to refuse or to fork a new trail.
+func Resume(correlationID string, prior []Entry) (*Trail, bool) {
+	t := &Trail{correlationID: correlationID}
+	if len(prior) == 0 {
+		return t, true
+	}
+	t.entries = append(t.entries, prior...)
+	return t, VerifyEntries(prior) == -1
 }

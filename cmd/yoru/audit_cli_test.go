@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/adriangitvitz/yoru/audit"
@@ -99,6 +100,23 @@ func TestCLI_AuditShow_RendersEntries(t *testing.T) {
 	assert.Contains(t, out, ".admin", "denied entries include the denied capability")
 	assert.Contains(t, out, "ReadFile")
 	assert.Contains(t, out, "WriteFile")
+}
+
+func TestCLI_AuditShow_RendersLabelsRefusedFlowsAndEndorsements(t *testing.T) {
+	tr := audit.New("show-flow")
+	e0 := tr.Append(audit.Entry{Tool: "Send", Decision: audit.Allowed, ArgLabels: []string{"untrusted"}, TS: "t0"})
+	e1 := tr.Append(audit.Entry{Tool: "Send", Decision: audit.Denied, ArgLabels: []string{"untrusted"}, DeniedFlow: "untrusted to HTTP.post", TS: "t1"})
+	e2 := tr.Append(audit.Entry{Tool: "Relay", Decision: audit.Allowed, Endorsement: &audit.Endorsement{Label: "untrusted", Reason: "validated against schema"}, TS: "t2"})
+	path := writeTrail(t, []audit.Entry{e0, e1, e2})
+
+	r := runYoru(t, []string{"audit", "show", path}, "")
+
+	require.Equal(t, 0, r.exitCode, "stderr: %s", r.stderr)
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	require.Len(t, lines, 3)
+	assert.Equal(t, "seq=0 ts=t0 tool=Send decision=allowed arg_labels=untrusted", lines[0])
+	assert.Equal(t, `seq=1 ts=t1 tool=Send decision=denied arg_labels=untrusted denied_flow="untrusted to HTTP.post"`, lines[1])
+	assert.Equal(t, `seq=2 ts=t2 tool=Relay decision=allowed endorsed=untrusted reason="validated against schema"`, lines[2])
 }
 
 func replaceOnce(s, old, new string) string {

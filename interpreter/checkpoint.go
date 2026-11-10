@@ -30,6 +30,7 @@ type snapNode struct {
 	Items  []snapNode          `json:"items,omitempty"`  // List elements
 	Fields map[string]snapNode `json:"fields,omitempty"` // Object/Enum/Map entries
 	Order  []string            `json:"order,omitempty"`  // Map key order
+	Labels []string            `json:"labels,omitempty"`
 }
 
 // SnapshotValue serializes a Value into deterministic, tagged JSON bytes, or
@@ -52,6 +53,17 @@ func RestoreValue(data []byte) (Value, error) {
 }
 
 func toSnap(v Value) (snapNode, error) {
+	n, err := toSnapNode(v)
+	if err != nil {
+		return n, err
+	}
+	if carrier, ok := v.(labelCarrier); ok {
+		n.Labels = carrier.Labels().Names()
+	}
+	return n, nil
+}
+
+func toSnapNode(v Value) (snapNode, error) {
 	switch val := v.(type) {
 	case *IntVal:
 		raw, _ := json.Marshal(val.V)
@@ -116,6 +128,28 @@ func snapFields(in map[string]Value) (map[string]snapNode, error) {
 }
 
 func fromSnap(n snapNode) (Value, error) {
+	v, err := fromSnapNode(n)
+	if err != nil || len(n.Labels) == 0 {
+		return v, err
+	}
+	var restored Label
+	for _, name := range n.Labels {
+		switch name {
+		case "untrusted":
+			restored |= LabelUntrusted
+		case "private":
+			restored |= LabelPrivate
+		default:
+			return nil, fmt.Errorf("malformed checkpoint: unknown label %q", name)
+		}
+	}
+	if carrier, ok := v.(labelCarrier); ok {
+		carrier.setLabels(restored)
+	}
+	return v, nil
+}
+
+func fromSnapNode(n snapNode) (Value, error) {
 	switch n.T {
 	case "Int":
 		var i int64

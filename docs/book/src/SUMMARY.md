@@ -51,6 +51,7 @@
 # Governance
 
 - [Governance runtime](./governance.md)
+- [Information flow](./governance/information-flow.md)
 
 # HTTP Services
 

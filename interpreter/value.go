@@ -20,7 +20,10 @@ type Value interface {
 // ---------------------------------------------------------------------------
 
 // IntVal represents a runtime integer.
-type IntVal struct{ V int64 }
+type IntVal struct {
+	V int64
+	labelled
+}
 
 func (v *IntVal) Type() string    { return "Int" }
 func (v *IntVal) Inspect() string { return fmt.Sprintf("%d", v.V) }
@@ -32,7 +35,10 @@ func (v *IntVal) Equals(o Value) bool {
 }
 
 // FloatVal represents a runtime float.
-type FloatVal struct{ V float64 }
+type FloatVal struct {
+	V float64
+	labelled
+}
 
 func (v *FloatVal) Type() string    { return "Float" }
 func (v *FloatVal) Inspect() string { return fmt.Sprintf("%g", v.V) }
@@ -44,7 +50,10 @@ func (v *FloatVal) Equals(o Value) bool {
 }
 
 // StringVal represents a runtime string.
-type StringVal struct{ V string }
+type StringVal struct {
+	V string
+	labelled
+}
 
 func (v *StringVal) Type() string    { return "String" }
 func (v *StringVal) Inspect() string { return v.V }
@@ -56,7 +65,10 @@ func (v *StringVal) Equals(o Value) bool {
 }
 
 // BoolVal represents a runtime boolean.
-type BoolVal struct{ V bool }
+type BoolVal struct {
+	V bool
+	labelled
+}
 
 func (v *BoolVal) Type() string    { return "Bool" }
 func (v *BoolVal) Inspect() string { return fmt.Sprintf("%t", v.V) }
@@ -70,16 +82,19 @@ func (v *BoolVal) Equals(o Value) bool {
 // NilVal represents the nil value.
 type NilVal struct{}
 
-func (v *NilVal) Type() string         { return "Nil" }
-func (v *NilVal) Inspect() string      { return "nil" }
-func (v *NilVal) Equals(o Value) bool  { _, ok := o.(*NilVal); return ok }
+func (v *NilVal) Type() string        { return "Nil" }
+func (v *NilVal) Inspect() string     { return "nil" }
+func (v *NilVal) Equals(o Value) bool { _, ok := o.(*NilVal); return ok }
 
 // ---------------------------------------------------------------------------
 // Collections
 // ---------------------------------------------------------------------------
 
 // ListVal represents a runtime list.
-type ListVal struct{ Elements []Value }
+type ListVal struct {
+	Elements []Value
+	labelled
+}
 
 func (v *ListVal) Type() string { return "List" }
 func (v *ListVal) Inspect() string {
@@ -104,11 +119,13 @@ func (v *ListVal) Equals(o Value) bool {
 
 // ObjectVal represents a runtime object instance.
 type ObjectVal struct {
-	TypeName string
-	Fields   map[string]Value
+	TypeName        string
+	Fields          map[string]Value
+	HandleNamespace string
+	labelled
 }
 
-func (v *ObjectVal) Type() string    { return v.TypeName }
+func (v *ObjectVal) Type() string { return v.TypeName }
 func (v *ObjectVal) Inspect() string {
 	pairs := make([]string, 0, len(v.Fields))
 	for k, val := range v.Fields {
@@ -138,9 +155,10 @@ type EnumVal struct {
 	TypeName string
 	Variant  string
 	Fields   map[string]Value
+	labelled
 }
 
-func (v *EnumVal) Type() string    { return v.TypeName }
+func (v *EnumVal) Type() string { return v.TypeName }
 func (v *EnumVal) Inspect() string {
 	if len(v.Fields) == 0 {
 		return v.TypeName + "." + v.Variant
@@ -176,21 +194,23 @@ type FunctionVal struct {
 	Env     *Environment
 	Effects []string
 	Self    Value // bound receiver for impl methods
+	caller  *Interpreter
 }
 
-func (v *FunctionVal) Type() string    { return "Function" }
-func (v *FunctionVal) Inspect() string { return "<fn " + v.Name + ">" }
+func (v *FunctionVal) Type() string        { return "Function" }
+func (v *FunctionVal) Inspect() string     { return "<fn " + v.Name + ">" }
 func (v *FunctionVal) Equals(o Value) bool { return v == o }
 
 // BuiltinVal represents a built-in function.
 type BuiltinVal struct {
-	Name string
-	Fn   func(args []Value) (Value, error)
+	Name     string
+	Fn       func(args []Value) (Value, error)
+	endorses Label
 }
 
-func (v *BuiltinVal) Type() string         { return "Builtin" }
-func (v *BuiltinVal) Inspect() string      { return "<builtin " + v.Name + ">" }
-func (v *BuiltinVal) Equals(o Value) bool  { return v == o }
+func (v *BuiltinVal) Type() string        { return "Builtin" }
+func (v *BuiltinVal) Inspect() string     { return "<builtin " + v.Name + ">" }
+func (v *BuiltinVal) Equals(o Value) bool { return v == o }
 
 // ---------------------------------------------------------------------------
 // Actor
@@ -203,9 +223,9 @@ type ActorRef struct {
 	Done    chan struct{}
 }
 
-func (v *ActorRef) Type() string         { return "Actor" }
-func (v *ActorRef) Inspect() string      { return "<actor " + v.Name + ">" }
-func (v *ActorRef) Equals(o Value) bool  { return v == o }
+func (v *ActorRef) Type() string        { return "Actor" }
+func (v *ActorRef) Inspect() string     { return "<actor " + v.Name + ">" }
+func (v *ActorRef) Equals(o Value) bool { return v == o }
 
 // ---------------------------------------------------------------------------
 // Tool (first-class tool reference)
@@ -225,8 +245,8 @@ type ToolVal struct {
 	interp *Interpreter
 }
 
-func (v *ToolVal) Type() string         { return "Tool" }
-func (v *ToolVal) Inspect() string      { return "<tool " + v.Name + ">" }
+func (v *ToolVal) Type() string    { return "Tool" }
+func (v *ToolVal) Inspect() string { return "<tool " + v.Name + ">" }
 func (v *ToolVal) Equals(o Value) bool {
 	other, ok := o.(*ToolVal)
 	return ok && other.Name == v.Name
@@ -246,9 +266,9 @@ type SupervisorVal struct {
 	interp     *Interpreter
 }
 
-func (v *SupervisorVal) Type() string         { return "Supervisor" }
-func (v *SupervisorVal) Inspect() string      { return "<supervisor>" }
-func (v *SupervisorVal) Equals(o Value) bool  { return v == o }
+func (v *SupervisorVal) Type() string        { return "Supervisor" }
+func (v *SupervisorVal) Inspect() string     { return "<supervisor>" }
+func (v *SupervisorVal) Equals(o Value) bool { return v == o }
 
 // ---------------------------------------------------------------------------
 // Effect
@@ -259,9 +279,9 @@ type EffectNamespaceVal struct {
 	Name string
 }
 
-func (v *EffectNamespaceVal) Type() string         { return "EffectNamespace" }
-func (v *EffectNamespaceVal) Inspect() string      { return "<effect " + v.Name + ">" }
-func (v *EffectNamespaceVal) Equals(o Value) bool  { return false }
+func (v *EffectNamespaceVal) Type() string        { return "EffectNamespace" }
+func (v *EffectNamespaceVal) Inspect() string     { return "<effect " + v.Name + ">" }
+func (v *EffectNamespaceVal) Equals(o Value) bool { return false }
 
 // ---------------------------------------------------------------------------
 // Error construction helpers
@@ -338,23 +358,23 @@ type ReturnSignal struct {
 	Value Value
 }
 
-func (v *ReturnSignal) Type() string         { return "ReturnSignal" }
-func (v *ReturnSignal) Inspect() string      { return "<return " + v.Value.Inspect() + ">" }
-func (v *ReturnSignal) Equals(o Value) bool  { return false }
+func (v *ReturnSignal) Type() string        { return "ReturnSignal" }
+func (v *ReturnSignal) Inspect() string     { return "<return " + v.Value.Inspect() + ">" }
+func (v *ReturnSignal) Equals(o Value) bool { return false }
 
 // BreakSignal unwinds out of the innermost enclosing loop.
 type BreakSignal struct{}
 
-func (b *BreakSignal) Type() string         { return "BreakSignal" }
-func (b *BreakSignal) Inspect() string      { return "<break>" }
-func (b *BreakSignal) Equals(o Value) bool  { return false }
+func (b *BreakSignal) Type() string        { return "BreakSignal" }
+func (b *BreakSignal) Inspect() string     { return "<break>" }
+func (b *BreakSignal) Equals(o Value) bool { return false }
 
 // ContinueSignal skips to the next iteration of the innermost enclosing loop.
 type ContinueSignal struct{}
 
-func (c *ContinueSignal) Type() string         { return "ContinueSignal" }
-func (c *ContinueSignal) Inspect() string      { return "<continue>" }
-func (c *ContinueSignal) Equals(o Value) bool  { return false }
+func (c *ContinueSignal) Type() string        { return "ContinueSignal" }
+func (c *ContinueSignal) Inspect() string     { return "<continue>" }
+func (c *ContinueSignal) Equals(o Value) bool { return false }
 
 // ---------------------------------------------------------------------------
 // HTTP Response
@@ -366,7 +386,7 @@ type ResponseVal struct {
 	Body   Value
 }
 
-func (v *ResponseVal) Type() string    { return "Response" }
+func (v *ResponseVal) Type() string { return "Response" }
 func (v *ResponseVal) Inspect() string {
 	return fmt.Sprintf("Response(%d, %s)", v.Status, v.Body.Inspect())
 }
@@ -383,7 +403,10 @@ func (v *ResponseVal) Equals(o Value) bool {
 // ---------------------------------------------------------------------------
 
 // BytesVal represents a runtime byte array.
-type BytesVal struct{ V []byte }
+type BytesVal struct {
+	V []byte
+	labelled
+}
 
 func (v *BytesVal) Type() string    { return "Bytes" }
 func (v *BytesVal) Inspect() string { return fmt.Sprintf("Bytes(%d)", len(v.V)) }
@@ -404,6 +427,38 @@ func (v *BytesVal) Equals(o Value) bool {
 func (v *BytesVal) ToHex() string { return hex.EncodeToString(v.V) }
 
 // ---------------------------------------------------------------------------
+// Opaque credentials (AGENT-SUBSTRATE §4.2)
+// ---------------------------------------------------------------------------
+
+// TokenVal is an opaque minted credential (OIDC identity token or OAuth2
+// access token). Its raw value is reachable only through sanctioned
+// consumers — HTTP header attachment — never through Inspect, JSON, or
+// checkpoints. A credential leaking into a transcript is a published
+// artifact; opacity here is the redaction mechanism, not a filter.
+type TokenVal struct{ V string }
+
+func (v *TokenVal) Type() string    { return "Token" }
+func (v *TokenVal) Inspect() string { return "Token(<redacted>)" }
+func (v *TokenVal) Equals(o Value) bool {
+	// Opaque types compare only for equality, never expose the payload
+	// (§4.2: "attached to a request header and compared, nothing else").
+	ov, ok := o.(*TokenVal)
+	return ok && v.V == ov.V
+}
+
+// SecretVal is an opaque secret payload. Unlike TokenVal there is NO
+// sanctioned consumer — a secret is never a header value — so the raw
+// bytes are reachable only from provider internals.
+type SecretVal struct{ V string }
+
+func (v *SecretVal) Type() string    { return "Secret" }
+func (v *SecretVal) Inspect() string { return "Secret(<redacted>)" }
+func (v *SecretVal) Equals(o Value) bool {
+	ov, ok := o.(*SecretVal)
+	return ok && v.V == ov.V
+}
+
+// ---------------------------------------------------------------------------
 // Map
 // ---------------------------------------------------------------------------
 
@@ -411,6 +466,7 @@ func (v *BytesVal) ToHex() string { return hex.EncodeToString(v.V) }
 type MapVal struct {
 	Entries map[string]Value
 	Order   []string
+	labelled
 }
 
 func (v *MapVal) Type() string { return "Map" }

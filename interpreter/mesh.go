@@ -173,7 +173,7 @@ func shouldRetryMeshKind(kind string) bool {
 		return false
 	}
 	switch kind {
-	case "circuit_open", "llm_not_configured":
+	case "circuit_open", "llm_not_configured", "flow_denied":
 		return false
 	}
 	return true

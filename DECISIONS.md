@@ -2137,7 +2137,197 @@ skip both the typecheck and manifest binding at `yoru run`; built binaries
 emit no audit trail. The static effect check + the two bypass fixes keep the
 common single-file path sound; the residuals are documented, not hidden.
 
+## Session 40 — agent effect ceiling enforced at runtime and compile time
+
+- [Session40] agent runtime ceiling: each spawned agent invokes its tools through its own child interpreter (`agentToolInvoker`) whose base frame is the agent's manifest entry — transitive containment in `enforceEffectAllowed` then bounds every tool beneath it, declared or minted via `define_tool`, without special-casing either. Closes an escape where an ungoverned tool (no `effect:`) ran unrestricted under a governed agent.
+- [Session40] governed agent with no manifest entry: frame with an EMPTY allowed set (deny all) — fail closed, matching `enterToolFrame`'s missing-entry rule.
+- [Session40] agent tool calls no longer mutate the parent interpreter's `env`/`constructScope` from the agent goroutine — the per-agent invoker owns that state.
+- [Session40] trail `Context.Agent` is now filled for agent-driven tool calls and manifest faults (was always empty).
+- [Session40] `agent_crashed` error kind: a panic inside `ag.Run` replies to the pending chat (non-blocking send to its cap-1 channel) instead of leaving the caller blocked until `chat_timeout` (120s). Mesh-retryable (default), since not every crash is deterministic.
+- [Session40] checker: `checkAgentDecl` infers an ungoverned tool's effects from its run body (`toolEffects`, reusing `checkGovernedFnBody`'s accounting) and requires them in the agent's set; body type errors of the ungoverned tool are discarded — the tool itself stays ungoverned.
+- [Session40] service/pipeline frames fail closed: a governed construct with no manifest entry panics `runtime error: governed <kind> '<name>' has no manifest entry` and is trailed — was a nil (unrestricted) frame, i.e. fail-open, unlike tools.
+- [Session40] ceiling inheritance: `inheritingChild` (cloneForChild + a SNAPSHOT copy of `constructScope`) is used only where a delegate is CREATED — actor spawn (snapshot stored in the actor, re-cloned per receive), agent spawn (`base` snapshot feeds the agent, its fallback and its tool invoker; the agent frame is appended, not replacing an outer ceiling), and pipeline transforms. `cloneForChild` itself stays scope-free: triggers and the approval program channel clone a LIVE interpreter from another goroutine, and copying its scope there would be a data race and the wrong ceiling.
+
+## Session 41 — integrity-labels groups 1–2, Cred single-flight fix
+
+- [Session41] labels: `Label` bitmask embedded in the data value types (`labelled`); labelling always copies, never mutates; `labelsOf` deep-scans with a cycle guard; `deepLabel` labels every nested node so extraction (field, index, for-in, match) never launders.
+- [Session41] propagation has exactly five points: `applyBuiltin` (single application point for every `*BuiltinVal`, deep-labels the result with the union of argument labels), `evalBinary` (split out of `evalInfix`), `&&`/`||`, `evalPrefix`, `+=`/`-=`, and string/bytes indexing plus the index value. Moving values needs no code — verified by tests before any implementation.
+- [Session41] `env()` is a `private` source — missing from the design D5 table; folded into group 3.
+- [Session41] Cred single-flight bug (pre-existing, Session 39): the leader sent its value once on a cap-1 channel and never closed it, so with ≥2 waiters all but one blocked forever (hung the stdlib suite at 600s; reproduced with -count=200). Fixed by broadcast — `mintCall{done, val, ok}`, leader sets the result then closes `done`. Second window closed in the same pass: `inflight` delete and cache write now share one critical section, so no goroutine can become a second leader between them (seen 2/200). Deterministic test `Test_Cred_SingleFlight_EveryWaiterReceivesLeaderValue`; 500× stress under -race clean.
+
+- [Session41] group 3: the source/sink table is STATIC, per namespace, in a new dependency-free package `flow` — not declared by providers as design D5 first said. A per-provider table would drop semantics under mocks/`handle` and could not be read by the typechecker (trifecta). Design D5 rewritten to match.
+- [Session41] `TestFlowTable_EveryMixedNamespaceMethodIsDeclared` (stdlib): every method of a real DB/FS/Cred/Kafka/Rabbit/Redis/SQS provider must be listed explicitly — it caught DB.exec/transaction and three Cred methods riding the fallback on first run.
+- [Session41] handles: builtins inside an effect's returned Object/Result (`HTTP.client(...)`) are wrapped with the namespace's flow, so `c.get` cannot launder. `DB.transaction`'s callback `tx` is built inside the provider and is NOT reachable — task 4.5.
+- [Session41] namespaces the runtime knows but the table omits (IO, LLM, Stream, ...) source `untrusted`; a namespace the runtime does not know is not callable at all (resolves to nil), so it needs no rule.
+- [Session41] external inputs: service `method`/`path`/`headers`/`query`, path params and body enter `untrusted`; `req.context` (server/middleware-set: request id, verified JWT claims, verified mTLS identity) does not. Handler arg building extracted to `buildHandlerArgs` so it is testable. MCP-exported tools run through `InvokeToolJSONLabelled(name, args, LabelUntrusted)`, which also reports the result's labels (group 6 builds the agent context on it).
+
+- [Session41] group 4 sinks: the check runs inside the effect wrapper at CALL time (not access time) against the innermost governed frame, so a stored `let post = HTTP.post` is still checked where it is called; untrusted is refused first, then private-to-egress; denial returns `Result.Err{flow_denied}` (not a panic — policy, not divergence), never reaches the provider, and is trailed. `flow_denied` is non-retryable in mesh.
+- [Session41] handles carry their namespace (`ObjectVal.HandleNamespace`) instead of having their builtins pre-wrapped: the interpreter EVALUATING `h.method` applies the manifest ceiling + flow wrapper, so the right `constructScope` is used even when the handle was created on another interpreter. Replaces the group-3 `wrapHandles` (one mechanism for returned and provider-built handles). Closes a pre-existing hole: `tx.exec` used to skip `enforceEffectAllowed` entirely (only `DB.` access was checked).
+- [Session41] provider callbacks run on the CALLING interpreter: the flow wrapper binds each `*FunctionVal` argument to the calling interp (`caller`), and `applyCallback` delegates to it. Closes a pre-existing hole: `DB.transaction` callbacks ran on the root interpreter (`p.Interp`), so under an agent they escaped the agent's ceiling (verified red by disabling the delegation). Safe because the only callback-taking providers (`DB.transaction`, `FS.with_session`) invoke synchronously; `FS` session state stays on `p.Interp` and is only read by the provider, so it is unaffected.
+- [Session41] example sweep after group 4: 77 examples, 0 flow denials. Network WAS available (an earlier note here said otherwise — wrong, corrected after checking); what was missing were LLM keys, so agent paths stopped at `llm_not_configured` before any sink.
+
+- [Session41] group 5: `allow_flow:` on `capability` reuses `parseCapabilityRefList` (`.l` or `[.a, .b]`); unknown labels are a checker error at collection. At runtime each tool frame carries `allowedFlows` (namespace → labels) computed from its grants; the INNERMOST governed frame decides — an enclosing agent/service does not veto (services cannot declare capabilities, so transitivity would nullify every grant).
+- [Session41] `Label` is a core effect (provider installed in `NewInterpreter`, pure in the flow table, known to checker + runtime, so undeclared use is the ordinary `used but not declared` error and the manifest ceiling bounds it). `endorse`/`declassify` strip deeply without mutating; the reason must be a non-empty String (`label_reason_required`). Its builtins carry `keepLabels` so `applyBuiltin` does not re-add the removed label from the argument.
+- [Session41] approval endorsement (task 5.4) moved to 6.5: it only has meaning once LLM-produced arguments carry the agent context label, and it must endorse only the approved ARGUMENTS, never data the tool reads after approval.
+- [Session41] `allow_flow` is read from the AST grants at runtime for now; binding it through the signed manifest is task 8.3.
+
+- [Session41] group 6: `agentFlowContext{labels, endorsed}` per spawn, created by `buildAgentForDecl` (now returns it) and touched only on the agent goroutine — no lock. Each chat sets the context to the prompt's labels; every tool call runs `InvokeToolJSONLabelled(name, args, context)` and joins the result's labels; the reply (string or typed Output, and a circuit fallback's reply with the fallback's own context) carries the context.
+- [Session41] the response of an egress call (`HTTP.post`) is remote content, so it is `untrusted` and joins the context: a reply after any HTTP call is untrusted. Intended, not a leak — the LLM read that response.
+- [Session41] approval endorsement: only an explicit human decision on the channel path endorses (sets `endorsed = tool`); the `when:` skip, `on_timeout: .approve`, transport errors and a missing channel never do. The flag is cleared at the start of every gate pass, so a stale approval cannot leak into a later predicate-skipped call, and it is consumed by the next invocation of that tool. Endorsement zeroes only the ARGUMENT labels — data the tool reads after approval is labelled at its source as usual (`Relay` test).
+- [Session41] `ApprovalRequest.Labels`: program handlers get `req.labels`; the CLI prompt shows `[labels: ...]` only when present (unlabelled prompt byte-identical); the webhook body gains `labels` with omitempty.
+
+- [Session41] group 7 trifecta: `checkTrifecta` runs on governed agents only, over each tool's declared-or-inferred effects (`toolEffects`) lifted to namespaces with `flow.Summary` — the same table as the runtime. Exempt: tool in `approval.on_tools`, or a grant with any `allow_flow` on that egress namespace (an explicit decision about the sink). One error per ungated egress tool. No example in the corpus trips it.
+- [Session41] pre-existing checker gap closed: `FS`, `Path`, `Fuzzy`, `Diff` were dispatched by the runtime but unknown to the checker, so their use was invisible to effect checking (a tool declaring `effect: [FS]` even errored "declared but never used"). New parity test `TestEffects_EveryRuntimeNamespaceIsKnownToTheChecker` (cmd/yoru) — runtime ⊆ checker. Surfaced and migrated: `main` of llm_file_editor(.yr, _live.yr) and self_minting_agent.yr now declare `FS`; their `within_workspace` / `apply_op` helpers declare `Path` / `Fuzzy`; the book's `safe_read` example (stdlib/fs-and-path.md) declares `[Path, FS]`. llm_file_editor.yr output and its CLI regression test unchanged.
+
+- [Session41] group 8 audit: `Entry` gains `arg_labels`, `denied_flow`, `endorsement` (all omitempty; pre-change fixture `audit/testdata/pre_labels_trail.jsonl` still verifies). `denied_flow` reads `untrusted to HTTP.post`: `->` is HTML-escaped by encoding/json (`\u003e`) and turning escaping off would change the hashed bytes.
+- [Session41] tool calls are now call-by-value: arguments evaluated first, under the CALLER's frame; then the capability gate (which records the allowed entry with `arg_labels`); then the tool frame; then the body. Fixes a pre-existing bug — an argument like `Inner.run(body: HTTP.get(u))` ran under Inner's manifest ceiling and faulted for an effect the caller performed (verified red). A denied tool's arguments are now evaluated (standard call-by-value); its BODY still never runs.
+- [Session41] endorsements are trailed by the flow wrapper (`BuiltinVal.endorses` replaces `keepLabels`: one marker says "do not re-propagate" and "record this removal"), naming the innermost governed construct; a refused endorsement (bad reason) records nothing.
+- [Session41] manifest: `Grant.AllowFlow` signed, schema_version stays "1". With a manifest bound, `allow_flow` is read from the MANIFEST's grants (`manifestFlows`), not the source — the AST-reading path was unreachable once flow checks require a bound manifest, so it was removed.
+- [Session41] checkpoint: snapshot nodes carry `labels` (omitempty): unlabelled snapshots are byte-identical, old snapshots restore unlabelled, an unknown label fails loudly (`malformed checkpoint: unknown label "x"`). `yoru audit show` renders `arg_labels=`, `denied_flow="..."`, `endorsed=... reason="..."` only when present.
+
+- [Session41] group 9: flow benchmark baseline (benchmarks/README.md): labelled data costs ~8.4µs/call for a 100-node result, almost all the deep-label copy required by D2; in-place labelling recorded in GAPS.md as a candidate, not done.
+- [Session41] `handle()` mocks: methods of a Yoru-object provider are `FunctionVal`s and bypassed the flow wrapper (only `BuiltinVal`s were wrapped) — a mocked `HTTP.get` returned unlabelled data and a mocked `HTTP.post` was never checked. The wrapper now wraps both, running a `FunctionVal` method on the calling interpreter. Found while writing the showcase.
+- [Session41] PRE-EXISTING BUG, found from the showcase's audit trail: every user-function call evaluated its arguments TWICE — `evalCall` evaluated them, then `callFunction` re-evaluated the AST (and a nil-valued named arg could be evaluated a third time via the positional fallback). Every effect inside an argument ran twice (two posts, two inserts, two trail entries), exponentially when nested (`wrap(wrap(x))` = 4×). `callFunction` now takes the already-evaluated values. Tests `TestCall_*`.
+- [Session41] showcase `examples/showcase/prompt_injection_blocked.yr` + exact-output regression test `TestCLI_Run_ShowcasePromptInjectionBlocked`. Book chapter `governance/information-flow.md`; `Label` row in built-in effects; GAPS.md section on what information flow does not cover.
+- [Session41] 9.3 sweep (network available, LLM keys unset to avoid spend): 78 examples, no new flow denials or manifest faults; `spec_gaps/export_demo` fails typecheck identically on committed HEAD (pre-existing, not from this change). Live-LLM agent runs not exercised.
+
 ## Deferred Tests
+
+## Session 39 — Cred effect (AGENT-SUBSTRATE §4)
+
+[Session39] language.effects: `Cred` effect added; the anti-EXEC rule from
+AGENT-SUBSTRATE §4.1 is recorded as a standing constraint — NO EXEC/PROC
+effect may be introduced, under any name, because a holder can produce the
+observable behavior of any effect it did not declare, reducing the signed
+manifest to a claim it cannot back. EXISTING TENSION (accepted, not resolved
+here): `stdlib/subprocess.go` already registers a "Subprocess" effect that
+functionally IS that EXEC effect (arbitrary PATH-resolved execve with
+inherited environment). Two independent external reviews (deepseek-v4.1-flash,
+mimo-v2.5-pro via crush) confirmed the contradiction, and deepseek additionally
+found MaxOutputBytes bounds memory only AFTER the child exits (bytes.Buffer
+grows unbounded during Run) and os/exec's copy-goroutine can block Run past
+the deadline when a grandchild holds the pipe. Subprocess's long-term shape
+(allowlist, env scrubbing, removal from defaultKnownEffects) is deferred —
+recorded so whoever hits this next does not re-litigate why the easy path was
+refused.
+
+[Session39] stdlib.CredProvider (Q4 of §4.3): a tool declaring
+`effect: [Cred]` does NOT also declare FS or ENV. The provider's own IO
+(ADC file reads, OAuth2 token endpoint, GCE metadata server, Secret Manager)
+is infra-side, not tool-side — same precedent as DBProvider reading DB_URL
+and opening sockets. Requiring FS alongside Cred would leak the bound exactly
+as §4.1 prohibits: the manifest would record [Cred, FS] while the tool cannot
+perform arbitrary filesystem access. Enforcement of the narrowness: Cred
+methods take only audience/scope/secret-name strings, never paths or env
+names; which cloud/account/impersonation is deployment config (CredResolver /
+GoogleCredResolverFromEnv), not program-visible.
+
+[Session39] interpreter.TokenVal/SecretVal (Q3 of §4.3): credentials are
+opaque in BOTH layers. Runtime: Inspect renders `Token(<redacted>)`, so
+valueToGo's Inspect fallthrough makes JSON redaction BY CONSTRUCTION, and
+SnapshotValue's default branch refuses them at the checkpoint boundary
+(fail-loud, not silently dropped). Typechecker-level rejection of
+serialization attempts is deferred (a compile error on
+`"Bearer " + tok` string concat would need expression-kind tracking); the
+runtime redaction covers the transcript-leak threat §7 names. The one
+sanctioned consumer is HTTP header attachment: parseHeadersArg accepts
+*TokenVal as a header value; *SecretVal is rejected there (a secret is never
+a header).
+
+[Session39] stdlib.cred_google.go: zero cloud SDKs. The Google resolver
+speaks raw net/http against oauth2.googleapis.com, the GCE metadata server,
+and Secret Manager (endpoints configurable for tests after the hardcoded
+Secret Manager URL caused a test to hit the REAL endpoint with a fake token —
+typed here as the reason SecretsURL exists). InstallAll installs Cred
+ALWAYS: with no credential source every call fails TYPED
+(cred_resolver_unconfigured / cred_resolver_failed), never silent — mirrors
+the DB_URL loud-failure policy. Tokens cache in the provider instance
+(50-minute TTL); secrets NEVER cache (no known expiry clock; extra plaintext
+copies widen the surface opacity narrows).
+
+[Session39] naming: the effect is `Cred` (TitleCase, matching
+Subprocess/Checkpoint convention), not §4.2's all-caps `CRED` — the runtime
+requires namespace and effect string to be identical, and Cred.* matches the
+doc's own call-sites.
+
+## Session 39b — Cred post-review hardening (crush/deepseek-v4.1-flash)
+
+External review verdict was request-changes with 2 blockers + 6 should-fixes.
+All resolved, test-first:
+
+[Session39b] interpreter.evalInfix (BLOCKER): `"Bearer " + token` fell
+through the infix fall-through to a silent Nil — the exact silent-no-op
+class this repo prohibits (GAPS Tier 3), and my own §4.2-shaped tests had
+blessed the idiom. Opaque credentials are now LOUD on every non-equality
+operator: Token → `token_concat_invalid`, Secret → `secret_use_invalid`,
+messages name the sanctioned path (Cred.fetch_authed / header map) and
+never carry the payload. Equality/inequality stays sanctioned via Equals
+(§4.2 "compared, nothing else").
+
+[Session39b] stdlib.Cred.fetch_authed (BLOCKER): the token had NO working
+consumer — parseHeadersArg still required String, so DECISIONS.md claimed an
+acceptance that did not exist. The sanctioned consumer is now a PROVIDER
+METHOD: `Cred.fetch_authed(url, audience?)` mints + sends the GET with
+`Authorization: Bearer <tok>` in one call; the raw token never exists as a
+Yoru String value. End-to-end test through an httptest server pins the
+exact header. Header-map attachment of TokenVal remains future work (needs
+parseHeadersArg widening + typechecker awareness); fetch_authed covers the
+§4.2 use case without it.
+
+[Session39b] stdlib.cred_google.go: deployment-configured ALLOWLIST
+(AllowedAudiences/AllowedScopes/AllowedSecrets prefixes; nil = unbounded
+back-compat, empty = deny all) checked BEFORE any network call, failing
+closed with the typed kinds — §4.2's "whole value": narrow in surface AND
+in reach. Broken GOOGLE_APPLICATION_CREDENTIALS now yields a POISONED
+resolver carrying the construction cause (unreadable / not-JSON / missing
+refresh_token) — the failedDBDriver precedent; "no resolver configured"
+for a configured-but-broken path misled operators. YORU_TEST_TOKEN_URL /
+YORU_TEST_METADATA_BASE / YORU_TEST_SECRETS_URL make the suite hermetic
+(InstallAll tests were POSTing fake secrets to the real token endpoint).
+Secret Manager's cloud-platform access token is cached resolver-side
+(50min) — secrets stay uncached, the FETCHING TOKEN is infra. Secret-name
+URL-path-escaped. mint() single-flights (mintFn outside the cache lock;
+concurrent same-key mints collapse to one resolver call; failed mints are
+not cached and waiters self-retry).
+
+[Session39b] spec divergence recorded (review nit): §4.2's optional
+`impersonate` and secret `version` parameters are NOT implemented —
+impersonation is deployment config by design (a program-visible
+impersonation chain would let a tool redirect itself at another account),
+and secrets pin versions/latest. If version pinning is ever needed it
+belongs in the capability grant, not the call.
+
+## Session 39c — Cred impersonation (the §2 shape, verified against REAL Google)
+
+The post-review state was still unusable for the doc's own scenario: §2's
+session began every operation with `gcloud auth print-identity-token
+--impersonate-service-account=$SA --audiences=$AUD`, which is the IAM
+Credentials API — absent from the resolver. Verified live BEFORE building:
+`gcloud auth print-identity-token --audiences=...` itself fails with an
+authorized_user ADC ("Invalid account type") — NEITHER gcloud nor Yoru can
+bind an audience to a user ADC; the audience-carrying token only exists via
+iamcredentials:generateIdToken impersonating a service account. This is the
+reviewer's exact claim, proven.
+
+[Session39c] stdlib.cred_google.go: third identity path. GoogleCredConfig
+gains Impersonate (target SA, from GOOGLE_IMPERSONATE_SERVICE_ACCOUNT — the
+variable gcloud's own chain honors) and IAMURL (test override; default
+iamcredentials.googleapis.com/v1). IdentityToken order: poison → allowlist
+→ impersonate (when configured) → refresh mint → metadata. The delegating
+access token uses scope cloud-platform — auth/iam alone is rejected
+invalid_scope for authorized_user refresh (verified live, 2026-09-28).
+generateIdToken body is {audience, includeEmail:true}; GCP 403s (missing
+roles/iam.serviceAccountTokenCreator) surface their message typed. Allowlist
+applies BEFORE any network call, unchanged. Metadata+Impersonate fails typed:
+there is nothing to delegate FROM.
+
+VERIFIED LIVE against real Google endpoints (2026-09-28): a Yoru `yoru run`
+program minted an identity token for SA
+sa@example-project via the user's own ADC — the same
+operation as the gcloud command, through the governed effect (typed Result,
+opaque Token, manifest, audit). The live test is committed env-gated
+(YORU_LIVE_GOOGLE=1) and passes in 0.5s. `Cred` is now usable for the doc's
+actual workload, not only its plumbing.
 
 - Unicode identifiers (deferred to Phase 1)
 - Multiline string literals (deferred to Phase 1)

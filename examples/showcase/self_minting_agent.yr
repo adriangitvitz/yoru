@@ -34,7 +34,7 @@ agent CuriousAgent {
   }
 }
 
-fn main() {
+fn main() effect [FS] {
   match FS.mkdir("/tmp/yoru_self_mint_demo") {
     Err(e) => println("mkdir: " + e.message)
     _ => {}

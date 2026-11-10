@@ -117,7 +117,7 @@ files under this root":
 ```yoru
 let workspace = "/tmp/sandbox"
 
-fn safe_read(p: String) -> String {
+fn safe_read(p: String) -> String effect [Path, FS] {
   if !Path.is_within(p, workspace) {
     "ERROR: path escapes workspace"
   } else {

@@ -1411,6 +1411,12 @@ func (p *Parser) parseCapabilityDecl() *CapabilityDecl {
 			}
 			decl.Effects = p.parseEffectList()
 		}
+		if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "allow_flow" {
+			if !p.expectPeek(lexer.COLON) {
+				return nil
+			}
+			decl.AllowFlow = p.parseCapabilityRefList()
+		}
 		p.nextToken()
 	}
 

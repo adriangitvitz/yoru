@@ -24,13 +24,13 @@ enum PatchOp {
   Delete(start: Int, end: Int),
 }
 
-fn within_workspace(path: String) -> Bool {
+fn within_workspace(path: String) -> Bool effect [Path] {
   Path.is_within(path, workspace)
 }
 
 // ---- Pure functions over content ------------------------------------------
 
-fn apply_op(content: String, op: PatchOp) -> String {
+fn apply_op(content: String, op: PatchOp) -> String effect [Fuzzy] {
   match op {
     PatchOp.Fuzzy(old_text, new_text, count) => {
       let r = Fuzzy.find_replace(content, old_text, new_text, count)
@@ -164,7 +164,7 @@ agent EditorAgent {
 // string lexer has no \xNN / \0 escape, so we can't write raw bytes
 // inline; base64-decoding into a String is the cleanest workaround.
 // Drop the binary section and `Crypto` drops out of this list.
-fn main() effect [Crypto] {
+fn main() effect [Crypto, FS] {
   // Prepare a workspace and a sample file the agent will edit.
   match FS.mkdir(workspace) {
     Err(e) => println("mkdir failed: " + e.message)

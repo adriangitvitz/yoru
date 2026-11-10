@@ -23,6 +23,13 @@ func InstallAll(interp *interpreter.Interpreter, logWriter io.Writer) {
 	interp.InstallProvider(NewDBProvider(newDBDriverFromEnv()).WithInterp(interp))
 	interp.InstallProvider(NewHTTPProvider())
 	interp.InstallProvider(NewSubprocessProvider())
+	// Cred (AGENT-SUBSTRATE §4.2): Google first. Resolver derived from
+	// GOOGLE_APPLICATION_CREDENTIALS (ADC authorized_user) or the GCE
+	// metadata server. Always installed: on hosts with no credential
+	// source every call fails TYPED (cred_resolver_failed /
+	// cred_resolver_unconfigured), never silently — mirrors the loud-
+	// failure policy of DB_URL.
+	interp.InstallProvider(NewCredProvider(GoogleCredResolverFromEnv()))
 	interp.InstallProvider((&FSProvider{}).WithInterp(interp))
 	interp.InstallProvider(&PathProvider{})
 	interp.InstallProvider(&FuzzyProvider{})

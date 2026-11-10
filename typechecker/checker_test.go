@@ -261,6 +261,55 @@ func TestChecker_UndeclaredEffectUsed(t *testing.T) {
 	checkError(t, `fn fetch(url: String) -> String { HTTP.get(url) }`, "effect 'HTTP' used but not declared")
 }
 
+// ---------------------------------------------------------------------------
+// Cred effect (AGENT-SUBSTRATE §4): credential minting as a narrow effect.
+// ---------------------------------------------------------------------------
+
+func TestChecker_CredEffect_NamespaceRecognized(t *testing.T) {
+	checkOK(t, `fn mint(aud: String) -> String effect [Cred] { Cred.identity_token(aud) }`)
+}
+
+func TestChecker_CredEffect_UndeclaredUse_Errors(t *testing.T) {
+	checkError(t, `fn mint(aud: String) -> String { Cred.identity_token(aud) }`,
+		"effect 'Cred' used but not declared")
+}
+
+func TestChecker_CredEffect_ToolDeclaresCred_OK(t *testing.T) {
+	checkOK(t, `
+capability CloudRead { effect: [Cred, HTTP, JSON] }
+
+tool FetchRun {
+	description: "Fetch a run envelope."
+	input { run_id: String }
+	output: String
+	capability: [.CloudRead]
+	effect: [Cred, HTTP, JSON]
+	fn run(self, i: FetchRun.Input) -> String {
+		let tok = Cred.identity_token("https://svc.example.run.app")?
+		let resp = HTTP.get("https://svc.example.run.app/runs/" + i.run_id, Map.of("Authorization", "Bearer " + tok))
+		JSON.decode(resp.body, "RunEnvelope")
+	}
+}`)
+}
+
+func TestChecker_CredEffect_AgentToolEffectMismatch_Errors(t *testing.T) {
+	checkError(t, `
+tool FetchRun {
+	description: "d"
+	input { run_id: String }
+	output: String
+	effect: [HTTP]
+	fn run(self, i: FetchRun.Input) -> String {
+		let tok = Cred.identity_token("https://svc.example.run.app")?
+		HTTP.get("https://svc.example.run.app/runs/" + i.run_id, Map.of("Authorization", "Bearer " + tok)).body
+	}
+}
+agent A {
+	model: "m"
+	tools: [FetchRun]
+	effect: [HTTP]
+}`, "effect 'Cred' used but not declared")
+}
 func TestChecker_EffectPropagatesFromCallee(t *testing.T) {
 	checkOK(t, `
 fn fetch(url: String) -> String effect [HTTP] { HTTP.get(url) }
@@ -578,6 +627,246 @@ tool T {
 	effect: [DB]
 	fn run(self, i: T.Input) -> String effect [HTTP] { DB.query("x") }
 }`, "tool 'T' run effect set differs from declared")
+}
+
+func TestChecker_Agent_UngovernedToolBodyEffectNotDeclared_Errors(t *testing.T) {
+	checkError(t, `
+tool Peek {
+	description: "d"
+	input { url: String }
+	output: String
+	fn run(self, i: Peek.Input) -> String { HTTP.get(i.url) }
+}
+agent A {
+	model: "m"
+	tools: [Peek]
+	effect: [JSON]
+}`, "agent 'A': tool 'Peek' requires effect 'HTTP' not declared by the agent")
+}
+
+func TestChecker_Agent_UngovernedToolBodyEffectDeclared_Passes(t *testing.T) {
+	checkOK(t, `
+tool Peek {
+	description: "d"
+	input { url: String }
+	output: String
+	fn run(self, i: Peek.Input) -> String { HTTP.get(i.url) }
+}
+agent A {
+	model: "m"
+	tools: [Peek]
+	effect: [HTTP]
+}`)
+}
+
+func TestChecker_Agent_UngovernedToolHandledEffect_NotRequired(t *testing.T) {
+	checkOK(t, `
+tool Peek {
+	description: "d"
+	input { url: String }
+	output: String
+	fn run(self, i: Peek.Input) -> String {
+		handle(HTTP) { using: MockHTTP.new() } in { HTTP.get(i.url) }
+	}
+}
+agent A {
+	model: "m"
+	tools: [Peek]
+	effect: [JSON]
+}`)
+}
+
+func TestChecker_UngovernedToolBodyTypeErrors_StayUnreported(t *testing.T) {
+	checkOK(t, `
+tool Loose {
+	description: "d"
+	input { url: String }
+	output: String
+	fn run(self, i: Loose.Input) -> String {
+		let x: Int = "s"
+		HTTP.get(i.url)
+	}
+}
+agent A {
+	model: "m"
+	tools: [Loose]
+	effect: [HTTP]
+}`)
+}
+
+func TestChecker_Capability_UnknownFlowLabel_Errors(t *testing.T) {
+	checkError(t, `capability Publish { effect: [HTTP], allow_flow: [.secret] }`,
+		"capability 'Publish': unknown flow label 'secret'")
+}
+
+func TestChecker_Capability_KnownFlowLabels_Pass(t *testing.T) {
+	checkOK(t, `capability Publish { effect: [HTTP], allow_flow: [.untrusted, .private] }`)
+}
+
+func TestChecker_LabelEffect_UndeclaredUse_Errors(t *testing.T) {
+	checkError(t, `
+tool Relay {
+	description: "d"
+	input { s: String }
+	output: String
+	effect: [HTTP]
+	fn run(self, i: Relay.Input) -> String { HTTP.post("x", Label.endorse(i.s, "checked")) }
+}`, "tool 'Relay' run: effect 'Label' used but not declared")
+}
+
+func TestChecker_LabelEffect_Declared_Passes(t *testing.T) {
+	checkOK(t, `
+tool Relay {
+	description: "d"
+	input { s: String }
+	output: String
+	effect: [HTTP, Label]
+	fn run(self, i: Relay.Input) -> String { HTTP.post("x", Label.endorse(i.s, "checked")) }
+}`)
+}
+
+const trifectaTools = `
+tool Lookup {
+	description: "d"
+	input { q: String }
+	output: String
+	effect: [DB]
+	fn run(self, i: Lookup.Input) -> String { DB.query(i.q) }
+}
+tool Fetch {
+	description: "d"
+	input { url: String }
+	output: String
+	effect: [HTTP]
+	fn run(self, i: Fetch.Input) -> String { HTTP.get(i.url) }
+}
+`
+
+func TestChecker_Trifecta_PrivateUntrustedEgressWithoutGate_Errors(t *testing.T) {
+	checkError(t, trifectaTools+`
+agent A {
+	model: "m"
+	tools: [Lookup, Fetch]
+	effect: [DB, HTTP]
+}`, "agent 'A' combines private data (DB), untrusted input (HTTP) and egress (HTTP) via tool 'Fetch' without an approval gate")
+}
+
+func TestChecker_Trifecta_ApprovalOnEgressTool_Passes(t *testing.T) {
+	checkOK(t, trifectaTools+`
+agent A {
+	model: "m"
+	tools: [Lookup, Fetch]
+	effect: [DB, HTTP]
+	config {
+		approval {
+			on_tools: [Fetch]
+			channel: .cli
+		}
+	}
+}`)
+}
+
+func TestChecker_Trifecta_AllowFlowGrantOnEgressTool_Passes(t *testing.T) {
+	checkOK(t, `
+capability Web { effect: [HTTP], allow_flow: [.private, .untrusted] }
+tool Lookup {
+	description: "d"
+	input { q: String }
+	output: String
+	effect: [DB]
+	fn run(self, i: Lookup.Input) -> String { DB.query(i.q) }
+}
+tool Fetch {
+	description: "d"
+	input { url: String }
+	output: String
+	effect: [HTTP]
+	capability: .Web
+	fn run(self, i: Fetch.Input) -> String { HTTP.get(i.url) }
+}
+agent A {
+	model: "m"
+	tools: [Lookup, Fetch]
+	effect: [DB, HTTP]
+	capability: .Web
+}`)
+}
+
+func TestChecker_Trifecta_TwoLegsWithoutEgress_Passes(t *testing.T) {
+	checkOK(t, `
+tool Lookup {
+	description: "d"
+	input { q: String }
+	output: String
+	effect: [DB]
+	fn run(self, i: Lookup.Input) -> String { DB.query(i.q) }
+}
+tool Save {
+	description: "d"
+	input { s: String }
+	output: String
+	effect: [FS]
+	fn run(self, i: Save.Input) -> String { FS.write("/tmp/x", i.s) }
+}
+agent A {
+	model: "m"
+	tools: [Lookup, Save]
+	effect: [DB, FS]
+}`)
+}
+
+func TestChecker_Trifecta_UngovernedToolCountedByInference_Errors(t *testing.T) {
+	checkError(t, `
+tool Lookup {
+	description: "d"
+	input { q: String }
+	output: String
+	effect: [DB]
+	fn run(self, i: Lookup.Input) -> String { DB.query(i.q) }
+}
+tool Peek {
+	description: "d"
+	input { url: String }
+	output: String
+	fn run(self, i: Peek.Input) -> String { HTTP.get(i.url) }
+}
+agent A {
+	model: "m"
+	tools: [Lookup, Peek]
+	effect: [DB, HTTP]
+}`, "agent 'A' combines private data (DB), untrusted input (HTTP) and egress (HTTP) via tool 'Peek' without an approval gate")
+}
+
+func TestChecker_Trifecta_UngovernedAgent_IsNotChecked(t *testing.T) {
+	checkOK(t, trifectaTools+`
+agent A {
+	model: "m"
+	tools: [Lookup, Fetch]
+}`)
+}
+
+func TestChecker_Trifecta_ReportsEachUngatedEgressTool(t *testing.T) {
+	result := CheckSource(trifectaTools + `
+tool Notify {
+	description: "d"
+	input { s: String }
+	output: String
+	effect: [HTTP]
+	fn run(self, i: Notify.Input) -> String { HTTP.post("x", i.s) }
+}
+agent A {
+	model: "m"
+	tools: [Lookup, Fetch, Notify]
+	effect: [DB, HTTP]
+	config {
+		approval {
+			on_tools: [Fetch]
+			channel: .cli
+		}
+	}
+}`)
+	require.Len(t, result.Errors, 1, "got %v", result.Errors)
+	assert.Equal(t, "agent 'A' combines private data (DB), untrusted input (HTTP) and egress (HTTP) via tool 'Notify' without an approval gate", result.Errors[0])
 }
 
 func TestChecker_Agent_ToolEffectNotDeclared_Errors(t *testing.T) {

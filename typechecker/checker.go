@@ -3,8 +3,10 @@ package typechecker
 import (
 	"fmt"
 	"maps"
+	"sort"
 	"strings"
 
+	"github.com/adriangitvitz/yoru/flow"
 	"github.com/adriangitvitz/yoru/lexer"
 	"github.com/adriangitvitz/yoru/parser"
 )
@@ -89,8 +91,8 @@ type Checker struct {
 	// preludeOwned marks type names inherited from the multi-file prelude
 	// (CheckMultiFile): the file re-declaring its own echoed name is not a
 	// collision. Empty in single-file checks.
-	preludeOwned map[string]bool
-	bodyHasReturn      bool
+	preludeOwned  map[string]bool
+	bodyHasReturn bool
 
 	// Known effect namespaces — per-Checker so concurrent type checks
 	// (e.g., per-HTTP-request) don't race on a global map.
@@ -104,7 +106,8 @@ func defaultKnownEffects() map[string]bool {
 		"HTTP": true, "DB": true, "IO": true, "LLM": true, "Log": true,
 		"Agent": true, "Stream": true, "Spawn": true, "Metric": true, "Clock": true,
 		"Crypto": true, "Time": true, "JSON": true, "Redis": true, "Rabbit": true, "SQS": true, "Kafka": true,
-		"Subprocess": true, "Checkpoint": true,
+		"Subprocess": true, "Checkpoint": true, "Cred": true, "Label": true,
+		"FS": true, "Path": true, "Fuzzy": true, "Diff": true,
 	}
 }
 
@@ -222,6 +225,11 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 		case *parser.CapabilityDecl:
 			// Permission-capability grant: name -> effects it authorizes.
 			c.globalCapabilities[s.Name] = s
+			for _, l := range s.AllowFlow {
+				if l != "untrusted" && l != "private" {
+					c.addError(fmt.Sprintf("capability '%s': unknown flow label '%s'", s.Name, l))
+				}
+			}
 		case *parser.EffectDecl:
 			c.knownEffects[s.Name] = true
 		case *parser.ExportStatement:
@@ -434,9 +442,10 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 // scope and checks its recorded effects against `declared` using ef. It does
 // NOT enforce the fn's own effect suffix or its return type — the governing
 // construct owns the declared set.
-func (c *Checker) checkGovernedFnBody(fn *parser.FnDecl, declared []string, ef effectErrors) {
+func (c *Checker) checkGovernedFnBody(fn *parser.FnDecl, declared []string, ef effectErrors) map[string]bool {
+	used := map[string]bool{}
 	if fn == nil || fn.Body == nil {
-		return
+		return used
 	}
 	c.pushScope()
 	defer c.popScope()
@@ -463,7 +472,28 @@ func (c *Checker) checkGovernedFnBody(fn *parser.FnDecl, declared []string, ef e
 	c.inEffectScope(func() {
 		c.checkBlock(fn.Body)
 		c.checkEffectsFormatted(declared, ef)
+		for e := range c.usedEffects {
+			used[e] = true
+		}
 	})
+	return used
+}
+
+func (c *Checker) toolEffects(decl *parser.ToolDecl) []string {
+	if len(decl.Effects) > 0 {
+		return decl.Effects
+	}
+	reported := len(c.errors)
+	used := c.checkGovernedFnBody(decl.RunFn, nil, effectErrors{
+		undeclared: func(string) string { return "" },
+	})
+	c.errors = c.errors[:reported]
+	effects := make([]string, 0, len(used))
+	for e := range used {
+		effects = append(effects, e)
+	}
+	sort.Strings(effects)
+	return effects
 }
 
 // effectsUsedByExpr records the effects an expression performs (walking a
@@ -535,6 +565,7 @@ func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 	if len(decl.Effects) == 0 {
 		return // ungoverned agent
 	}
+	defer c.checkTrifecta(decl)
 	declaredSet := make(map[string]bool, len(decl.Effects))
 	for _, e := range decl.Effects {
 		declaredSet[e] = true
@@ -544,7 +575,7 @@ func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 		if !ok {
 			continue // unknown tool reference — not this check's concern
 		}
-		for _, eff := range tool.Effects {
+		for _, eff := range c.toolEffects(tool) {
 			if !declaredSet[eff] {
 				c.addError(fmt.Sprintf("agent '%s': tool '%s' requires effect '%s' not declared by the agent",
 					decl.Name, toolName, eff))
@@ -1355,4 +1386,71 @@ func capOrDefault(cap string) string {
 		return "ref"
 	}
 	return cap
+}
+
+func KnownEffects() map[string]bool { return defaultKnownEffects() }
+
+func (c *Checker) checkTrifecta(decl *parser.AgentDecl) {
+	gated := map[string]bool{}
+	if decl.Approval != nil {
+		for _, t := range decl.Approval.OnTools {
+			gated[t] = true
+		}
+	}
+	var privateNS, untrustedNS string
+	type egressTool struct{ tool, ns string }
+	var egress []egressTool
+	for _, toolName := range decl.Tools {
+		tool, ok := c.globalTools[toolName]
+		if !ok {
+			continue
+		}
+		effects := append([]string(nil), c.toolEffects(tool)...)
+		sort.Strings(effects)
+		egressNS := ""
+		for _, ns := range effects {
+			sources, sinks := flow.Summary(ns)
+			if sources&flow.Private != 0 && privateNS == "" {
+				privateNS = ns
+			}
+			if sources&flow.Untrusted != 0 && untrustedNS == "" {
+				untrustedNS = ns
+			}
+			if sinks[flow.Egress] && egressNS == "" {
+				egressNS = ns
+			}
+		}
+		if egressNS != "" {
+			egress = append(egress, egressTool{toolName, egressNS})
+		}
+	}
+	if privateNS == "" || untrustedNS == "" {
+		return
+	}
+	for _, e := range egress {
+		if gated[e.tool] || c.toolAllowsFlowOn(c.globalTools[e.tool], e.ns) {
+			continue
+		}
+		c.addError(fmt.Sprintf("agent '%s' combines private data (%s), untrusted input (%s) and egress (%s) via tool '%s' without an approval gate",
+			decl.Name, privateNS, untrustedNS, e.ns, e.tool))
+	}
+}
+
+func (c *Checker) toolAllowsFlowOn(tool *parser.ToolDecl, ns string) bool {
+	caps := tool.Capabilities
+	if len(caps) == 0 && tool.Capability != "" {
+		caps = []string{tool.Capability}
+	}
+	for _, name := range caps {
+		grant, ok := c.globalCapabilities[name]
+		if !ok || len(grant.AllowFlow) == 0 {
+			continue
+		}
+		for _, e := range grant.Effects {
+			if e == ns {
+				return true
+			}
+		}
+	}
+	return false
 }

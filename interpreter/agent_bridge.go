@@ -119,7 +119,8 @@ func (interp *Interpreter) spawnAgentWithCrash(decl *parser.AgentDecl, onCrash f
 		return spawnDeadAgent(decl.Name)
 	}
 
-	ag := interp.buildAgentForDecl(decl)
+	base := interp.inheritingChild(interp.env)
+	ag, flowCtx := base.buildAgentForDecl(decl)
 
 	// Look up (or lazily create) the breaker for this declaration. State
 	// is shared across every spawn of the same decl.
@@ -139,7 +140,7 @@ func (interp *Interpreter) spawnAgentWithCrash(decl *parser.AgentDecl, onCrash f
 
 	// Carry the output-schema metadata onto the ref so runAgent can wrap
 	// the validated JSON reply as a typed <AgentName>.Output ObjectVal.
-	go runAgent(ag, ref, mailbox, done, onCrash, decl.Name, decl.Outputs, breaker, interp)
+	go runAgent(ag, flowCtx, ref, mailbox, done, onCrash, decl.Name, decl.Outputs, breaker, base)
 	return ref
 }
 
@@ -147,7 +148,9 @@ func (interp *Interpreter) spawnAgentWithCrash(decl *parser.AgentDecl, onCrash f
 // by spawnAgentWithCrash (for the long-lived spawn loop) and by the
 // breaker fallback path (for a synchronous depth-1 chat that bypasses
 // the fallback's own breaker by construction).
-func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) *agent.Agent {
+func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Agent, *agentFlowContext) {
+	invoker := interp.agentToolInvoker(decl)
+	flowCtx := &agentFlowContext{}
 	// Build a tool registry from the agent's declared tool references.
 	reg := tool.NewRegistry()
 	for _, toolName := range decl.Tools {
@@ -157,7 +160,7 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) *agent.Agen
 		}
 		name := toolName // capture for closure
 		_ = reg.Register(schema, func(args json.RawMessage) (string, error) {
-			return interp.InvokeToolJSON(name, args)
+			return flowCtx.invoke(invoker, name, args)
 		})
 	}
 
@@ -215,7 +218,7 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) *agent.Agen
 			out = append(out, s)
 			capturedName := name
 			_ = reg.Register(s, func(args json.RawMessage) (string, error) {
-				return interp.InvokeToolJSON(capturedName, args)
+				return flowCtx.invoke(invoker, capturedName, args)
 			})
 		}
 		return out
@@ -243,13 +246,43 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) *agent.Agen
 		},
 	}
 	if decl.Approval != nil {
-		cfg.ApprovalGate = interp.buildApprovalGate(decl)
+		cfg.ApprovalGate = interp.buildApprovalGateFor(decl, flowCtx)
 	}
 	ag := agent.NewAgent(cfg, interp.llmClient, reg)
 	if os.Getenv("YORU_AGENT_DEBUG") != "" {
 		ag.Debug = true
 	}
-	return ag
+	return ag, flowCtx
+}
+
+type agentFlowContext struct {
+	labels   Label
+	endorsed string
+}
+
+func (c *agentFlowContext) invoke(invoker *Interpreter, name string, args json.RawMessage) (string, error) {
+	in := c.labels
+	if c.endorsed == name {
+		in = 0
+		c.endorsed = ""
+	}
+	out, result, err := invoker.InvokeToolJSONLabelled(name, args, in)
+	c.labels |= result
+	return out, err
+}
+
+func (interp *Interpreter) agentToolInvoker(decl *parser.AgentDecl) *Interpreter {
+	invoker := interp.inheritingChild(interp.env)
+	invoker.agentName = decl.Name
+	if !interp.enforceManifest || len(decl.Effects) == 0 {
+		return invoker
+	}
+	allowed, ok := interp.manifestEffects[decl.Name]
+	if !ok {
+		allowed = map[string]bool{}
+	}
+	invoker.constructScope = append(invoker.constructScope, constructFrame{kind: "agent", name: decl.Name, allowedEffects: allowed})
+	return invoker
 }
 
 // buildApprovalGate constructs the ApprovalGate callback for an agent
@@ -259,6 +292,10 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) *agent.Agen
 // Transport errors from the webhook channel are also treated as
 // timeouts so the policy fires.
 func (interp *Interpreter) buildApprovalGate(decl *parser.AgentDecl) func(req agent.ApprovalRequest) agent.ApprovalDecision {
+	return interp.buildApprovalGateFor(decl, nil)
+}
+
+func (interp *Interpreter) buildApprovalGateFor(decl *parser.AgentDecl, flowCtx *agentFlowContext) func(req agent.ApprovalRequest) agent.ApprovalDecision {
 	ap := decl.Approval
 	gatedTools := make(map[string]struct{}, len(ap.OnTools))
 	for _, t := range ap.OnTools {
@@ -281,6 +318,10 @@ func (interp *Interpreter) buildApprovalGate(decl *parser.AgentDecl) func(req ag
 	whenFn := ap.WhenFn
 
 	return func(req agent.ApprovalRequest) agent.ApprovalDecision {
+		if flowCtx != nil {
+			flowCtx.endorsed = ""
+			req.Labels = flowCtx.labels.Names()
+		}
 		// Tool not in on_tools → skip the gate entirely.
 		if _, gated := gatedTools[req.ToolName]; !gated {
 			return agent.ApprovalDecision{Allow: true}
@@ -330,7 +371,11 @@ func (interp *Interpreter) buildApprovalGate(decl *parser.AgentDecl) func(req ag
 			if !d.Allow && strings.HasPrefix(d.Reason, "approval_transport_error") {
 				return interp.recordApproval(decl.Name, req.ToolName, applyTimeoutPolicy(policy, d.Reason), true)
 			}
-			return interp.recordApproval(decl.Name, req.ToolName, d, false)
+			d = interp.recordApproval(decl.Name, req.ToolName, d, false)
+			if d.Allow && flowCtx != nil {
+				flowCtx.endorsed = req.ToolName
+			}
+			return d
 		case <-interp.clock.After(timeout):
 			return interp.recordApproval(decl.Name, req.ToolName, applyTimeoutPolicy(policy, "approval_timeout"), true)
 		}
@@ -447,6 +492,7 @@ func spawnDeadAgent(name string) *ActorRef {
 // the deferred recover so a tool panic still counts as a failure.
 func runAgent(
 	ag *agent.Agent,
+	flowCtx *agentFlowContext,
 	ref *ActorRef,
 	mailbox chan ActorMessage,
 	done chan struct{},
@@ -470,9 +516,16 @@ func runAgent(
 		}
 	}
 
+	var pending chan Value
 	defer func() {
 		r := recover()
 		releaseFailure() // panic counts as a failure
+		if r != nil && pending != nil {
+			select {
+			case pending <- makeErrResult("agent_crashed", fmt.Sprintf("%v", r)):
+			default:
+			}
+		}
 		close(done)
 		if r != nil && onCrash != nil {
 			go onCrash(ref, fmt.Sprintf("%v", r))
@@ -483,11 +536,15 @@ func runAgent(
 		if msg.Method != "chat" || msg.ReplyCh == nil {
 			continue
 		}
+		pending = msg.ReplyCh
 		prompt, _ := msg.Args["prompt"].(*StringVal)
 		var promptStr string
+		var promptLabels Label
 		if prompt != nil {
 			promptStr = prompt.V
+			promptLabels = labelsOf(prompt)
 		}
+		flowCtx.labels = promptLabels
 
 		// Breaker check: if open (or probe in flight), short-circuit or
 		// degrade to fallback before touching the LLM.
@@ -510,7 +567,8 @@ func runAgent(
 				}
 				// Run fallback synchronously — depth-1 cap is by construction
 				// (we bypass the fallback's own breaker / actor machinery).
-				fbAgent := interp.buildAgentForDecl(fbDecl)
+				fbAgent, fbCtx := interp.buildAgentForDecl(fbDecl)
+				fbCtx.labels = promptLabels
 				fbReply, fbErr := fbAgent.Run(promptStr)
 				if fbErr != nil {
 					msg.ReplyCh <- makeErrResult("circuit_open",
@@ -523,7 +581,7 @@ func runAgent(
 						fbVal = obj
 					}
 				}
-				msg.ReplyCh <- makeDegradedValue(fbVal, agentName)
+				msg.ReplyCh <- makeDegradedValue(deepLabel(fbVal, fbCtx.labels), agentName)
 				continue
 			case bdProceed:
 				inflight.held = true
@@ -562,10 +620,10 @@ func runAgent(
 					"agent reply could not be re-tagged as "+agentName+".Output: "+parseErr.Error())
 				continue
 			}
-			msg.ReplyCh <- obj
+			msg.ReplyCh <- deepLabel(obj, flowCtx.labels)
 			continue
 		}
-		msg.ReplyCh <- &StringVal{V: reply}
+		msg.ReplyCh <- withLabels(&StringVal{V: reply}, flowCtx.labels)
 	}
 }
 

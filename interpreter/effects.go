@@ -84,3 +84,5 @@ func (interp *Interpreter) InstallProvider(p EffectProvider) {
 	}
 	interp.effectStack.Push(handler)
 }
+
+func RuntimeEffects() map[string]bool { return defaultRuntimeEffects() }

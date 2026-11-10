@@ -637,6 +637,23 @@ func TestCLI_Run_ShowcaseLLMFileEditor(t *testing.T) {
 	assert.Contains(t, r.stdout, "FS.is_binary -> true")
 }
 
+func TestCLI_Run_ShowcasePromptInjectionBlocked(t *testing.T) {
+	examplesDir := findExamplesDir(t)
+	f := filepath.Join(examplesDir, "showcase", "prompt_injection_blocked.yr")
+	r := runYoru(t, []string{"run", f}, "")
+	require.Equal(t, 0, r.exitCode, "exit %d, stderr: %s", r.exitCode, r.stderr)
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	assert.Equal(t, []string{
+		"=== The injected instructions try to exfiltrate ===",
+		"  customer email to attacker -> BLOCKED (flow_denied): flow denied: private value reached HTTP.post (egress) in tool 'SendMessage'",
+		"  fetched page to attacker -> BLOCKED (flow_denied): flow denied: untrusted value reached HTTP.post (egress) in tool 'SendMessage'",
+		"=== Legitimate flows still work ===",
+		"  trusted status message -> sent: 202 accepted",
+		"  endorsed summary -> sent: 202 accepted",
+		"  mirror under allow_flow -> sent: 202 accepted",
+	}, lines)
+}
+
 // Showcase regression: sqlite_todos drives the Sprint 34 DB stack end to
 // end — DB_URL driver selection, real SQLite file I/O, the tx handle's
 // commit/rollback semantics, and the db_* error taxonomy. The same program

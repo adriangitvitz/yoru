@@ -17,8 +17,6 @@ type ErrorKind struct {
 	Description string
 }
 
-// AgentBridgeErrorKinds lists every error kind produced by the agent
-// bridge and its adjacent runtime machinery. Keep sorted by Kind.
 var AgentBridgeErrorKinds = []ErrorKind{
 	{"agent_crashed", "agent_bridge.runAgent (recovered panic)", true,
 		"The agent goroutine panicked mid-chat, e.g. a tool hard-faulted on a manifest ceiling violation; the pending chat gets this instead of waiting for chat_timeout."},
@@ -58,6 +56,16 @@ var AgentBridgeErrorKinds = []ErrorKind{
 		"No LLM client installed: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY (embedders: Interpreter.SetLLMClient)."},
 	{"loop_detected", "agent_bridge.runAgent (agent budget repeat_limit)", false,
 		"The same tool was requested with identical arguments repeat_limit times in one chat; the repeated call did not run."},
+	{"mcp_import_failed", "interpreter/mcp_import.go (connect)", false,
+		"An mcp_import server could not be started, reached, initialized or listed; no tool from it is exposed."},
+	{"mcp_tool_error", "interpreter/mcp_import.go (invokeImported)", true,
+		"An imported MCP tool returned isError: true; the message is the server's text."},
+	{"mcp_tool_missing", "interpreter/mcp_import.go (connect)", false,
+		"A tool declared in mcp_import is not advertised by the server; the whole server is refused."},
+	{"mcp_tool_pin_mismatch", "interpreter/mcp_import.go (connect)", false,
+		"A declared tool's name, description or input schema no longer matches its pin; the whole server is refused (review with yoru mcp lock --update)."},
+	{"mcp_tool_unpinned", "interpreter/mcp_import.go (connect)", false,
+		"A declared tool has no pin in yoru.mcp.lock or the signed manifest; run yoru mcp lock."},
 	{"mesh_bad_args", "interpreter/mesh.go", false,
 		"<Mesh>.run called with wrong arguments."},
 	{"mesh_internal", "interpreter/mesh.go", true,

@@ -31,7 +31,6 @@ func (interp *Interpreter) spawnActor(decl *parser.ActorDecl, args map[string]Va
 	return interp.spawnSupervisedActor(decl, args, nil)
 }
 
-// spawnSupervisedActor creates an actor with optional crash callback and starts its goroutine.
 func (interp *Interpreter) spawnSupervisedActor(
 	decl *parser.ActorDecl,
 	args map[string]Value,
@@ -39,7 +38,6 @@ func (interp *Interpreter) spawnSupervisedActor(
 ) *ActorRef {
 	state := NewEnvironment()
 
-	// Initialize state fields from defaults
 	for _, sf := range decl.States {
 		if sf.Default != nil {
 			val := interp.evalExpression(sf.Default)
@@ -49,7 +47,6 @@ func (interp *Interpreter) spawnSupervisedActor(
 		}
 	}
 
-	// Override with constructor args
 	for name, val := range args {
 		state.Set(name, val)
 	}
@@ -111,21 +108,12 @@ func (a *Actor) handleMessage(msg ActorMessage) Value {
 	return &NilVal{}
 }
 
-// evalReceive evaluates a receive block body with message args bound.
 func (a *Actor) evalReceive(rb *parser.ReceiveBlock, args map[string]Value) Value {
-	// Create a child interpreter that shares the actor's effect stack.
-	// cloneForChild centralizes field propagation — including the governance
-	// fields (auditTrail, manifestEffects, enforceManifest) a hand-rolled
-	// literal would drop — so effects a receive body performs stay enforced
-	// and audited (governance Items 4-5).
 	child := a.interp.inheritingChild(NewEnclosedEnvironment(a.state))
-	// Register builtins so actors can use min(), len(), etc.
 	child.registerBuiltins()
 
-	// Bind self as a proxy to actor state
 	child.env.Set("self", &actorSelf{state: a.state})
 
-	// Bind message params
 	for _, p := range rb.Params {
 		if val, ok := args[p.Name]; ok {
 			child.env.Set(p.Name, val)

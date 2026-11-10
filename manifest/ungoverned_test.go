@@ -77,3 +77,26 @@ func parseForTest(t *testing.T, src string) *parser.Program {
 	require.Empty(t, p.Errors())
 	return prog
 }
+
+func TestManifest_RecordsImportedMCPToolsAsConstructs(t *testing.T) {
+	m, err := FromSource(`mcp_import Linear { command: ["linear-mcp"] tools { search_issues { effect: [HTTP] } } }`)
+	require.NoError(t, err)
+
+	c := find(m, "tool", "Linear.search_issues")
+	require.NotNil(t, c)
+	assert.Equal(t, []string{"HTTP"}, c.Effects)
+}
+
+func TestManifest_MCPPinsAreSigned(t *testing.T) {
+	m, err := FromSource(`mcp_import Linear { command: ["linear-mcp"] tools { search_issues { effect: [HTTP] } } }`)
+	require.NoError(t, err)
+	m.MCPPins = map[string]map[string]string{"Linear": {"search_issues": "aaaa"}}
+	key, err := NewEphemeralKey()
+	require.NoError(t, err)
+	require.NoError(t, m.Sign(key))
+	require.True(t, m.Verify())
+
+	m.MCPPins["Linear"]["search_issues"] = "bbbb"
+
+	assert.False(t, m.Verify(), "re-pinning after signing must fail verification")
+}

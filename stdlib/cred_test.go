@@ -14,19 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ---------------------------------------------------------------------------
-// Cred Effect Provider (AGENT-SUBSTRATE §4)
-//
-// Cred.identity_token(audience) and Cred.access_token(scopes) mint
-// Result[Token, Error]; Cred.secret(name) mints Result[Secret, Error].
-// Token and Secret are OPAQUE: they carry the credential value but refuse
-// serialization (JSON, checkpoints) and render redacted in Inspect, so a
-// credential cannot leak into a transcript or a checkpoint file. The ONLY
-// sanctioned consumer is HTTP header attachment (Authorization header).
-// ---------------------------------------------------------------------------
-
-// fakeResolver stands in for the cloud credential chain so tests are
-// deterministic and never touch real metadata endpoints.
 type fakeResolver struct {
 	identityTokens map[string]string
 	accessTokens   map[string]string
@@ -57,8 +44,6 @@ func (f *fakeResolver) Secret(name string) (string, *CredError) {
 func newCredInterp(t *testing.T) *interpreter.Interpreter {
 	t.Helper()
 	interp := interpreter.NewInterpreter()
-	// JSON.encode participates in two tests (opacity of Token under
-	// serialization); the real provider is stateless and safe here.
 	interp.InstallProvider(&JSONProvider{Interp: interp})
 	interp.InstallProvider(&CheckpointProvider{})
 	interp.InstallProvider(NewCredProvider(&fakeResolver{
@@ -96,7 +81,6 @@ func Test_Cred_IdentityToken_MintsOpaqueToken(t *testing.T) {
 	res := evalRaw(t, interp, `Cred.identity_token("https://svc.example.run.app")`)
 	tok := unwrapOk(t, res)
 	assert.Equal(t, "Token", tok.Type())
-	// Inspect is the redaction boundary: the raw value must never appear.
 	assert.NotContains(t, tok.Inspect(), "IDTOKEN-123")
 }
 
@@ -139,9 +123,6 @@ func Test_Cred_BadArgs(t *testing.T) {
 }
 
 func Test_Cred_NilResolverFailsLoudNotSilent(t *testing.T) {
-	// A program declaring Cred without deployment config must fail with a
-	// TYPED error naming the missing configuration — never a silent
-	// default credential, per the loud-failure policy (DB_URL precedent).
 	interp := interpreter.NewInterpreter()
 	interp.InstallProvider(NewCredProvider(nil))
 	res := evalRaw(t, interp, `Cred.identity_token("https://svc.example.run.app")`)
@@ -154,8 +135,6 @@ func Test_CredError_ImplementsError(t *testing.T) {
 }
 
 func Test_Cred_ProviderTestHelpers_PropagateTypedErrors(t *testing.T) {
-	// identityTokenForTest/secretForTest must surface resolver failures as
-	// typed CredErrors, not panic — they back the cache tests' assumptions.
 	p := NewCredProvider(&fakeResolver{
 		identityTokens: map[string]string{},
 	})
@@ -168,10 +147,6 @@ func Test_Cred_ProviderTestHelpers_PropagateTypedErrors(t *testing.T) {
 	assert.Equal(t, CredErrSecretNotFound, serr.Kind)
 }
 
-// The sanctioned consumer, end-to-end (review blocker 1): a minted Token
-// attached as a header value must reach the wire as `Authorization:
-// Bearer <tok>` — the ONLY path by which a raw credential value leaves
-// the opaque type.
 func Test_Cred_TokenEndToEndThroughHTTPHeader(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -191,10 +166,6 @@ func Test_Cred_TokenEndToEndThroughHTTPHeader(t *testing.T) {
 	require.NotNil(t, body)
 }
 
-// Review blocker 2: "Bearer " + token fell through evalInfix to a silent
-// Nil (the class of silent no-op this repo prohibits, GAPS Tier 3).
-// Opaque operands must be LOUD — a typed error naming the type — and the
-// error message must not contain the raw value.
 func Test_Cred_TokenConcatIsLoudError(t *testing.T) {
 	interp := newCredInterp(t)
 	res, err := interp.EvalSourceInto(`
@@ -203,8 +174,6 @@ let s = "Bearer " + tok
 s
 `)
 	require.NoError(t, err)
-	// The concat is NOT a runtime panic — it is a LOUD typed error VALUE
-	// (Result.Err), the same shape the repo uses for div_by_zero.
 	require.NotNil(t, res.LastValue)
 	assert.Equal(t, "token_concat_invalid", unwrapErrKind(t, res.LastValue))
 	errEnum := res.LastValue.(*interpreter.EnumVal)
@@ -212,8 +181,6 @@ s
 	assert.NotContains(t, msg, "IDTOKEN-123")
 }
 
-// §4.2: "attached to a request header and COMPARED, nothing else" —
-// equality between two Tokens is sanctioned.
 func Test_Cred_TokenEqualsAndNotEquals(t *testing.T) {
 	interp := newCredInterp(t)
 	res := evalRaw(t, interp, `
@@ -232,16 +199,12 @@ a != b
 	assert.True(t, other.(*interpreter.BoolVal).V)
 }
 
-// Review test-gap: Checkpoint must refuse a TOKEN too (only Secret was
-// covered before the review).
 func Test_Cred_TokenNeverSurvivesCheckpoint(t *testing.T) {
 	interp := newCredInterp(t)
 	res := evalRaw(t, interp, `Checkpoint.save("/tmp/yoru_cred_tok_test.json", Cred.identity_token("https://svc.example.run.app")?)`)
 	assert.Equal(t, "checkpoint_unserializable", unwrapErrKind(t, res))
 }
 
-// Review test-gap: N goroutines minting the same audience produce exactly
-// ONE resolver call — the cache under -race.
 func Test_Cred_ConcurrentMint_SingleResolverCall(t *testing.T) {
 	calls := 0
 	resolver := &countingIdentityResolver{onMint: func() { calls++ }}
@@ -298,8 +261,6 @@ func Test_Cred_SingleFlight_EveryWaiterReceivesLeaderValue(t *testing.T) {
 	assert.Equal(t, 1, calls, "waiters must reuse the leader's mint, not re-mint")
 }
 
-// mint's single-flight failure path: a waiter whose leader fails
-// self-retries and succeeds.
 func Test_Cred_SingleFlight_WaiterRetriesAfterLeaderFails(t *testing.T) {
 	var mu sync.Mutex
 	fail := true
@@ -315,11 +276,9 @@ func Test_Cred_SingleFlight_WaiterRetriesAfterLeaderFails(t *testing.T) {
 	}}
 	p := NewCredProvider(resolver)
 
-	// Leader fails (not cached).
 	_, cerr := p.identityTokenForTest("aud-t")
 	require.NotNil(t, cerr)
 
-	// Next call succeeds and caches.
 	mu.Lock()
 	fail = false
 	mu.Unlock()
@@ -328,7 +287,6 @@ func Test_Cred_SingleFlight_WaiterRetriesAfterLeaderFails(t *testing.T) {
 	assert.NotNil(t, v)
 	assert.GreaterOrEqual(t, calls, 2)
 
-	// Cached now — no further resolver calls.
 	_, cerr3 := p.identityTokenForTest("aud-t")
 	require.Nil(t, cerr3)
 	assert.Equal(t, 2, calls, "third call is a cache hit — resolver untouched")
@@ -357,8 +315,6 @@ func (c *countingIdentityResolver) Secret(string) (string, *CredError) {
 	return "s", nil
 }
 
-// Review test-gap: a FAILED mint must not be cached — a transient failure
-// is retried on the next call.
 func Test_Cred_FailedMintIsNotCached(t *testing.T) {
 	calls := 0
 	resolver := &flakyResolver{onMint: func() { calls++ }}
@@ -369,9 +325,6 @@ func Test_Cred_FailedMintIsNotCached(t *testing.T) {
 	assert.Equal(t, 1, calls)
 }
 
-// Review should-fix: the allowlist is §4.2's "whole value" — the resolver
-// must refuse audiences/scopes/secrets the deployment has not authorized,
-// with the typed kinds, BEFORE any network call.
 func Test_GoogleCred_Allowlist_FailsClosed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("token endpoint must not be reached when the allowlist denies")
@@ -400,7 +353,6 @@ func Test_GoogleCred_Allowlist_FailsClosed(t *testing.T) {
 	require.NotNil(t, cerr3)
 	assert.Equal(t, CredErrSecretNotFound, cerr3.Kind)
 
-	// Authorized reach passes through.
 	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id_token":"OK-TOK"}`))
@@ -418,13 +370,10 @@ func Test_GoogleCred_Allowlist_FailsClosed(t *testing.T) {
 	assert.Equal(t, "OK-TOK", tok)
 }
 
-// ADC present but broken must fail with the CAUSE in the typed error —
-// not the misleading "no resolver configured" (the failedDBDriver
-// precedent: construction failure rides to every call).
 func Test_GoogleCred_BrokenADCCarriesCause(t *testing.T) {
 	dir := t.TempDir()
 	badPath := dir + "/adc.json"
-	require.NoError(t, os.WriteFile(badPath, []byte(`{"type":"authorized_user"}`), 0o600)) // no refresh_token
+	require.NoError(t, os.WriteFile(badPath, []byte(`{"type":"authorized_user"}`), 0o600))
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", badPath)
 	r := GoogleCredResolverFromEnv()
 	require.NotNil(t, r, "FromEnv returns a POISONED resolver, never nil, when ADC was configured")
@@ -435,9 +384,6 @@ func Test_GoogleCred_BrokenADCCarriesCause(t *testing.T) {
 	assert.Contains(t, cerr.Msg, "refresh_token")
 }
 
-// Review should-fix: InstallAll's resolver must be HERMETIC in tests —
-// YORU_TEST_TOKEN_URL / YORU_TEST_METADATA_BASE override the endpoints so
-// the suite never touches oauth2.googleapis.com or metadata.google.internal.
 func Test_GoogleCred_FromEnv_RespectsTestEndpointOverrides(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -459,7 +405,6 @@ func Test_GoogleCred_FromEnv_RespectsTestEndpointOverrides(t *testing.T) {
 	assert.Equal(t, "HERMETIC", tok)
 }
 
-// The metadata path picks up the override too (no ADC configured).
 func Test_GoogleCred_FromEnv_MetadataOverride(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`META-TOK`))
@@ -490,20 +435,14 @@ func (f *flakyResolver) Secret(string) (string, *CredError) {
 }
 
 func Test_Cred_InstallAll_InstallsCredWhenADCEnvPresent(t *testing.T) {
-	// Write a minimal authorized_user ADC file; resolver construction
-	// must succeed (minting would fail on network, but the NAMESPACE
-	// must resolve so the failure is typed, not "unknown effect").
 	adcPath := t.TempDir() + "/adc.json"
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", adcPath)
-	// Hermetic: point the token endpoint at a closed local port so the
-	// mint fails FAST and TYPED, never reaching the real Google endpoint.
 	t.Setenv("YORU_TEST_TOKEN_URL", "http://127.0.0.1:1/token")
 	adc := `{"type":"authorized_user","client_id":"c","client_secret":"s","refresh_token":"r"}`
 	require.NoError(t, os.WriteFile(adcPath, []byte(adc), 0o600))
 
 	interp := interpreter.NewInterpreter()
 	InstallAll(interp, &strings.Builder{})
-	// Resolver exists → mint fails typed (network/auth), never silently.
 	res := evalRaw(t, interp, `Cred.identity_token("https://svc.example.run.app")`)
 	enum := res.(*interpreter.EnumVal)
 	require.Equal(t, "Err", enum.Variant)
@@ -513,8 +452,6 @@ func Test_Cred_InstallAll_InstallsCredWhenADCEnvPresent(t *testing.T) {
 }
 
 func Test_Cred_InstallAll_StillInstallsWithoutADCEnv(t *testing.T) {
-	// No GOOGLE_APPLICATION_CREDENTIALS in env → metadata path → resolver
-	// is still installed (GCE runtime case), identity mints fail typed off-GCE.
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
 	t.Setenv("YORU_TEST_METADATA_BASE", "http://127.0.0.1:1")
 	interp := interpreter.NewInterpreter()
@@ -529,26 +466,19 @@ func Test_Cred_InstallAll_StillInstallsWithoutADCEnv(t *testing.T) {
 func Test_Cred_TokenNeverSurvivesJSONEncode(t *testing.T) {
 	interp := newCredInterp(t)
 	res := evalRaw(t, interp, `JSON.encode(Cred.identity_token("https://svc.example.run.app")?)`)
-	// JSON.encode returns a bare String; opacity here is REDACTION BY
-	// CONSTRUCTION (valueToGo falls through to Inspect), not an error.
 	encoded := res.(*interpreter.StringVal).V
 	assert.NotContains(t, encoded, "IDTOKEN-123")
-	// json.Marshal escapes '<'/'>' — match on the escaped form.
 	assert.Contains(t, encoded, "redacted")
 }
 
 func Test_Cred_SecretNeverSurvivesCheckpoint(t *testing.T) {
 	interp := newCredInterp(t)
-	// Save refuses a Secret outright: the value must not land on disk.
 	res := evalRaw(t, interp, `Checkpoint.save("/tmp/yoru_cred_test_ckpt.json", Cred.secret("middleware/db-password")?)`)
 	assert.Equal(t, "checkpoint_unserializable", unwrapErrKind(t, res))
 }
 
 func Test_Cred_TokenAttachesToHTTPHeader(t *testing.T) {
 	interp := newCredInterp(t)
-	// The one sanctioned consumer: headers accept Token directly. The
-	// provider supplies a fake transport via handle() in a full HTTP test;
-	// here we verify the header-map path accepts a Token value.
 	res := evalRaw(t, interp, `
 let tok = Cred.identity_token("https://svc.example.run.app")?
 Map.of("Authorization", tok)
@@ -562,9 +492,6 @@ Map.of("Authorization", tok)
 
 func Test_Cred_SecretIsNotAHeader(t *testing.T) {
 	interp := newCredInterp(t)
-	// parseHeadersArg rejects Secret: a secret payload is not a header
-	// value, and HTTP is exactly the exfiltration channel the opacity
-	// exists to prevent for secrets.
 	_, hdrErr := parseHeadersArg([]interpreter.Value{
 		mapOf(&interpreter.StringVal{V: "Authorization"}, mustSecret(t, interp)),
 	}, 0)

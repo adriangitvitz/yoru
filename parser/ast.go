@@ -148,19 +148,13 @@ type PipelineStage struct {
 	Expr Expression
 }
 
-// ToolDecl: tool SearchOrders { description: "..." capability: .read_only input { ... } output: T ... }
 type ToolDecl struct {
-	Token        lexer.Token // the TOOL token
-	Name         string
-	Description  string
-	Capability   string   // DEPRECATED single form; element 0 of Capabilities, kept for the runtime gate + schema-gen reads until Item 2c unifies them
-	Capabilities []string // declared permission-capability grant references (`capability: .a` or `[.a, .b]`)
-	Inputs       []Field
-	// Two forms for output:
-	//   output: Type        → OutputType set, Outputs nil  (back-compat)
-	//   output { fields }   → Outputs populated, OutputType "" (structured)
-	// When Outputs is non-empty the runtime validates the fn's return shape
-	// against it and the schema layer emits an outputSchema in tools/list.
+	Token            lexer.Token
+	Name             string
+	Description      string
+	Capability       string
+	Capabilities     []string
+	Inputs           []Field
 	OutputType       string
 	Outputs          []Field
 	Effects          []string
@@ -168,27 +162,22 @@ type ToolDecl struct {
 	Ungoverned       bool
 	UngovernedReason string
 	Minted           bool
+	ImportedFrom     string
+	RemoteName       string
+	Returns          []string
+	ImportSink       string
 	RunFn            *FnDecl
 }
 
 func (t *ToolDecl) statementNode()       {}
 func (t *ToolDecl) TokenLiteral() string { return t.Token.Literal }
 
-// AgentDecl: agent MyAgent { model: "..." system: "..." tools: [T1, T2] config { ... } }
-//
-// Outputs is optional. When non-empty, the agent's chat replies must
-// parse as JSON matching the schema; the runtime validates and re-tags
-// the result as <Name>.Output. RetryInvalidOutput controls how many
-// times the agent self-corrects (0 → use AgentConfig default, 2).
-//
-// Circuit is optional. When non-nil, the orchestrator wraps every
-// .chat() call with an Acquire/Release breaker check; see CircuitConfig.
 type AgentDecl struct {
-	Token                  lexer.Token // the AGENT token
+	Token                  lexer.Token
 	Name                   string
 	Model                  string
 	System                 string
-	Tools                  []string // tool name references
+	Tools                  []string
 	MaxTurns               int
 	MaxTokens              int
 	DeprecatedBudgetTokens bool
@@ -198,8 +187,8 @@ type AgentDecl struct {
 	RetryInvalidOutput     int
 	Circuit                *CircuitConfig
 	Approval               *ApprovalConfig
-	Effects                []string // declared governed effects (`effect: [...]`)
-	Capabilities           []string // declared permission-capability grant references
+	Effects                []string
+	Capabilities           []string
 }
 
 // ApprovalConfig captures an agent's `config { approval { ... } }` block
@@ -219,19 +208,6 @@ type ApprovalConfig struct {
 	WebhookURL      string     // populated when Channel == "webhook"
 }
 
-// CircuitConfig captures an agent's `config { circuit { ... } }` block.
-//
-// Threshold is the number of consecutive failures that opens the
-// breaker (must be ≥ 1). CooldownMs is the wall-clock interval that
-// must elapse in the open state before a single probe is allowed
-// (canonical milliseconds, parsed from a DURATION_LIT).
-//
-// Exactly one of FallbackAgent / FallbackCached is set, or neither.
-// When neither is set, the open state surfaces
-// Result.Err{kind: "circuit_open"} to the caller. When FallbackAgent
-// names a sibling agent, .chat() routes there and the success result
-// is wrapped as a Degraded ObjectVal. FallbackCached stores a literal
-// string returned directly while the breaker is open.
 type BudgetConfig struct {
 	Tokens        int64
 	USD           float64
@@ -349,19 +325,12 @@ type MiddlewareRef struct {
 func (s *ServiceDecl) statementNode()       {}
 func (s *ServiceDecl) TokenLiteral() string { return s.Token.Literal }
 
-// MeshDecl: mesh Briefing { pipeline: [A, B, C], on_error: .retry(max: 2) }
-//
-// Top-level declaration (Session 32). Composes multiple agent decls
-// into a sequential pipeline. `MeshName.run(prompt)` invokes each stage
-// in order, auto-stringifying the prior stage's output as the next
-// stage's chat prompt. Circuit breakers and approval gates on the
-// underlying agents continue to work — the mesh just wires.
 type MeshDecl struct {
-	Token             lexer.Token // the MESH token
+	Token             lexer.Token
 	Name              string
-	Pipeline          []string // ordered list of agent names
-	OnErrorPolicy     string   // "fail_fast" (default) | "retry"
-	OnErrorMaxRetries int      // 0 unless OnErrorPolicy == "retry"
+	Pipeline          []string
+	OnErrorPolicy     string
+	OnErrorMaxRetries int
 	Budget            *BudgetConfig
 }
 
@@ -448,15 +417,10 @@ type EffectDecl struct {
 func (e *EffectDecl) statementNode()       {}
 func (e *EffectDecl) TokenLiteral() string { return e.Token.Literal }
 
-// CapabilityDecl: `capability <Name> { effect: [...] }` — a top-level
-// permission-capability grant (Session 35, governance Item 2a). Binds a
-// perm-cap name to the effect set it authorizes. Referenced by
-// tools/agents via `capability: .<Name>`. `capability` is a contextual
-// IDENT, not a reserved keyword.
 type CapabilityDecl struct {
-	Token     lexer.Token // the `capability` IDENT token
+	Token     lexer.Token
 	Name      string
-	Effects   []string // effects this grant authorizes
+	Effects   []string
 	AllowFlow []string
 }
 
@@ -929,3 +893,23 @@ func ParseEvalStep(e Expression) (EvalStep, bool) {
 	}
 	return EvalStep{}, false
 }
+
+type MCPImportDecl struct {
+	Token   lexer.Token
+	Name    string
+	Command []string
+	URL     string
+	Auth    Expression
+	Tools   []MCPImportTool
+}
+
+type MCPImportTool struct {
+	Name            string
+	Effects         []string
+	EffectsDeclared bool
+	Returns         []string
+	Sink            string
+}
+
+func (m *MCPImportDecl) statementNode()       {}
+func (m *MCPImportDecl) TokenLiteral() string { return m.Token.Literal }

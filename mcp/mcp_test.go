@@ -722,7 +722,6 @@ func TestBuild_MCPBinary_Compiles(t *testing.T) {
 	root := findYoruRoot(t)
 	yoruBin := buildYoruCLI(t, root)
 
-	// Write a minimal .yr source
 	srcDir := t.TempDir()
 	srcFile := filepath.Join(srcDir, "math.yr")
 	yoruSrc := `tool Add {
@@ -753,7 +752,6 @@ mcp MathServer {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "yoru build failed: %s", string(out))
 
-	// Verify binary exists and is executable
 	info, err := os.Stat(outBin)
 	require.NoError(t, err)
 	assert.True(t, info.Mode().IsRegular())
@@ -947,7 +945,6 @@ mcp MathServer {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "yoru build failed: %s", string(out))
 
-	// Run the binary and send initialize request
 	mcpCmd := exec.Command(outBin)
 	stdin, err := mcpCmd.StdinPipe()
 	require.NoError(t, err)
@@ -955,12 +952,10 @@ mcp MathServer {
 	require.NoError(t, err)
 	require.NoError(t, mcpCmd.Start())
 
-	// Send initialize
 	initReq := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}` + "\n"
 	_, err = io.WriteString(stdin, initReq)
 	require.NoError(t, err)
 
-	// Read response
 	scanner := bufio.NewScanner(stdout)
 	require.True(t, scanner.Scan())
 	line := scanner.Text()
@@ -1213,7 +1208,6 @@ mcp EmitServer {
 		_ = mcpCmd.Wait()
 	}()
 
-	// Initialize handshake (server must not emit before initialized).
 	initReq := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}` + "\n"
 	_, err = io.WriteString(stdin, initReq)
 	require.NoError(t, err)
@@ -1222,17 +1216,14 @@ mcp EmitServer {
 	scanner.Buffer(make([]byte, 1<<20), 1<<20)
 	require.True(t, scanner.Scan(), "initialize response")
 
-	// Signal initialized so notifications drain.
 	initNotif := `{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n"
 	_, err = io.WriteString(stdin, initNotif)
 	require.NoError(t, err)
 
-	// Call the tool — the body emits a Heartbeat notification AND returns "ack".
 	toolReq := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"Ping","arguments":{"msg":"hello"}}}` + "\n"
 	_, err = io.WriteString(stdin, toolReq)
 	require.NoError(t, err)
 
-	// Expect TWO frames in some order: a notification + a response.
 	var sawNotif, sawResponse bool
 	for i := 0; i < 2 && scanner.Scan(); i++ {
 		raw := scanner.Text()

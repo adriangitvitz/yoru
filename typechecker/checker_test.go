@@ -261,10 +261,6 @@ func TestChecker_UndeclaredEffectUsed(t *testing.T) {
 	checkError(t, `fn fetch(url: String) -> String { HTTP.get(url) }`, "effect 'HTTP' used but not declared")
 }
 
-// ---------------------------------------------------------------------------
-// Cred effect (AGENT-SUBSTRATE §4): credential minting as a narrow effect.
-// ---------------------------------------------------------------------------
-
 func TestChecker_CredEffect_NamespaceRecognized(t *testing.T) {
 	checkOK(t, `fn mint(aud: String) -> String effect [Cred] { Cred.identity_token(aud) }`)
 }
@@ -1038,6 +1034,65 @@ func TestChecker_Eval_UnknownExpectation_Errors(t *testing.T) {
 func TestChecker_Eval_NeitherScriptNorLive_Errors(t *testing.T) {
 	checkError(t, evalAgentSrc+`eval E { agent: Researcher prompt: "go" expect { trail: .verified } }`,
 		"eval 'E': needs script: [...] or live: true")
+}
+
+func TestChecker_MCPImport_ToolWithoutEffect_Errors(t *testing.T) {
+	checkError(t, `mcp_import Linear { command: ["linear-mcp"] tools { search_issues { returns: .untrusted } } }`,
+		"mcp_import 'Linear': tool 'search_issues' must declare its effects")
+}
+
+func TestChecker_MCPImport_UnknownReturnLabel_Errors(t *testing.T) {
+	checkError(t, `mcp_import Linear { command: ["linear-mcp"] tools { search_issues { effect: [HTTP], returns: .trusted } } }`,
+		"mcp_import 'Linear': tool 'search_issues': unknown label 'trusted'")
+}
+
+func TestChecker_MCPImport_NeedsCommandOrURL(t *testing.T) {
+	checkError(t, `mcp_import Linear { tools { search_issues { effect: [HTTP] } } }`,
+		"mcp_import 'Linear': needs command: [...] or url: \"...\"")
+}
+
+func TestChecker_MCPImport_AuthMustBeACredCall(t *testing.T) {
+	checkError(t, `mcp_import Notes { url: "https://n.example" auth: "hunter2" tools { append { effect: [HTTP] } } }`,
+		"mcp_import 'Notes': auth must be a Cred call")
+}
+
+func TestChecker_MCPImport_AuthRequiresURL(t *testing.T) {
+	checkError(t, `mcp_import Notes { command: ["notes"] auth: Cred.secret("t") tools { append { effect: [HTTP] } } }`,
+		"mcp_import 'Notes': auth requires url")
+}
+
+func TestChecker_MCPImport_UnknownSink_Errors(t *testing.T) {
+	checkError(t, `mcp_import Notes { command: ["notes"] tools { append { effect: [HTTP], sink: .print } } }`,
+		"mcp_import 'Notes': tool 'append': unknown sink 'print'")
+}
+
+func TestChecker_MCPImport_ImportedToolCountsForAgentContainment(t *testing.T) {
+	checkError(t, `
+mcp_import Linear { command: ["linear-mcp"] tools { search_issues { effect: [HTTP] } } }
+agent A {
+	model: "m"
+	system: "s"
+	tools: [Linear.search_issues]
+	effect: [JSON]
+}`, "agent 'A': tool 'Linear.search_issues' requires effect 'HTTP' not declared by the agent")
+}
+
+func TestChecker_MCPImport_ImportedToolCountsForTheTrifecta(t *testing.T) {
+	checkError(t, `
+mcp_import Linear { command: ["linear-mcp"] tools { create_issue { effect: [HTTP] } } }
+tool Lookup {
+	description: "d"
+	input { q: String }
+	output: String
+	effect: [DB]
+	fn run(self, i: Lookup.Input) -> String { DB.query(i.q) }
+}
+agent A {
+	model: "m"
+	system: "s"
+	tools: [Lookup, Linear.create_issue]
+	effect: [DB, HTTP]
+}`, "agent 'A' combines private data (DB), untrusted input (HTTP) and egress (HTTP) via tool 'Linear.create_issue' without an approval gate")
 }
 
 func TestChecker_Agent_ToolEffectNotDeclared_Errors(t *testing.T) {

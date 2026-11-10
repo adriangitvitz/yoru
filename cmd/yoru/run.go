@@ -110,7 +110,6 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 	}
 	src := string(data)
 
-	// Lex + Parse
 	l := lexer.New(src)
 	p := parser.New(l)
 	prog := p.ParseProgram()
@@ -128,9 +127,6 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		return 2
 	}
 
-	// Catch runtime panics. When the interpreter knows the source position
-	// of the failing statement, render file:line:col plus a source snippet;
-	// otherwise fall back to the plain `file: value` form.
 	var interp *interpreter.Interpreter
 	defer func() {
 		if r := recover(); r != nil {
@@ -139,7 +135,6 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		}
 	}()
 
-	// Evaluate
 	interp = interpreter.NewInterpreter()
 	stdlib.InstallAll(interp, os.Stderr)
 	if code := installLLMClient(interp); code != 0 {
@@ -147,18 +142,12 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 	}
 	interp.SetScriptArgs(scriptArgs)
 
-	// Governance audit trail (Item 4). Opt-in via YORU_AUDIT — records every
-	// governed tool action (allow/deny) and approval outcome, written out on
-	// exit. The env value (when not a bare flag) becomes the correlation id.
 	if v := os.Getenv("YORU_AUDIT"); v != "" {
 		corr := v
 		if corr == "1" || corr == "true" {
 			corr = "cli"
 		}
 		trail := audit.New(corr)
-		// Stream entries to YORU_AUDIT_FILE (JSONL + fsync per entry) so a
-		// crashed run keeps its trail; the exit-time writer below only
-		// handles the stderr-summary path and legacy verification.
 		if path := os.Getenv("YORU_AUDIT_FILE"); path != "" {
 			f, err := os.Create(path)
 			if err != nil {
@@ -187,13 +176,9 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		return code
 	}
 
-	// Start declared trigger goroutines (Session 30). Must happen after
-	// EvalProgram has collected declarations and before any emit fires
-	// from main() or the service loop.
 	interp.StartTriggers()
 	defer interp.StopTriggers()
 
-	// Auto-call main() if it exists
 	if hasFnMain(prog) {
 		mainL := lexer.New("main()")
 		mainP := parser.New(mainL)
@@ -201,7 +186,6 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		_, _ = interp.EvalProgram(mainProg)
 	}
 
-	// Auto-start HTTP server if a service declaration is present
 	serviceDecls := interp.GetServiceDecls()
 	if len(serviceDecls) > 0 {
 		var decl *parser.ServiceDecl
@@ -316,12 +300,6 @@ func typecheckProgram(filename string, prog *parser.Program) []string {
 }
 
 func loadProgram(interp *interpreter.Interpreter, filename string, prog *parser.Program) int {
-	// Bind the governance manifest (Item 5): the runtime enforces that each
-	// governed construct performs only its declared effects — a divergence is
-	// a hard fault. Bound BEFORE anything evaluates in BOTH modes:
-	// single-file from the entry AST; multi-file from all transitive import
-	// ASTs (close-governance-bypasses) so top-level tool calls in imports
-	// are governed too.
 	if hasImports(prog) {
 		interp0 := interpreter.NewInterpreter()
 		interp0.SetFileReader(&osFileReader{})
@@ -336,11 +314,9 @@ func loadProgram(interp *interpreter.Interpreter, filename string, prog *parser.
 		interp.BindManifest(manifest.FromProgram(prog))
 	}
 
-	// Set up import system
 	interp.SetBaseDir(filepath.Dir(absPath(filename)))
 	interp.SetFileReader(&osFileReader{})
 
-	// Process imports if present
 	if hasImports(prog) {
 		if err := interp.ProcessImports(prog); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: import error: %s\n", filename, err)

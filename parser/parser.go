@@ -236,12 +236,10 @@ func (p *Parser) parseStatement() Statement {
 	case lexer.RETURN:
 		return p.parseReturnStatement()
 	case lexer.BREAK:
-		// Leave curToken AT `break`; the enclosing block's loop will advance.
 		return &BreakStatement{Token: p.curToken}
 	case lexer.CONTINUE:
 		return &ContinueStatement{Token: p.curToken}
 	case lexer.FN:
-		// fn as declaration (named) vs expression (lambda) — check peek for IDENT
 		if p.peekTokenIs(lexer.IDENT) {
 			return p.parseFnDecl()
 		}
@@ -265,7 +263,6 @@ func (p *Parser) parseStatement() Statement {
 	case lexer.SERVICE:
 		return p.parseServiceDecl()
 	case lexer.EFFECT:
-		// effect Name { ... } — custom effect declaration
 		if p.peekTokenIs(lexer.IDENT) {
 			return p.parseEffectDecl()
 		}
@@ -281,24 +278,12 @@ func (p *Parser) parseStatement() Statement {
 	case lexer.EXPORT:
 		return p.parseExportStatement()
 	case lexer.EMIT:
-		// `emit TriggerName({...})` statement form (Session 30). The
-		// expression-statement fallback used to pick `emit` up as an
-		// identifier via parseKeywordAsIdentifier — now that we're
-		// claiming the keyword, that fallback is unreachable for emit.
 		return p.parseEmitStatement()
 	default:
-		// Contextual identifier: `trigger TriggerName { ... }` at top
-		// level. `trigger` is NOT a reserved keyword to avoid breaking
-		// any user code that uses it as a variable name; we recognize
-		// it only when followed by an identifier and `{`.
 		if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "trigger" &&
 			p.peekTokenIs(lexer.IDENT) {
 			return p.parseTriggerDecl()
 		}
-		// `capability <Name> { effect: [...] }` — a permission-capability
-		// grant (Session 35). Contextual, same guard as `trigger`: only a
-		// declaration when followed by an identifier name, so a variable
-		// named `capability` is unaffected.
 		if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "capability" &&
 			p.peekTokenIs(lexer.IDENT) {
 			return p.parseCapabilityDecl()
@@ -306,6 +291,10 @@ func (p *Parser) parseStatement() Statement {
 		if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "eval" &&
 			p.peekTokenIs(lexer.IDENT) {
 			return p.parseEvalDecl()
+		}
+		if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "mcp_import" &&
+			p.peekTokenIs(lexer.IDENT) {
+			return p.parseMCPImportDecl()
 		}
 		return p.parseExpressionStatement()
 	}
@@ -1392,9 +1381,6 @@ func (p *Parser) parseEffectList() []string {
 	return effects
 }
 
-// parseCapabilityDecl parses a top-level `capability <Name> { effect: [...] }`
-// permission-capability grant (Session 35, governance Item 2a). Called with
-// the current token on the `capability` IDENT.
 func (p *Parser) parseCapabilityDecl() *CapabilityDecl {
 	decl := &CapabilityDecl{Token: p.curToken}
 
@@ -1625,8 +1611,6 @@ func (p *Parser) parseToolDecl() *ToolDecl {
 			}
 			decl.Capabilities = p.parseCapabilityRefList()
 			if len(decl.Capabilities) > 0 {
-				// Keep the single-string field populated so the runtime
-				// gate + schema-gen reads keep working until Item 2c.
 				decl.Capability = decl.Capabilities[0]
 			}
 
@@ -1637,10 +1621,8 @@ func (p *Parser) parseToolDecl() *ToolDecl {
 			decl.Inputs = p.parseFieldList()
 
 		case p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "output":
-			// Two forms — `output: Type` (back-compat) and `output { fields }`
-			// (structured, mirrors `input { ... }`).
 			if p.peekTokenIs(lexer.LBRACE) {
-				p.nextToken() // consume '{'
+				p.nextToken()
 				decl.Outputs = p.parseFieldList()
 			} else {
 				if !p.expectPeek(lexer.COLON) {
@@ -1690,7 +1672,6 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 		return nil
 	}
 
-	// Defaults
 	decl.MaxTurns = 10
 	decl.Temperature = 0.0
 
@@ -1725,7 +1706,14 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 			p.nextToken()
 			for !p.curTokenIs(lexer.RBRACKET) && !p.curTokenIs(lexer.EOF) {
 				if p.curTokenIs(lexer.IDENT) || p.curTokenIs(lexer.TOOL) {
-					decl.Tools = append(decl.Tools, p.curToken.Literal)
+					name := p.curToken.Literal
+					if p.peekTokenIs(lexer.DOT) {
+						p.nextToken()
+						if p.expectPeek(lexer.IDENT) {
+							name += "." + p.curToken.Literal
+						}
+					}
+					decl.Tools = append(decl.Tools, name)
 				}
 				p.nextToken()
 				if p.curTokenIs(lexer.COMMA) {
@@ -1746,8 +1734,6 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 			decl.Capabilities = p.parseCapabilityRefList()
 
 		case p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "output":
-			// Agents only have the structured block form (no type-expr
-			// back-compat to worry about — agents never had typed outputs).
 			if !p.expectPeek(lexer.LBRACE) {
 				return nil
 			}
@@ -1761,10 +1747,8 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 			for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 				key := p.curToken.Literal
 
-				// Sub-block: `circuit { threshold: ..., cooldown: ..., fallback: ... }`.
-				// Distinguished by an LBRACE peek where other keys peek COLON.
 				if key == "circuit" && p.peekTokenIs(lexer.LBRACE) {
-					p.nextToken() // move to LBRACE
+					p.nextToken()
 					cc := p.parseCircuitBlock()
 					if cc == nil {
 						return nil
@@ -1791,9 +1775,8 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 					continue
 				}
 
-				// Sub-block: `approval { on_tools: [...], channel: .cli, ... }` (Session 31).
 				if key == "approval" && p.peekTokenIs(lexer.LBRACE) {
-					p.nextToken() // move to LBRACE
+					p.nextToken()
 					ac := p.parseApprovalBlock()
 					if ac == nil {
 						return nil
@@ -1956,18 +1939,6 @@ func (p *Parser) parseCircuitBlock() *CircuitConfig {
 	return cc
 }
 
-// parseApprovalBlock parses the `approval { ... }` sub-block of an agent
-// `config` block (Session 31). Strict like parseCircuitBlock:
-//
-//   - on_tools: REQUIRED, non-empty list of tool identifiers
-//   - channel: REQUIRED, .cli | .program | .webhook("url")
-//   - when: optional fn(args) => Bool
-//   - timeout: optional DURATION_LIT, defaults to 5m
-//   - on_timeout: optional .deny (default) | .approve
-//
-// Unknown keys → parse error. Missing required keys → parse error.
-//
-// Precondition: curToken is LBRACE. Postcondition: curToken is RBRACE.
 func (p *Parser) parseBudgetBlock() *BudgetConfig {
 	bc := &BudgetConfig{Scope: "chat", RepeatLimit: 3}
 	fail := func(msg string, line, col int) *BudgetConfig {
@@ -2055,13 +2026,13 @@ func (p *Parser) parseBudgetBlock() *BudgetConfig {
 
 func (p *Parser) parseApprovalBlock() *ApprovalConfig {
 	ac := &ApprovalConfig{
-		TimeoutMs:       5 * 60 * 1000, // 5m default
+		TimeoutMs:       5 * 60 * 1000,
 		OnTimeoutPolicy: "deny",
 	}
 	seenOnTools := false
 	seenChannel := false
 
-	p.nextToken() // step past LBRACE
+	p.nextToken()
 	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 		if !p.curTokenIs(lexer.IDENT) {
 			p.errors = append(p.errors,
@@ -2084,7 +2055,14 @@ func (p *Parser) parseApprovalBlock() *ApprovalConfig {
 			p.nextToken()
 			for !p.curTokenIs(lexer.RBRACKET) && !p.curTokenIs(lexer.EOF) {
 				if p.curTokenIs(lexer.IDENT) || p.curTokenIs(lexer.TOOL) {
-					ac.OnTools = append(ac.OnTools, p.curToken.Literal)
+					name := p.curToken.Literal
+					if p.peekTokenIs(lexer.DOT) {
+						p.nextToken()
+						if p.expectPeek(lexer.IDENT) {
+							name += "." + p.curToken.Literal
+						}
+					}
+					ac.OnTools = append(ac.OnTools, name)
 				}
 				p.nextToken()
 				if p.curTokenIs(lexer.COMMA) {
@@ -2510,18 +2488,6 @@ func (p *Parser) parseEmitStatement() *EmitStatement {
 
 const meshMaxStages = 16
 
-// parseMeshDecl parses `mesh Name { pipeline: [A, B, ...], on_error: ... }`
-// (Session 32). Strict like the other v1 Session blocks:
-//
-//   - `pipeline:` REQUIRED, non-empty list of agent identifiers.
-//   - Empty pipeline → parse error.
-//   - >16 stages → parse error (soft cap to catch typo'd commas).
-//   - `on_error:` OPTIONAL: `.fail_fast` (default) | `.retry(max: N)`.
-//   - Unknown keys → parse error.
-//
-// Note: `pipeline` is a reserved keyword (PipelineDecl is the existing
-// stream-DSL form). When used as a field name inside a mesh block, the
-// token type is PIPELINE, not IDENT — we accept both.
 func (p *Parser) parseMeshDecl() *MeshDecl {
 	decl := &MeshDecl{Token: p.curToken, OnErrorPolicy: "fail_fast"}
 
@@ -2537,7 +2503,6 @@ func (p *Parser) parseMeshDecl() *MeshDecl {
 	seenPipeline := false
 	p.nextToken()
 	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
-		// Accept IDENT or the reserved PIPELINE token as the key.
 		isKey := p.curTokenIs(lexer.IDENT) || p.curTokenIs(lexer.PIPELINE)
 		if !isKey {
 			p.errors = append(p.errors,
@@ -2612,7 +2577,6 @@ func (p *Parser) parseMeshDecl() *MeshDecl {
 				decl.OnErrorPolicy = "fail_fast"
 			case "retry":
 				decl.OnErrorPolicy = "retry"
-				// Expect `max: N`.
 				if len(ldot.Args) != 1 || ldot.Args[0].Name != "max" {
 					p.errors = append(p.errors,
 						fmt.Sprintf("mesh on_error .retry requires a `max:` named argument (line %d, col %d)",
@@ -3301,4 +3265,103 @@ func (p *Parser) parseEvalEntries() []EvalEntry {
 		}
 	}
 	return entries
+}
+
+func (p *Parser) parseMCPImportDecl() *MCPImportDecl {
+	decl := &MCPImportDecl{Token: p.curToken}
+	if !p.expectPeek(lexer.IDENT) {
+		return nil
+	}
+	decl.Name = p.curToken.Literal
+	if !p.expectPeek(lexer.LBRACE) {
+		return nil
+	}
+	p.nextToken()
+	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
+		key := p.curToken.Literal
+		line, col := p.curToken.Line, p.curToken.Col
+		if key == "tools" && p.peekTokenIs(lexer.LBRACE) {
+			p.nextToken()
+			p.nextToken()
+			for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
+				tool, ok := p.parseMCPImportTool()
+				if !ok {
+					return nil
+				}
+				decl.Tools = append(decl.Tools, tool)
+				p.nextToken()
+				if p.curTokenIs(lexer.COMMA) {
+					p.nextToken()
+				}
+			}
+			p.nextToken()
+			continue
+		}
+		if !p.expectPeek(lexer.COLON) {
+			return nil
+		}
+		p.nextToken()
+		expr := p.parseExpression(LOWEST)
+		switch key {
+		case "command":
+			if list, ok := expr.(*ListLiteral); ok {
+				for _, el := range list.Elements {
+					if sl, ok := el.(*StringLiteral); ok {
+						decl.Command = append(decl.Command, sl.Value)
+					}
+				}
+			}
+		case "url":
+			if sl, ok := expr.(*StringLiteral); ok {
+				decl.URL = sl.Value
+			}
+		case "auth":
+			decl.Auth = expr
+		default:
+			p.errors = append(p.errors, fmt.Sprintf("unknown mcp_import key %q (line %d, col %d)", key, line, col))
+			return nil
+		}
+		p.nextToken()
+		if p.curTokenIs(lexer.COMMA) {
+			p.nextToken()
+		}
+	}
+	return decl
+}
+
+func (p *Parser) parseMCPImportTool() (MCPImportTool, bool) {
+	tool := MCPImportTool{Name: p.curToken.Literal}
+	if !p.expectPeek(lexer.LBRACE) {
+		return tool, false
+	}
+	p.nextToken()
+	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
+		switch {
+		case p.curTokenIs(lexer.EFFECT):
+			if !p.expectPeek(lexer.COLON) {
+				return tool, false
+			}
+			tool.Effects = p.parseEffectList()
+			tool.EffectsDeclared = true
+		case p.curToken.Literal == "returns":
+			if !p.expectPeek(lexer.COLON) {
+				return tool, false
+			}
+			tool.Returns = p.parseCapabilityRefList()
+		case p.curToken.Literal == "sink":
+			if !p.expectPeek(lexer.COLON) || !p.expectPeek(lexer.DOT) || !p.expectPeek(lexer.IDENT) {
+				return tool, false
+			}
+			tool.Sink = p.curToken.Literal
+		default:
+			p.errors = append(p.errors, fmt.Sprintf("unknown mcp_import tool key %q (line %d, col %d)",
+				p.curToken.Literal, p.curToken.Line, p.curToken.Col))
+			return tool, false
+		}
+		p.nextToken()
+		if p.curTokenIs(lexer.COMMA) {
+			p.nextToken()
+		}
+	}
+	return tool, true
 }

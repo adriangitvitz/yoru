@@ -2446,3 +2446,14 @@ concurrency fragility the reviewer flagged). Residual (MEDIUM, documented): a
 top-level tool call in a MULTI-FILE program runs before the post-import
 manifest bind (`run.go`); no shipped example uses that shape, and main/service
 tool calls (the common shape) run after the bind.
+
+## Session 46 — governed-mcp-client
+
+- [Session46] `mcp_import` is a contextual declaration (like `eval`). The author declares effects, `returns:` labels and `sink:`; nothing the server says about itself is trusted except what was pinned. Tools the server advertises but the declaration omits are never registered.
+- [Session46] imported tools live in `toolDecls` under the qualified name `Import.tool` (with `ImportedFrom`/`RemoteName`), so the capability gate, manifest constructs, agent containment, trifecta check and approval `on_tools` all treat them as ordinary tools. The LLM sees `Import__tool` because provider tool names cannot contain dots; approval requests are mapped back to the qualified name.
+- [Session46] connect is lazy (first spawn of an agent using the import, or first schema request) and memoized per interpreter tree; a failure is memoized too, so a refused server stays refused for the run. Spawn returns the failure as `Result.Err`, before any LLM request.
+- [Session46] the pin is sha256 over canonical JSON of {name, description, inputSchema}; Go's map-key ordering makes property order irrelevant. The lock stores the reviewed description beside the hash so `yoru mcp lock --update` can show a text diff; a plain `yoru mcp lock` refuses to re-pin a changed tool.
+- [Session46] a bound manifest carrying `mcp_pins` wins over `yoru.mcp.lock`: a built binary trusts its signed pins, so re-pinning the lock after the build cannot launder a rug pull. `yoru run` binds a type-derived manifest without pins and reads the lock.
+- [Session46] an imported call is an egress by default (refuses `untrusted` and `private` arguments); `sink: .write` refuses only `untrusted`. The result is always `untrusted`, plus `private` when declared. The call is journaled under the import name, so replay never contacts the server.
+- [Session46] HTTP `auth:` must be a `Cred` call evaluated by the interpreter at connect, so the secret stays an opaque value, is governed like any effect, and is resolved once per connection; it never reaches the trail.
+- [Session46] the stdio server gets `sandboxEnv` (allow-listed variables + empty temp HOME). This is environment isolation, not an OS sandbox; documented in the chapter's limits.

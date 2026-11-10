@@ -18,7 +18,6 @@ func checkCmd(filename string) int {
 
 	var errors []string
 
-	// Lex + Parse
 	l := lexer.New(src)
 	p := parser.New(l)
 	prog := p.ParseProgram()

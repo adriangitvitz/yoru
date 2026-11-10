@@ -11,7 +11,6 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// CheckResult holds the outcome of type checking.
 type CheckResult struct {
 	Errors   []string
 	Warnings []string
@@ -70,7 +69,6 @@ func (s *Scope) localLookup(name string) (*Binding, bool) {
 	return b, ok
 }
 
-// Checker walks the AST and enforces type, capability, and effect rules.
 type Checker struct {
 	globalTypes  map[string]Type
 	globalFns    map[string]*FnType
@@ -79,7 +77,6 @@ type Checker struct {
 	errors       []string
 	warnings     []string
 
-	// Function context
 	currentFnName      string
 	currentFnReturn    Type
 	currentFnEffects   []string
@@ -87,23 +84,16 @@ type Checker struct {
 	handledEffects     map[string]bool
 	insideActor        bool
 	currentActorName   string
-	knownFnEffects     map[string][]string               // fn name -> declared effects
-	globalTools        map[string]*parser.ToolDecl       // tool name -> decl (for agent effect propagation)
+	knownFnEffects     map[string][]string
+	globalTools        map[string]*parser.ToolDecl
 	globalAgents       map[string]*parser.AgentDecl
-	globalCapabilities map[string]*parser.CapabilityDecl // perm-cap grant name -> decl (effects it authorizes)
-	// preludeOwned marks type names inherited from the multi-file prelude
-	// (CheckMultiFile): the file re-declaring its own echoed name is not a
-	// collision. Empty in single-file checks.
+	globalCapabilities map[string]*parser.CapabilityDecl
 	preludeOwned  map[string]bool
 	bodyHasReturn bool
 
-	// Known effect namespaces — per-Checker so concurrent type checks
-	// (e.g., per-HTTP-request) don't race on a global map.
 	knownEffects map[string]bool
 }
 
-// defaultKnownEffects returns the set of Phase-0 built-in effects every
-// Checker recognizes. Each call returns a fresh map.
 func defaultKnownEffects() map[string]bool {
 	return map[string]bool{
 		"HTTP": true, "DB": true, "IO": true, "LLM": true, "Log": true,
@@ -195,7 +185,6 @@ func typesMatch(a, b Type) bool {
 	return a.TypeName() == b.TypeName()
 }
 
-// Check performs two-pass type checking on a program.
 func (c *Checker) Check(prog *parser.Program) *CheckResult {
 	c.collectDeclarations(prog)
 	c.checkBodies(prog)
@@ -218,17 +207,17 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 		case *parser.ActorDecl:
 			c.collectActorDecl(s)
 		case *parser.AgentDecl:
-			// Agents are spawnable just like actors. Register them as
-			// minimal ActorType entries so `spawn AgentName()` passes the
-			// typechecker; runtime handles the real wiring.
 			c.globalActors[s.Name] = &ActorType{Name: s.Name}
 			c.globalAgents[s.Name] = s
+		case *parser.MCPImportDecl:
+			for _, t := range s.Tools {
+				c.globalTools[s.Name+"."+t.Name] = &parser.ToolDecl{
+					Name: s.Name + "." + t.Name, Effects: t.Effects, EffectsDeclared: t.EffectsDeclared,
+				}
+			}
 		case *parser.ToolDecl:
-			// Registered so an agent's effect check can propagate the
-			// declared effects of every tool it may invoke.
 			c.globalTools[s.Name] = s
 		case *parser.CapabilityDecl:
-			// Permission-capability grant: name -> effects it authorizes.
 			c.globalCapabilities[s.Name] = s
 			for _, l := range s.AllowFlow {
 				if l != "untrusted" && l != "private" {
@@ -238,7 +227,6 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 		case *parser.EffectDecl:
 			c.knownEffects[s.Name] = true
 		case *parser.ExportStatement:
-			// Unwrap and collect inner declaration
 			switch inner := s.Inner.(type) {
 			case *parser.ObjectDecl:
 				c.collectObjectDecl(inner)
@@ -250,7 +238,6 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 				c.collectActorDecl(inner)
 			}
 		case *parser.ImportStatement:
-			// no-op: imports resolved by interpreter
 		}
 	}
 	c.fillObjectFields(prog)
@@ -318,10 +305,6 @@ func (c *Checker) collectActorDecl(decl *parser.ActorDecl) {
 // ---------------------------------------------------------------------------
 
 func (c *Checker) checkBodies(prog *parser.Program) {
-	// First pre-register top-level lets/muts so function bodies that come
-	// after (or are hoisted by collectFnDecl) can resolve those names.
-	// Types are TypeUnknown because we run before the per-statement check
-	// pass; the runtime is dynamic enough to compensate.
 	for _, stmt := range prog.Statements {
 		switch s := stmt.(type) {
 		case *parser.LetStatement:
@@ -347,6 +330,8 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 			c.checkAgentDecl(s)
 		case *parser.EvalDecl:
 			c.checkEvalDecl(s)
+		case *parser.MCPImportDecl:
+			c.checkMCPImportDecl(s)
 		case *parser.PipelineDecl:
 			c.checkPipelineDecl(s)
 		case *parser.ServiceDecl:
@@ -363,7 +348,6 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 				c.checkActorDecl(inner)
 			}
 		case *parser.ImportStatement:
-			// no-op: imports resolved by interpreter
 		}
 	}
 }
@@ -469,10 +453,6 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 // own effect suffix is advisory and must not diverge (D3).
 // ---------------------------------------------------------------------------
 
-// checkGovernedFnBody walks a governed fn body in a fresh scope + effect
-// scope and checks its recorded effects against `declared` using ef. It does
-// NOT enforce the fn's own effect suffix or its return type — the governing
-// construct owns the declared set.
 func (c *Checker) checkGovernedFnBody(fn *parser.FnDecl, declared []string, ef effectErrors) map[string]bool {
 	used := map[string]bool{}
 	if fn == nil || fn.Body == nil {
@@ -550,7 +530,6 @@ func (c *Checker) checkToolDecl(decl *parser.ToolDecl) {
 		c.addError(fmt.Sprintf(`tool '%s' must declare its effects (effect: [...]) or opt out with ungoverned: "<reason>"`, decl.Name))
 	}
 	if decl.EffectsDeclared {
-		// D3: a present run-fn effect suffix must equal the tool-level set.
 		if decl.RunFn != nil && len(decl.RunFn.Effects) > 0 &&
 			!sameEffectSet(decl.RunFn.Effects, decl.Effects) {
 			c.addError(fmt.Sprintf("tool '%s' run effect set differs from declared", decl.Name))
@@ -565,10 +544,6 @@ func (c *Checker) checkToolDecl(decl *parser.ToolDecl) {
 		})
 	}
 
-	// Permission-capability authorization (Item 2b): every declared effect
-	// must be authorized by a declared perm-cap grant, and every referenced
-	// grant must exist. Opt-in AND independent of effect checking — a tool
-	// with `capability:` but no `effect:` still validates its grants exist.
 	if len(decl.Capabilities) > 0 {
 		authorized := c.authorizedEffects(decl.Capabilities, func(capName string) {
 			c.addError(fmt.Sprintf("tool '%s': capability '%s' is not declared", decl.Name, capName))
@@ -609,7 +584,7 @@ func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 		}
 	}
 	if len(decl.Effects) == 0 {
-		return // ungoverned agent
+		return
 	}
 	defer c.checkTrifecta(decl)
 	declaredSet := make(map[string]bool, len(decl.Effects))
@@ -619,7 +594,7 @@ func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 	for _, toolName := range decl.Tools {
 		tool, ok := c.globalTools[toolName]
 		if !ok {
-			continue // unknown tool reference — not this check's concern
+			continue
 		}
 		for _, eff := range c.toolEffects(tool) {
 			if !declaredSet[eff] {
@@ -629,9 +604,6 @@ func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 		}
 	}
 
-	// Permission containment (Item 2b): the agent must hold every perm-cap
-	// its tools require. Opt-in — an agent with no `capability:` clause is
-	// permission-ungoverned and skipped.
 	if len(decl.Capabilities) > 0 {
 		held := make(map[string]bool, len(decl.Capabilities))
 		for _, capName := range decl.Capabilities {
@@ -1531,4 +1503,41 @@ func (c *Checker) checkEvalDecl(decl *parser.EvalDecl) {
 			c.addError(fmt.Sprintf("eval '%s': unknown expectation '%s'", decl.Name, e.Key))
 		}
 	}
+}
+
+func (c *Checker) checkMCPImportDecl(decl *parser.MCPImportDecl) {
+	if len(decl.Command) == 0 && decl.URL == "" {
+		c.addError(fmt.Sprintf("mcp_import '%s': needs command: [...] or url: \"...\"", decl.Name))
+	}
+	if decl.Auth != nil {
+		if decl.URL == "" {
+			c.addError(fmt.Sprintf("mcp_import '%s': auth requires url", decl.Name))
+		}
+		call, ok := decl.Auth.(*parser.CallExpression)
+		fa, isField := (*parser.FieldAccessExpression)(nil), false
+		if ok {
+			fa, isField = call.Function.(*parser.FieldAccessExpression)
+		}
+		if !isField || !isIdent(fa.Left, "Cred") {
+			c.addError(fmt.Sprintf("mcp_import '%s': auth must be a Cred call", decl.Name))
+		}
+	}
+	for _, t := range decl.Tools {
+		if !t.EffectsDeclared {
+			c.addError(fmt.Sprintf("mcp_import '%s': tool '%s' must declare its effects", decl.Name, t.Name))
+		}
+		if t.Sink != "" && t.Sink != "write" && t.Sink != "egress" {
+			c.addError(fmt.Sprintf("mcp_import '%s': tool '%s': unknown sink '%s'", decl.Name, t.Name, t.Sink))
+		}
+		for _, l := range t.Returns {
+			if l != "untrusted" && l != "private" {
+				c.addError(fmt.Sprintf("mcp_import '%s': tool '%s': unknown label '%s'", decl.Name, t.Name, l))
+			}
+		}
+	}
+}
+
+func isIdent(e parser.Expression, name string) bool {
+	id, ok := e.(*parser.Identifier)
+	return ok && id.Value == name
 }

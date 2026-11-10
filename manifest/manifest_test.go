@@ -82,9 +82,6 @@ func TestManifest_RecordsDeclaredSets(t *testing.T) {
 	assert.Equal(t, []string{"HTTP", "JSON"}, m.Capabilities[0].Effects)
 }
 
-// Cred (AGENT-SUBSTRATE §4.2): the signed manifest must record the Cred
-// effect exactly as declared — this is the claim a governed credential
-// tool makes about itself.
 func TestManifest_RecordsCredEffect(t *testing.T) {
 	src := `
 capability CloudRead { effect: [Cred, HTTP, JSON] }

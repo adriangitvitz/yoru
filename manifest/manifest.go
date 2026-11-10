@@ -28,34 +28,29 @@ import (
 // breaking change to the Construct/Grant shape.
 const SchemaVersion = "1"
 
-// Construct is one governed declaration's recorded authority.
 type Construct struct {
-	Kind         string   `json:"kind"` // "tool" | "agent" | "pipeline" | "service"
+	Kind         string   `json:"kind"`
 	Name         string   `json:"name"`
 	Effects      []string `json:"effects"`
 	Capabilities []string `json:"capabilities,omitempty"`
 	Ungoverned   string   `json:"ungoverned,omitempty"`
 }
 
-// Grant is a permission-capability declaration: the effects it authorizes.
 type Grant struct {
 	Name      string   `json:"name"`
 	Effects   []string `json:"effects"`
 	AllowFlow []string `json:"allow_flow,omitempty"`
 }
 
-// Manifest is the signed, versioned governance artifact.
 type Manifest struct {
-	SchemaVersion string      `json:"schema_version"`
-	Constructs    []Construct `json:"constructs"`
-	Capabilities  []Grant     `json:"capabilities"`
-	PublicKey     string      `json:"public_key"` // hex-encoded Ed25519 public key
-	Signature     string      `json:"signature"`  // hex-encoded Ed25519 signature over the canonical bytes
+	SchemaVersion string                       `json:"schema_version"`
+	Constructs    []Construct                  `json:"constructs"`
+	Capabilities  []Grant                      `json:"capabilities"`
+	MCPPins       map[string]map[string]string `json:"mcp_pins,omitempty"`
+	PublicKey     string                       `json:"public_key"`
+	Signature     string                       `json:"signature"`
 }
 
-// FromProgram builds an unsigned manifest from a (type-checked) program.
-// Callers MUST type-check first; the manifest records declarations verbatim
-// and does not itself validate them.
 func FromProgram(prog *parser.Program) *Manifest {
 	return FromPrograms([]*parser.Program{prog})
 }

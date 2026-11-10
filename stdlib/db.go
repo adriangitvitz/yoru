@@ -458,10 +458,6 @@ func execFn(name string, exec func(string, []any) (int64, error)) *interpreter.B
 	}}
 }
 
-// makeTxHandle wraps a Transaction as the Yoru-visible tx object passed to
-// transaction closures: tx.exec / tx.query / tx.query_one. After the
-// transaction completes, the driver's db_tx_done errors surface through
-// the same Result.Err mapping, so a leaked handle fails loudly.
 func makeTxHandle(tx Transaction) *interpreter.ObjectVal {
 	return &interpreter.ObjectVal{
 		TypeName:        "DBTx",

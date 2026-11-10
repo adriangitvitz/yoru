@@ -35,7 +35,6 @@ service API {
   transport: .http(port: 8080)
 }
 `)
-	// Trigger the handler (one denied tool call inside it).
 	status, _, _ := get(t, ts.URL+"/")
 	assert.Equal(t, 200, status)
 
@@ -72,7 +71,6 @@ service API {
 	_, body, _ := get(t, ts.URL+"/metrics")
 	require.Contains(t, body, "yoru_agent_tool_calls_total")
 	assert.Contains(t, body, `tool="Echo"`)
-	// Two calls → value 2 on the same series.
 	lines := strings.Split(body, "\n")
 	for _, ln := range lines {
 		if strings.HasPrefix(ln, "yoru_agent_tool_calls_total{tool=\"Echo\"}") {

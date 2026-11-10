@@ -881,9 +881,6 @@ Lookup.run(q: "x")
 }
 
 func TestToolOutput_TypeExprForm_StillWorks_NoValidation(t *testing.T) {
-	// Back-compat: when output is a type expression (not a block), the
-	// runtime doesn't enforce shape — the return value passes through
-	// as-is, same as before Pass 2.
 	src := `
 tool Double {
   description: "x"
@@ -898,8 +895,6 @@ Double.run(n: 5)
 }
 
 func TestToolOutput_ResultPassthrough(t *testing.T) {
-	// If the run body returns a Result.Err, that propagates without
-	// the validator wrapping it as tool_output_invalid.
 	src := `
 tool Lookup {
   description: "x"
@@ -916,8 +911,6 @@ Lookup.run(q: "x")
 	ev := v.(*EnumVal)
 	require.Equal(t, "Err", ev.Variant)
 	errVal := ev.Fields["error"]
-	// The Err payload should be the literal string the tool returned,
-	// not the validator's tool_output_invalid message.
 	sv, isStr := errVal.(*StringVal)
 	require.True(t, isStr, "Err payload should pass through verbatim, got %T", errVal)
 	assert.Equal(t, "upstream failed", sv.V)
@@ -946,9 +939,6 @@ Lookup.output_schema()
 }
 
 func TestToolVal_OutputSchemaMethod_AbsentForTypeExpr(t *testing.T) {
-	// When output is a type expression (no block), output_schema() returns
-	// nil to signal "no structured output declared". Distinguishes
-	// "tool has no output schema" from "tool failed to make one".
 	src := `
 tool Double {
   description: "x"
@@ -1063,7 +1053,6 @@ MyThing.description()
 }
 
 func TestToolVal_SchemaMethod_StillWorks(t *testing.T) {
-	// Back-compat: Foo.schema() keeps returning the MCP-shape JSON string.
 	src := `
 tool MyThing {
   description: "x" input { x: Int } output: Int
@@ -1089,7 +1078,6 @@ tool MyThing {
 MyThing.input_schema()
 `
 	out := evalString(t, src)
-	// Just the input schema portion, not the whole tool schema envelope.
 	assert.Contains(t, out, `"type":"object"`)
 	assert.Contains(t, out, `"properties"`)
 	assert.Contains(t, out, `"x"`)
@@ -1097,7 +1085,6 @@ MyThing.input_schema()
 }
 
 func TestToolVal_RunCapabilityStillEnforced(t *testing.T) {
-	// Passing a tool through a value doesn't bypass capability checks.
 	src := `
 capability pii_read {}
 tool ReadPII {
@@ -1139,8 +1126,6 @@ with_capability("pii_read", fn() => t.run(id: "u-1"))
 }
 
 func TestToolVal_BackCompat_BareCallSyntax(t *testing.T) {
-	// Existing `Foo.run(args)` shape — the documented Yoru tool invocation —
-	// must continue to work exactly as before.
 	src := `
 tool Add {
   description: "Add"

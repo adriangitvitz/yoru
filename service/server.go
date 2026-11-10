@@ -234,7 +234,6 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) coreHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Auto-serve OpenAPI spec
 		if r.Method == "GET" && r.URL.Path == "/openapi.json" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(200)
@@ -242,8 +241,6 @@ func (s *Server) coreHandler() http.Handler {
 			return
 		}
 
-		// Auto-serve Prometheus metrics unless disabled or shadowed by a
-		// user-declared route.
 		if r.Method == "GET" && r.URL.Path == "/metrics" &&
 			!s.config.Decl.MetricsDisabled && !s.userMetricsRoute {
 			stampRoutePattern(r, "/metrics")
@@ -260,11 +257,8 @@ func (s *Server) coreHandler() http.Handler {
 			return
 		}
 
-		// Tell the Metrics middleware which ROUTE PATTERN matched, so
-		// series are labeled /users/:id — never the raw /users/42 path.
 		stampRoutePattern(r, match.Route.Pattern)
 
-		// Look up the handler function
 		fnVal, ok := s.config.Interp.Env().Get(match.Route.Handler)
 		if !ok {
 			w.Header().Set("Content-Type", "application/json")
@@ -285,9 +279,6 @@ func (s *Server) coreHandler() http.Handler {
 
 		args := buildHandlerArgs(r, match.Params)
 
-		// Call the handler function under the service's governance frame, so
-		// effects it performs directly are bound to the service's manifest
-		// entry (governance Item 5).
 		result, err := s.config.Interp.CallGovernedHandler(fn, args, s.config.Decl.Name, s.config.Decl.Effects)
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")

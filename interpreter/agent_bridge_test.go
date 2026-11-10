@@ -29,13 +29,8 @@ func evalWithLLM(t *testing.T, src string, client agent.LLMClient) Value {
 	return res.LastValue
 }
 
-// Self-minting agent: a tool registered via define_tool inside one
-// turn becomes dispatchable in the very next tool_use block of the
-// same response (registry refresh hook in processToolCalls).
 func Test_AgentSelfMintsToolAndCallsItSameTurn(t *testing.T) {
 	client := agent.NewMockClient(
-		// Turn 1: model emits TWO tool_use blocks back to back.
-		// First mints ReadFile; second calls it.
 		agent.CompletionResponse{
 			Content: []agent.ContentBlock{
 				{
@@ -53,7 +48,6 @@ func Test_AgentSelfMintsToolAndCallsItSameTurn(t *testing.T) {
 			},
 			StopReason: "tool_use",
 		},
-		// Turn 2: final answer.
 		agent.CompletionResponse{
 			Content:    []agent.ContentBlock{{Type: "text", Text: "the file says: content_for_/tmp/x"}},
 			StopReason: "end_turn",

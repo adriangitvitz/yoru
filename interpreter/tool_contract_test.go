@@ -97,8 +97,6 @@ Secret.run(x: "nope")
 }
 
 func TestToolContract_MatchErrOnly_IsThePattern(t *testing.T) {
-	// The canonical caller shape after unification: match on Err alone;
-	// the success path needs no Ok arm.
 	src := `
 tool Double {
   description: "x"

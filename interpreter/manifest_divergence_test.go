@@ -93,7 +93,6 @@ tool A {
 	require.NoError(t, err)
 
 	runtime := interp.BuildManifest()
-	// Simulate the static view missing a construct.
 	static := manifest.FromPrograms(nil)
 
 	assert.Panics(t, func() {
@@ -115,7 +114,6 @@ tool A {
 	_, err := interp.EvalSourceInto(src)
 	require.NoError(t, err)
 
-	// Empty runtime set, non-empty static set.
 	empty := manifest.FromPrograms(nil)
 	programs, cerr := interp.CollectImportASTs(parseForDivergence(t, src))
 	require.NoError(t, cerr)

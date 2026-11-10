@@ -45,6 +45,7 @@
 - [Agents](./agents/agents.md)
 - [Self-minting agents](./agents/self-minting.md)
 - [MCP servers](./agents/mcp-servers.md)
+- [Importing MCP tools](./agents/mcp-import.md)
 - [Configuring the LLM client](./agents/llm-client.md)
 - [Debugging agents](./agents/debugging.md)
 - [Evals](./agents/evals.md)

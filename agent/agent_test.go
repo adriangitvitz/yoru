@@ -389,7 +389,6 @@ func TestAgent_Integration_SimpleQuestion(t *testing.T) {
 	}
 	client := NewAnthropicClient()
 
-	// Quick smoke test: if API key isn't set, the SDK will fail with an auth error
 	ag := NewAgent(AgentConfig{
 		Model:     "claude-haiku-4-5-20251001",
 		System:    "Answer concisely in one word or number.",

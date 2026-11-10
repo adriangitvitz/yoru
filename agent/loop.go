@@ -8,15 +8,6 @@ import (
 	"strings"
 )
 
-// Run executes the agent's reasoning loop.
-// It sends the user prompt, processes tool calls, and returns the final text response.
-//
-// When AgentConfig.OutputSchema is set, the final text reply must parse
-// as JSON matching the schema. Validation failures trigger up to
-// RetryInvalidOutput re-prompts (with the validator's error fed back as
-// a user message). If retries exhaust, returns an error whose message
-// contains "agent_output_invalid" so the interpreter bridge can surface
-// a typed Result.Err to Yoru callers.
 func (a *Agent) Run(userPrompt string) (string, error) {
 	a.LastUsage = TokenUsage{}
 	a.LastTurns = 0
@@ -39,9 +30,6 @@ func (a *Agent) Run(userPrompt string) (string, error) {
 		system = augmentSystemPromptWithSchema(system, a.Config.OutputSchema)
 	}
 
-	// Retry budget for output-schema validation failures. Defaults to 2
-	// (so 1 initial attempt + 2 retries = 3 total calls). Negative to
-	// disable retries entirely.
 	retriesLeft := a.Config.RetryInvalidOutput
 	if a.Config.OutputSchema != nil && a.Config.RetryInvalidOutput == 0 {
 		retriesLeft = 2
@@ -83,7 +71,6 @@ func (a *Agent) Run(userPrompt string) (string, error) {
 				a.LastUsage.InputTokens, a.LastUsage.OutputTokens)
 		}
 
-		// Append assistant response
 		messages = append(messages, Message{Role: "assistant", Content: resp.Content})
 
 		if resp.StopReason == "end_turn" || resp.StopReason == "" {
@@ -164,7 +151,6 @@ func validateAgainstSchema(text string, schema *OutputSchema) (string, error) {
 	return candidate, nil
 }
 
-// processToolCalls invokes each tool_use block and returns tool_result blocks.
 func (a *Agent) processToolCalls(content []ContentBlock, budget budgetSet) ([]ContentBlock, error) {
 	var results []ContentBlock
 
@@ -183,11 +169,6 @@ func (a *Agent) processToolCalls(content []ContentBlock, budget budgetSet) ([]Co
 			resultText = "error: no tool registry configured"
 			isError = true
 		} else {
-			// Approval gate (Session 31): consult BEFORE invoking. Deny
-			// short-circuits with an error tool_result the LLM sees.
-			// The gate may block (waiting on a human via CLI / webhook /
-			// Yoru handler) — that's intentional. ChatTimeout is bypassed
-			// during the wait by the interpreter-level runAgent refactor.
 			if a.Config.ApprovalGate != nil {
 				decision := a.Config.ApprovalGate(ApprovalRequest{
 					ToolName:  block.ToolName,
@@ -225,11 +206,6 @@ func (a *Agent) processToolCalls(content []ContentBlock, budget budgetSet) ([]Co
 			} else {
 				resultText = result
 			}
-			// Side-effecting refresh: when a meta-tool like define_tool
-			// just registered a new tool, the LLM may try to call it in
-			// the very same response. Re-resolving the registry between
-			// calls lets that work — the next block's Invoke sees the
-			// freshly-minted tool.
 			if !isError && a.Config.RefreshTools != nil {
 				a.Config.RefreshTools()
 			}

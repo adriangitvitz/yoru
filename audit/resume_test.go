@@ -7,7 +7,6 @@ func TestResumeContinuesChainAcrossProcesses(t *testing.T) {
 	a := first.Append(Entry{Tool: "census", Decision: Allowed})
 	b := first.Append(Entry{Tool: "mark", Decision: Allowed})
 
-	// A new process loads what was persisted and keeps going.
 	second, ok := Resume("run-2", first.Entries())
 	if !ok {
 		t.Fatal("adopted chain should verify")
@@ -23,7 +22,6 @@ func TestResumeContinuesChainAcrossProcesses(t *testing.T) {
 	if !second.Verify() {
 		t.Fatal("resumed trail must verify end to end")
 	}
-	// Adopted entries keep their original hashes byte for byte.
 	if second.Entries()[0].Hash != a.Hash {
 		t.Fatal("resume must not recompute adopted hashes")
 	}

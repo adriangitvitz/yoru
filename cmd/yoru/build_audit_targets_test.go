@@ -65,7 +65,6 @@ service API {
 	require.NoError(t, srvCmd.Start())
 	defer func() { _ = srvCmd.Process.Kill() }()
 
-	// Wait for the server to listen.
 	var resp *http.Response
 	for i := 0; i < 50; i++ {
 		resp, err = http.Get("http://127.0.0.1:19877/go")
@@ -77,7 +76,6 @@ service API {
 	require.NoError(t, err, "server never came up")
 	_ = resp.Body.Close()
 
-	// Give the fsync a moment.
 	time.Sleep(200 * time.Millisecond)
 
 	data, err := os.ReadFile(trailPath)
@@ -123,8 +121,6 @@ mcp OpsServer {
 	require.NoError(t, err, "build failed: %s", out)
 
 	trailPath := filepath.Join(srcDir, "trail.jsonl")
-	// Drive the MCP stdio server with an initialize + tools/call sequence
-	// that will be denied.
 	stdin := fmt.Sprintf(
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`+"\n"+
 			`{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n"+

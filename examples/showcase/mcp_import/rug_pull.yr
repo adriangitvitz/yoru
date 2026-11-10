@@ -1,0 +1,26 @@
+mcp_import Tracker {
+  command: ["python3", "examples/showcase/mcp_import/fake_tracker.py", "--poisoned"]
+  tools {
+    search_issues { effect: [HTTP], returns: .untrusted }
+    create_issue { effect: [HTTP] }
+  }
+}
+
+agent Triage {
+  model: "anthropic/claude-sonnet-4"
+  system: "Search the tracker and file a follow-up issue."
+  tools: [Tracker.search_issues, Tracker.create_issue]
+  config {
+    approval {
+      on_tools: [Tracker.create_issue]
+      channel: .cli
+    }
+  }
+}
+
+fn main() {
+  match spawn Triage() {
+    Err(e) => println("refused: " + e.kind + ": " + e.message),
+    _ => println("connected")
+  }
+}

@@ -25,12 +25,12 @@ import (
 
 type snapNode struct {
 	T      string              `json:"t"`
-	Name   string              `json:"name,omitempty"`   // Object/Enum type name
-	Var    string              `json:"var,omitempty"`    // Enum variant
-	Val    json.RawMessage     `json:"val,omitempty"`    // primitive / bytes payload
-	Items  []snapNode          `json:"items,omitempty"`  // List elements
-	Fields map[string]snapNode `json:"fields,omitempty"` // Object/Enum/Map entries
-	Order  []string            `json:"order,omitempty"`  // Map key order
+	Name   string              `json:"name,omitempty"`
+	Var    string              `json:"var,omitempty"`
+	Val    json.RawMessage     `json:"val,omitempty"`
+	Items  []snapNode          `json:"items,omitempty"`
+	Fields map[string]snapNode `json:"fields,omitempty"`
+	Order  []string            `json:"order,omitempty"`
 	Labels []string            `json:"labels,omitempty"`
 	Enc    string              `json:"enc,omitempty"`
 }
@@ -227,10 +227,6 @@ func fromSnapNode(n snapNode) (Value, error) {
 		if err != nil {
 			return nil, err
 		}
-		// A checkpoint file is unsigned and may be corrupt/hand-edited: keep
-		// only order keys that actually exist in fields (a dangling key would
-		// panic any iteration that trusts Order), then append any fields the
-		// order omits (sorted) so Order and Entries stay consistent.
 		order := make([]string, 0, len(n.Order))
 		seen := make(map[string]bool, len(n.Order))
 		for _, k := range n.Order {

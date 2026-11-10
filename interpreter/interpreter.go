@@ -30,45 +30,31 @@ type EvalResult struct {
 	LastValue Value
 }
 
-// Interpreter evaluates a type-checked Yoru AST.
 type Interpreter struct {
-	env             *Environment
-	effectStack     *EffectStack
-	runtimeEffects  map[string]bool // effect namespaces recognized by this interpreter
-	objectDecls     map[string]*parser.ObjectDecl
-	enumDecls       map[string]*parser.EnumDecl
-	actorDecls      map[string]*parser.ActorDecl
-	pipelineDecls   map[string]*parser.PipelineDecl
-	toolDecls       map[string]*parser.ToolDecl
-	capabilityDecls map[string]*parser.CapabilityDecl // declared perm-cap grants (Item 2c: with_capability validates against these)
-	agentDecls      map[string]*parser.AgentDecl
-	mcpDecls        map[string]*parser.MCPDecl
-	meshDecls       map[string]*parser.MeshDecl
-	serviceDecls    map[string]*parser.ServiceDecl
-	protocolDecls   map[string]*parser.ProtocolDecl
-	implDecls       []*parser.ImplDecl
-	// Import system
-	fileReader  FileReader
-	baseDir     string
-	moduleCache map[string]*Module
-	importStack []string
-	// Export tracking
+	env                *Environment
+	effectStack        *EffectStack
+	runtimeEffects     map[string]bool
+	objectDecls        map[string]*parser.ObjectDecl
+	enumDecls          map[string]*parser.EnumDecl
+	actorDecls         map[string]*parser.ActorDecl
+	pipelineDecls      map[string]*parser.PipelineDecl
+	toolDecls          map[string]*parser.ToolDecl
+	capabilityDecls    map[string]*parser.CapabilityDecl
+	agentDecls         map[string]*parser.AgentDecl
+	mcpDecls           map[string]*parser.MCPDecl
+	meshDecls          map[string]*parser.MeshDecl
+	serviceDecls       map[string]*parser.ServiceDecl
+	protocolDecls      map[string]*parser.ProtocolDecl
+	implDecls          []*parser.ImplDecl
+	fileReader         FileReader
+	baseDir            string
+	moduleCache        map[string]*Module
+	importStack        []string
 	hasExplicitExports bool
 	exportedNames      map[string]bool
-	// LLM client used by spawned agents (Tier F). Inject via SetLLMClient.
-	llmClient agent.LLMClient
-	// Capability stack for tool gating (Tier H). Names are pushed by
-	// `with_capability(name, fn)` and consulted by evalToolRun.
-	capabilityStack []string
-	// Audit trail (Item 4). When non-nil, every governed tool action (allow
-	// or deny) appends a hash-chained entry. Shared by reference with child
-	// interpreters so the whole run writes one trail. nil = not recording.
-	auditTrail *audit.Trail
-	// Manifest binding (Item 5). When enforceManifest is true, a governed
-	// construct may perform only effects in its manifest entry; any
-	// divergence is a hard fault. manifestEffects/Constructs are read-only
-	// config shared with children; constructScope is per-interpreter
-	// execution state (the stack of governed constructs currently running).
+	llmClient          agent.LLMClient
+	capabilityStack    []string
+	auditTrail         *audit.Trail
 	manifestEffects    map[string]map[string]bool
 	manifestConstructs map[string]bool
 	manifestFlows      map[string]map[string]Label
@@ -76,62 +62,27 @@ type Interpreter struct {
 	effectCalls        *effectCallLog
 	journal            *journalState
 	journalPath        string
+	mcpImports         *mcpImports
 	enforceManifest    bool
 	constructScope     []constructFrame
 	agentName          string
-	// FS read-tracker stack. Populated by `FS.with_session(fn)`; see
-	// fs_session.go. nil-empty when no session is open.
-	fsSessionStack []*FSSession
-	// Script-level CLI args, forwarded by `yoru run <file> <args...>`.
-	// Read from Yoru via the `args()` builtin.
-	scriptArgs []string
-	// Clock is the source of wall-clock time for time-sensitive runtime
-	// machinery (today: circuit breaker cooldown, trigger debounce).
-	// Defaults to realClock; tests inject FakeClock via SetClock.
-	clock Clock
-	// circuitBreakers maps an agent declaration pointer to its breaker.
-	// Lazily populated on first spawn of an agent declared with a
-	// `circuit { ... }` block. Keyed on the *AgentDecl pointer (not name)
-	// so reparses produce fresh state. Internal Go-side machinery, not a
-	// user-facing actor.
-	circuitBreakers map[*parser.AgentDecl]*circuitBreaker
-	// circuitMu is a pointer so child interpreters (built for service
-	// handlers, partition workers, actor receives, lambda calls) share
-	// the SAME mutex that guards the SAME circuitBreakers map. A value
-	// mutex would silently make each child its own independent breaker
-	// universe.
-	circuitMu *sync.Mutex
-	// mcpPublisher is the outbound MCP transport (Session 30). Nil when
-	// the program isn't running as an MCP server binary; `mcp_notify`
-	// builtin returns Result.Err{no_mcp_transport} in that case.
-	mcpPublisher MCPPublisher
-	// triggerDecls maps trigger names to their declarations (Session 30).
-	// activeTriggers holds the running goroutine + mailbox for each
-	// trigger after StartTriggers() has been called.
-	triggerDecls   map[string]*parser.TriggerDecl
-	activeTriggers map[string]*triggerRuntime
-	triggerMu      *sync.Mutex
-	// approvalHandler is the process-global Yoru function registered via
-	// `set_approval_handler(fn)` (Session 31). Shared across all spawns
-	// using the `.program` approval channel.
-	approvalHandler *FunctionVal
-	approvalMu      *sync.Mutex
-	// approvalIO carries the reader/writer the `.cli` approval channel
-	// reads from / writes to. Defaults to os.Stdin / os.Stderr; tests
-	// override via InstallApprovalIO. The cliMu serializes concurrent
-	// reads across spawns (stdin is a single resource).
-	approvalIOReader io.Reader
-	approvalIOWriter io.Writer
-	approvalCLIMu    *sync.Mutex
-	// curLine/curCol track the source position of the top-level statement
-	// currently being evaluated (0,0 when unknown). Set by EvalProgram's
-	// statement loop; read after a panic unwinds so the CLI can render
-	// file:line:col plus a source snippet. Guarded by curPosMu because
-	// child interpreters (service handlers, triggers) evaluate
-	// concurrently — though each instance is normally single-goroutine.
-	curPosMu *sync.Mutex
-	curLine  int
-	curCol   int
+	fsSessionStack     []*FSSession
+	scriptArgs         []string
+	clock              Clock
+	circuitBreakers    map[*parser.AgentDecl]*circuitBreaker
+	circuitMu          *sync.Mutex
+	mcpPublisher       MCPPublisher
+	triggerDecls       map[string]*parser.TriggerDecl
+	activeTriggers     map[string]*triggerRuntime
+	triggerMu          *sync.Mutex
+	approvalHandler    *FunctionVal
+	approvalMu         *sync.Mutex
+	approvalIOReader   io.Reader
+	approvalIOWriter   io.Writer
+	approvalCLIMu      *sync.Mutex
+	curPosMu           *sync.Mutex
+	curLine            int
+	curCol             int
 }
 
 // MCPPublisher is the interface the interpreter sees for outbound MCP
@@ -149,9 +100,6 @@ func (interp *Interpreter) SetScriptArgs(a []string) {
 	interp.scriptArgs = a
 }
 
-// defaultRuntimeEffects returns the set of effect namespaces every Interpreter
-// recognizes out of the box. Each call returns a fresh map so callers can
-// mutate it without affecting other instances.
 func defaultRuntimeEffects() map[string]bool {
 	return map[string]bool{
 		"HTTP": true, "DB": true, "IO": true, "LLM": true, "Log": true,
@@ -214,7 +162,6 @@ func Eval(prog *parser.Program) (*EvalResult, error) {
 	return interp.EvalProgram(prog)
 }
 
-// NewInterpreter creates a fresh interpreter with builtins registered.
 func NewInterpreter() *Interpreter {
 	interp := &Interpreter{
 		env:              NewEnvironment(),
@@ -251,7 +198,6 @@ func NewInterpreter() *Interpreter {
 	return interp
 }
 
-// EvalProgram evaluates a program in the interpreter's existing environment.
 func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error) {
 	if err := interp.LoadDeclarations(prog); err != nil {
 		return nil, err
@@ -262,7 +208,6 @@ func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error
 func (interp *Interpreter) LoadDeclarations(prog *parser.Program) error {
 	interp.collectDeclarations(prog)
 
-	// Validate agent tool references
 	for _, agentDecl := range interp.agentDecls {
 		for _, toolRef := range agentDecl.Tools {
 			if _, exists := interp.toolDecls[toolRef]; !exists {
@@ -271,7 +216,6 @@ func (interp *Interpreter) LoadDeclarations(prog *parser.Program) error {
 		}
 	}
 
-	// Validate MCP tool references
 	for _, mcpDecl := range interp.mcpDecls {
 		for _, toolRef := range mcpDecl.Tools {
 			if _, exists := interp.toolDecls[toolRef]; !exists {
@@ -280,10 +224,6 @@ func (interp *Interpreter) LoadDeclarations(prog *parser.Program) error {
 		}
 	}
 
-	// Validate mesh declarations (Session 32):
-	//   - Mesh name must not collide with agent / actor / tool / mcp / service.
-	//   - Pipeline must reference declared agents (agents may be declared
-	//     after the mesh in source order, so this runs post-collection).
 	for _, meshDecl := range interp.meshDecls {
 		if _, dup := interp.agentDecls[meshDecl.Name]; dup {
 			return fmt.Errorf("mesh '%s' collides with agent declaration of the same name", meshDecl.Name)
@@ -305,8 +245,6 @@ func (interp *Interpreter) LoadDeclarations(prog *parser.Program) error {
 				return fmt.Errorf("mesh '%s' pipeline references undeclared agent '%s'", meshDecl.Name, agentName)
 			}
 		}
-		// Register `<MeshName>.run` as an ObjectVal+BuiltinVal in the
-		// environment. Mirrors the Supervisor.new exposure pattern.
 		interp.registerMesh(meshDecl)
 	}
 
@@ -314,10 +252,6 @@ func (interp *Interpreter) LoadDeclarations(prog *parser.Program) error {
 }
 
 func (interp *Interpreter) runStatements(prog *parser.Program) *EvalResult {
-	// Triggers start AFTER decl collection but BEFORE any top-level
-	// statements run, so `emit Foo({...})` at top level reaches the
-	// handler goroutine. Idempotent — repeated EvalProgram calls reuse
-	// already-running runtimes.
 	interp.StartTriggers()
 
 	var lastVal Value = &NilVal{}
@@ -383,7 +317,6 @@ func nodeLineCol(n parser.Node) (int, int) {
 	return tok.Line, tok.Col
 }
 
-// Reset clears the environment and re-registers builtins.
 func (interp *Interpreter) Reset() {
 	interp.env = NewEnvironment()
 	interp.effectStack = NewEffectStack()
@@ -412,9 +345,6 @@ func (interp *Interpreter) Reset() {
 	if interp.clock == nil {
 		interp.clock = realClock{}
 	}
-	// Tear down any running triggers; new program may declare different
-	// set. mcpPublisher is deliberately NOT cleared — it's set externally
-	// by the binary main() before the interpreter ever loads source.
 	interp.StopTriggers()
 	interp.triggerMu.Lock()
 	interp.triggerDecls = make(map[string]*parser.TriggerDecl)
@@ -450,30 +380,22 @@ func (interp *Interpreter) InstallApprovalIO(r io.Reader, w io.Writer) {
 	}
 }
 
-// cloneForChild builds a child interpreter with the given env, sharing
-// all decl maps, capability/effect stacks, and Session 29/30 runtime
-// state (clock, breakers, publisher, triggers) with the parent.
-// Centralizes the propagation so adding a new shared field can't
-// silently miss a construction site.
 func (interp *Interpreter) cloneForChild(env *Environment) *Interpreter {
 	return &Interpreter{
-		env:             env,
-		effectStack:     interp.effectStack,
-		runtimeEffects:  interp.runtimeEffects,
-		objectDecls:     interp.objectDecls,
-		enumDecls:       interp.enumDecls,
-		actorDecls:      interp.actorDecls,
-		pipelineDecls:   interp.pipelineDecls,
-		toolDecls:       interp.toolDecls,
-		capabilityDecls: interp.capabilityDecls,
-		agentDecls:      interp.agentDecls,
-		mcpDecls:        interp.mcpDecls,
-		meshDecls:       interp.meshDecls,
-		serviceDecls:    interp.serviceDecls,
-		llmClient:       interp.llmClient,
-		// Clone (not alias) the capability stack: a child may push grants via
-		// with_capability, and concurrent children must not share a backing
-		// array with the parent or each other.
+		env:                env,
+		effectStack:        interp.effectStack,
+		runtimeEffects:     interp.runtimeEffects,
+		objectDecls:        interp.objectDecls,
+		enumDecls:          interp.enumDecls,
+		actorDecls:         interp.actorDecls,
+		pipelineDecls:      interp.pipelineDecls,
+		toolDecls:          interp.toolDecls,
+		capabilityDecls:    interp.capabilityDecls,
+		agentDecls:         interp.agentDecls,
+		mcpDecls:           interp.mcpDecls,
+		meshDecls:          interp.meshDecls,
+		serviceDecls:       interp.serviceDecls,
+		llmClient:          interp.llmClient,
 		capabilityStack:    append([]string(nil), interp.capabilityStack...),
 		auditTrail:         interp.auditTrail,
 		manifestEffects:    interp.manifestEffects,
@@ -482,6 +404,7 @@ func (interp *Interpreter) cloneForChild(env *Environment) *Interpreter {
 		effectCalls:        interp.effectCalls,
 		journal:            interp.journal,
 		journalPath:        interp.journalPath,
+		mcpImports:         interp.mcpImports,
 		enforceManifest:    interp.enforceManifest,
 		fsSessionStack:     interp.fsSessionStack,
 		clock:              interp.clock,
@@ -535,6 +458,8 @@ func (interp *Interpreter) collectDeclarations(prog *parser.Program) {
 			interp.capabilityDecls[s.Name] = s
 		case *parser.EvalDecl:
 			interp.evalDecls = append(interp.evalDecls, s)
+		case *parser.MCPImportDecl:
+			interp.registerMCPImport(s)
 		case *parser.AgentDecl:
 			interp.agentDecls[s.Name] = s
 		case *parser.MCPDecl:
@@ -548,19 +473,16 @@ func (interp *Interpreter) collectDeclarations(prog *parser.Program) {
 		case *parser.ImplDecl:
 			interp.implDecls = append(interp.implDecls, s)
 		case *parser.EffectDecl:
-			// Register custom effect as a known runtime effect for THIS interpreter only.
 			interp.runtimeEffects[s.Name] = true
 		case *parser.TriggerDecl:
 			interp.triggerDecls[s.Name] = s
 		case *parser.ExportStatement:
 			interp.hasExplicitExports = true
-			// Unwrap and process the inner statement
 			if name := nameOfDecl(s.Inner); name != "" {
 				interp.exportedNames[name] = true
 			}
 			interp.collectSingleDeclaration(s.Inner)
 		case *parser.ImportStatement:
-			// handled by ProcessImports
 		}
 	}
 }
@@ -773,7 +695,6 @@ func (interp *Interpreter) registerBuiltins() {
 			return nil, fmt.Errorf("float() not supported for %s", v.Type())
 		}
 	}})
-	// HTTP response builtins
 	interp.env.Set("ok", &BuiltinVal{Name: "ok", Fn: func(args []Value) (Value, error) {
 		body := Value(&NilVal{})
 		if len(args) > 0 {
@@ -923,7 +844,6 @@ func (interp *Interpreter) registerBuiltins() {
 			if s > e {
 				return &ListVal{Elements: nil}, nil
 			}
-			// Copy the slice to avoid sharing
 			copied := make([]Value, e-s)
 			copy(copied, v.Elements[s:e])
 			return &ListVal{Elements: copied}, nil
@@ -975,7 +895,6 @@ func (interp *Interpreter) registerBuiltins() {
 		for k := range obj.Fields {
 			elems = append(elems, &StringVal{V: k})
 		}
-		// Sort for deterministic output
 		sort.Slice(elems, func(i, j int) bool {
 			return elems[i].(*StringVal).V < elems[j].(*StringVal).V
 		})
@@ -989,7 +908,6 @@ func (interp *Interpreter) registerBuiltins() {
 		if !ok {
 			return nil, fmt.Errorf("append() first argument must be a List")
 		}
-		// Create new list to avoid mutation
 		newElems := make([]Value, len(list.Elements)+1)
 		copy(newElems, list.Elements)
 		newElems[len(list.Elements)] = args[1]
@@ -1005,7 +923,6 @@ func (interp *Interpreter) registerBuiltins() {
 		if len(args) != 1 {
 			return nil, fmt.Errorf("hash() takes 1 argument, got %d", len(args))
 		}
-		// Simple hash: sum of bytes of Inspect() string
 		s := args[0].Inspect()
 		var h int64
 		for _, c := range s {
@@ -1028,7 +945,6 @@ func (interp *Interpreter) registerBuiltins() {
 		}
 		return nil, fmt.Errorf("abs() requires Int argument")
 	}})
-	// List.of — used in pipeline sources
 	interp.env.Set("List", &ObjectVal{
 		TypeName: "List",
 		Fields: map[string]Value{
@@ -1042,7 +958,6 @@ func (interp *Interpreter) registerBuiltins() {
 			}},
 		},
 	})
-	// Bytes namespace
 	interp.env.Set("Bytes", &ObjectVal{
 		TypeName: "Bytes",
 		Fields: map[string]Value{
@@ -1082,7 +997,6 @@ func (interp *Interpreter) registerBuiltins() {
 			}},
 		},
 	})
-	// Collector.collect — used in pipeline sinks
 	interp.env.Set("Collector", &ObjectVal{
 		TypeName: "Collector",
 		Fields: map[string]Value{
@@ -1093,7 +1007,6 @@ func (interp *Interpreter) registerBuiltins() {
 			}},
 		},
 	})
-	// String builtins
 	interp.env.Set("join", &BuiltinVal{Name: "join", Fn: func(args []Value) (Value, error) {
 		if len(args) != 2 {
 			return nil, fmt.Errorf("join() takes 2 arguments, got %d", len(args))
@@ -1290,7 +1203,6 @@ func (interp *Interpreter) registerBuiltins() {
 		}
 		return &StringVal{V: strings.Repeat(s.V, int(n.V))}, nil
 	}})
-	// List higher-order builtins
 	interp.env.Set("map", &BuiltinVal{Name: "map", Fn: func(args []Value) (Value, error) {
 		if len(args) != 2 {
 			return nil, fmt.Errorf("map() takes 2 arguments, got %d", len(args))
@@ -1411,7 +1323,6 @@ func (interp *Interpreter) registerBuiltins() {
 		}
 		return &ListVal{Elements: result}, nil
 	}})
-	// Math builtins
 	interp.env.Set("floor", &BuiltinVal{Name: "floor", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
 			return nil, fmt.Errorf("floor() takes 1 argument, got %d", len(args))
@@ -1484,21 +1395,13 @@ func (interp *Interpreter) registerBuiltins() {
 			return nil, fmt.Errorf("round() requires Float or Int argument")
 		}
 	}})
-	// Map namespace
 	interp.env.Set("Map", &ObjectVal{
 		TypeName: "Map",
 		Fields: map[string]Value{
 			"new": &BuiltinVal{Name: "Map.new", Fn: func(args []Value) (Value, error) {
 				return &MapVal{Entries: make(map[string]Value), Order: nil}, nil
 			}},
-			// Map.of(k1, v1, k2, v2, ...) — construct a populated map in
-			// one expression. Useful for HTTP headers, JSON-like payloads,
-			// and any callsite where Map.new() + repeated .set() is noise.
-			//
-			// Map.of(obj) — single-arg form: copy an ObjectVal's fields into
-			// a new map (keys are field names, values are field values).
 			"of": &BuiltinVal{Name: "Map.of", Fn: func(args []Value) (Value, error) {
-				// One-arg ObjectVal form
 				if len(args) == 1 {
 					if ov, ok := args[0].(*ObjectVal); ok {
 						m := &MapVal{Entries: make(map[string]Value, len(ov.Fields)), Order: nil}
@@ -1527,7 +1430,6 @@ func (interp *Interpreter) registerBuiltins() {
 			}},
 		},
 	})
-	// Math namespace with constants
 	interp.env.Set("Math", &ObjectVal{
 		TypeName: "Math",
 		Fields: map[string]Value{
@@ -1535,7 +1437,6 @@ func (interp *Interpreter) registerBuiltins() {
 			"E":  &FloatVal{V: math.E},
 		},
 	})
-	// env() builtin — read environment variables
 	interp.env.Set("env", &BuiltinVal{Name: "env", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
 			return nil, fmt.Errorf("env() takes 1 argument, got %d", len(args))
@@ -1546,16 +1447,12 @@ func (interp *Interpreter) registerBuiltins() {
 		}
 		val := os.Getenv(key.V)
 		if val == "" {
-			// Check if the variable actually exists but is empty
 			if _, exists := os.LookupEnv(key.V); !exists {
 				return &NilVal{}, nil
 			}
 		}
 		return withLabels(&StringVal{V: val}, LabelPrivate), nil
 	}})
-	// args() builtin — returns the CLI args passed after the script
-	// filename, in order. Empty list when invoked outside `yoru run`
-	// or when no extra args were supplied.
 	interp.env.Set("args", &BuiltinVal{Name: "args", Fn: func(_ []Value) (Value, error) {
 		elems := make([]Value, len(interp.scriptArgs))
 		for i, a := range interp.scriptArgs {
@@ -1563,11 +1460,6 @@ func (interp *Interpreter) registerBuiltins() {
 		}
 		return &ListVal{Elements: elems}, nil
 	}})
-	// define_tool(source) — parse a Yoru source string and register any
-	// `tool { ... }` / `object { ... }` / `enum { ... }` declarations it
-	// contains. Used by meta-tools that let an agent extend its toolkit
-	// at runtime. Returns the list of tool names that were registered,
-	// or Result.Err on parse failure.
 	interp.env.Set("define_tool", &BuiltinVal{Name: "define_tool", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
 			return makeErrResult("define_tool_bad_args",
@@ -1602,10 +1494,6 @@ func (interp *Interpreter) registerBuiltins() {
 		return &ListVal{Elements: registered}, nil
 	}})
 
-	// degraded(value) -> Bool returns true iff `value` is the wrapped
-	// Degraded ObjectVal produced by a circuit-breaker fallback path.
-	// Returns false for any other shape, so existing callers that don't
-	// know about degradation continue to work unchanged.
 	interp.env.Set("degraded", &BuiltinVal{Name: "degraded", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
 			return &BoolVal{V: false}, nil
@@ -1617,12 +1505,6 @@ func (interp *Interpreter) registerBuiltins() {
 		return &BoolVal{V: obj.TypeName == "Degraded"}, nil
 	}})
 
-	// agent_circuit_reset(agent_name) -> Bool force-closes the breaker
-	// for the named agent declaration. Returns true if a breaker existed
-	// (i.e. the agent was declared with a `circuit { ... }` block AND has
-	// been spawned at least once), false otherwise. Useful for ops or
-	// integration tests that want to clear breaker state without a
-	// process restart.
 	interp.env.Set("agent_circuit_reset", &BuiltinVal{Name: "agent_circuit_reset", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
 			return &BoolVal{V: false}, nil
@@ -1645,11 +1527,6 @@ func (interp *Interpreter) registerBuiltins() {
 		return &BoolVal{V: true}, nil
 	}})
 
-	// set_approval_handler(fn(req) -> String) -> Bool registers a Yoru
-	// function as the resolver for the `.program` approval channel
-	// (Session 31). Process-global: all agents using `channel: .program`
-	// share the same handler. Returns true if the argument was a
-	// function, false otherwise.
 	interp.env.Set("set_approval_handler", &BuiltinVal{Name: "set_approval_handler", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
 			return &BoolVal{V: false}, nil
@@ -1664,12 +1541,6 @@ func (interp *Interpreter) registerBuiltins() {
 		return &BoolVal{V: true}, nil
 	}})
 
-	// mcp_notify(method, payload) -> Result[Nil, Error] publishes a
-	// pre-declared MCP notification to the connected client. Returns
-	// Result.Err with a specific `kind` on transport / validation
-	// failures (no_mcp_transport, mcp_notify_unknown_method,
-	// mcp_notify_payload_missing_field, mcp_notify_payload_type_mismatch,
-	// mcp_publish_timeout, mcp_not_initialized).
 	interp.env.Set("mcp_notify", &BuiltinVal{Name: "mcp_notify", Fn: func(args []Value) (Value, error) {
 		if len(args) != 2 {
 			return makeErrResult("mcp_notify_bad_args",
@@ -1685,10 +1556,6 @@ func (interp *Interpreter) registerBuiltins() {
 		return makeOkResult(&NilVal{}), nil
 	}})
 
-	// Supervisor.new(names, strategy, max_restarts, window_seconds) —
-	// general-purpose supervision over actors AND agents (supervise_agents
-	// is agent-only and auto-starts; this is the explicit-lifecycle variant).
-	// Returns a SupervisorVal; call .start() before .children() returns refs.
 	supervisorNS := &ObjectVal{
 		TypeName: "Supervisor",
 		Fields:   map[string]Value{},
@@ -1744,8 +1611,6 @@ func (interp *Interpreter) registerBuiltins() {
 			if !ok {
 				return makeErrResult("supervisor_bad_args", "child names must be Strings"), nil
 			}
-			// Actor lookup first, then agent. Unknown name fails closed —
-			// safer than silently dropping a misspelled child name.
 			if decl, exists := interp.actorDecls[name.V]; exists {
 				specs = append(specs, ChildSpec{Name: name.V, ActorDecl: decl})
 			} else if decl, exists := interp.agentDecls[name.V]; exists {
@@ -1766,13 +1631,6 @@ func (interp *Interpreter) registerBuiltins() {
 	}}
 	interp.env.Set("Supervisor", supervisorNS)
 
-	// supervise_agents(names, strategy, max_restarts, window_seconds) — wires
-	// the listed agent declarations under a single Supervisor with restart
-	// policy. Returns a Map of name → ActorRef so callers can hold and chat
-	// against each child. Strategy strings: "one_for_one", "one_for_all",
-	// "rest_for_one". On crash, the supervisor restarts according to strategy;
-	// if any child exceeds max_restarts within window_seconds, the whole
-	// supervisor stops.
 	interp.env.Set("supervise_agents", &BuiltinVal{Name: "supervise_agents", Fn: func(args []Value) (Value, error) {
 		if len(args) < 1 {
 			return makeErrResult("supervisor_bad_args", "supervise_agents(names, strategy, max_restarts, window_seconds) requires at least 1 argument"), nil
@@ -1840,9 +1698,6 @@ func (interp *Interpreter) registerBuiltins() {
 			return makeErrResult("supervisor_start_failed", err.Error()), nil
 		}
 
-		// Return a Map of name → ActorRef. The supervisor itself is reachable
-		// via the __supervisor__ key so callers can call .stop() if needed
-		// (future builtin).
 		result := &MapVal{Entries: make(map[string]Value)}
 		refs := sup.Children()
 		for i, child := range specs {
@@ -1852,10 +1707,6 @@ func (interp *Interpreter) registerBuiltins() {
 		return result, nil
 	}})
 
-	// with_capability(name, fn) — pushes the named capability onto the
-	// interpreter's capability stack for the duration of fn(), then pops it.
-	// Tools declared with `capability: .name` only run when their capability
-	// is present on the stack.
 	interp.env.Set("with_capability", &BuiltinVal{Name: "with_capability", Fn: func(args []Value) (Value, error) {
 		if len(args) != 2 {
 			return makeErrResult("capability_bad_args",
@@ -1865,17 +1716,12 @@ func (interp *Interpreter) registerBuiltins() {
 		if !ok {
 			return makeErrResult("capability_bad_args", "with_capability name must be a String"), nil
 		}
-		// Fail closed: a granted capability must be a declared perm-cap grant
-		// (`capability <Name> { ... }`). Prevents granting an ad-hoc string
-		// the static model never authorized (Item 2c).
 		if _, declared := interp.capabilityDecls[name.V]; !declared {
 			return makeErrResult("capability_undeclared",
 				"with_capability: capability '"+name.V+"' is not declared"), nil
 		}
-		// args[1] must be callable
 		switch args[1].(type) {
 		case *FunctionVal, *BuiltinVal:
-			// ok
 		default:
 			return makeErrResult("capability_bad_args", "with_capability body must be a function"), nil
 		}
@@ -1892,15 +1738,9 @@ func (interp *Interpreter) hasCapability(name string) bool {
 	return slices.Contains(interp.capabilityStack, name)
 }
 
-// checkToolCapability enforces a tool's declared permission capabilities:
-// EVERY required capability must currently be granted (on the scope stack).
-// Returns a Result.Err{capability_denied} naming the first ungranted
-// capability, or nil when the tool is permitted to run. Single denial site
-// for both the special-form and *ToolVal invocation paths (Item 2c).
 func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDecl, argLabels Label) Value {
 	caps := decl.Capabilities
 	if len(caps) == 0 && decl.Capability != "" {
-		// Back-compat for decls that set only the legacy single field.
 		caps = []string{decl.Capability}
 	}
 	missing := ""
@@ -1910,8 +1750,6 @@ func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDec
 			break
 		}
 	}
-	// Enforcement and recording are one atomic outcome (Item 4): no denial
-	// without a trail entry, no entry without the matching enforcement.
 	if missing != "" {
 		interp.metricCounterInc("yoru_agent_tool_denials_total", "reason", "capability_denied")
 	}
@@ -1927,10 +1765,6 @@ func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDec
 	return nil
 }
 
-// buildAuditEntry captures the factual record of a governed tool action: the
-// tool chosen, the tools available, its declared effects, the perm-caps it
-// requires, the allow/deny decision, and the capabilities currently granted.
-// No model interpretability is recorded (see the audit package doc).
 func (interp *Interpreter) buildAuditEntry(name string, decl *parser.ToolDecl, caps []string, missing string) audit.Entry {
 	available := make([]string, 0, len(interp.toolDecls))
 	for n := range interp.toolDecls {
@@ -1959,9 +1793,6 @@ func (interp *Interpreter) SetAuditTrail(t *audit.Trail) { interp.auditTrail = t
 // AuditTrail returns the installed trail, or nil.
 func (interp *Interpreter) AuditTrail() *audit.Trail { return interp.auditTrail }
 
-// constructFrame is one governed construct currently executing. allowedEffects
-// nil means "unrestricted" — an ungoverned construct that pins the scope (so a
-// governed caller does not capture the callee's effects) without enforcing.
 type constructFrame struct {
 	kind           string
 	name           string
@@ -1969,10 +1800,6 @@ type constructFrame struct {
 	allowedFlows   map[string]Label
 }
 
-// BindManifest loads a manifest's declared sets as the runtime enforcement
-// ceiling and turns enforcement on: a governed construct may thereafter
-// perform only effects in its manifest entry (Item 5). Propagated to child
-// interpreters.
 func (interp *Interpreter) BindManifest(m *manifest.Manifest) {
 	effects := make(map[string]map[string]bool, len(m.Constructs))
 	names := make(map[string]bool, len(m.Constructs))
@@ -1987,23 +1814,17 @@ func (interp *Interpreter) BindManifest(m *manifest.Manifest) {
 	interp.manifestEffects = effects
 	interp.manifestConstructs = names
 	interp.manifestFlows = grantFlowTable(m.Capabilities)
+	if m.MCPPins != nil {
+		interp.imports().signedPins = m.MCPPins
+	}
 	interp.enforceManifest = true
 }
 
-// enterToolFrame pushes the manifest construct frame for a tool about to run
-// (Item 5) and returns a pop function to defer. A tool that declares nothing
-// is ungoverned (opt-out, like the checker) and gets an unrestricted (nil)
-// frame that pins the scope without enforcing, so a governed caller does not
-// capture this callee's effects. manifestEffects has an entry for EVERY tool
-// (even ungoverned ones, with an empty set), so the governed check keys on
-// the DECLARATION, not on entry presence. Shared by evalToolRun and
-// evalToolRunFromValues so the special-form and value-call paths cannot
-// diverge and leave a tool's ceiling unenforced.
 func (interp *Interpreter) enterToolFrame(name string, decl *parser.ToolDecl) func() {
 	if !interp.enforceManifest {
 		return func() {}
 	}
-	var frameEffects map[string]bool // nil = unrestricted
+	var frameEffects map[string]bool
 	if decl.Minted {
 		frameEffects = make(map[string]bool, len(decl.Effects))
 		for _, e := range decl.Effects {
@@ -2012,8 +1833,6 @@ func (interp *Interpreter) enterToolFrame(name string, decl *parser.ToolDecl) fu
 	} else if !decl.Ungoverned && (decl.EffectsDeclared || len(decl.Capabilities) > 0) {
 		allowed, hasEntry := interp.manifestEffects[name]
 		if !hasEntry {
-			// A governed construct with no manifest entry cannot be trusted
-			// to stay within any ceiling — refuse it (fail closed).
 			interp.recordManifestFault(name, "")
 			panic(fmt.Sprintf("runtime error: governed tool '%s' has no manifest entry", name))
 		}
@@ -2052,13 +1871,6 @@ func (interp *Interpreter) BuildManifest() *manifest.Manifest {
 	return manifest.FromProgram(prog)
 }
 
-// enterConstructFrame pushes a manifest frame for a non-tool governed
-// construct (a service handler / pipeline stage) about to execute its body,
-// returning a pop function to defer. A construct that declares nothing is
-// ungoverned and gets no frame (so its direct effects run unrestricted, like
-// the checker's opt-in). When governed, the body's DIRECT effects are then
-// bounded to the construct's manifest entry — closing the gap where only
-// tools invoked from a body were enforced, not the body's own effects.
 func (interp *Interpreter) enterConstructFrame(kind, name string, declared []string) func() {
 	if !interp.enforceManifest || len(declared) == 0 {
 		return func() {}
@@ -2127,8 +1939,6 @@ func (interp *Interpreter) enforceEffectAllowed(effect string) {
 	}
 }
 
-// recordManifestFault appends a hard-fault denial to the audit trail before
-// the runtime fails closed, so a divergence is both blocked AND recorded.
 func (interp *Interpreter) recordManifestFault(construct, effect string) {
 	if interp.auditTrail == nil {
 		return
@@ -2151,7 +1961,6 @@ func (interp *Interpreter) ApplyCallback(fn Value, args []Value) Value {
 	return interp.applyCallback(fn, args)
 }
 
-// applyCallback calls a FunctionVal or BuiltinVal with the given arguments.
 func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 	switch f := fn.(type) {
 	case *FunctionVal:
@@ -2228,7 +2037,6 @@ func (interp *Interpreter) evalStatement(stmt parser.Statement) Value {
 	case *parser.ExpressionStatement:
 		return interp.evalExpression(s.Expression)
 	case *parser.FnDecl:
-		// Already registered in pass 1; skip
 		return nil
 	case *parser.ObjectDecl:
 		return nil
@@ -2243,6 +2051,8 @@ func (interp *Interpreter) evalStatement(stmt parser.Statement) Value {
 	case *parser.AgentDecl:
 		return nil
 	case *parser.EvalDecl:
+		return nil
+	case *parser.MCPImportDecl:
 		return nil
 	case *parser.MCPDecl:
 		return nil
@@ -2263,8 +2073,6 @@ func (interp *Interpreter) evalStatement(stmt parser.Statement) Value {
 	case *parser.TypeAliasDecl:
 		return nil
 	case *parser.TriggerDecl:
-		// Already registered in pass 1; the runtime goroutine starts
-		// via interp.StartTriggers() called by the CLI / build template.
 		return nil
 	case *parser.EmitStatement:
 		return interp.evalEmitStatement(s)
@@ -2443,18 +2251,15 @@ func (interp *Interpreter) evalPostfix(expr *parser.PostfixExpression) Value {
 // ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
-	// Send: target <- message
 	if expr.Operator == "<-" {
 		return interp.evalSend(expr)
 	}
 
-	// Null coalesce: left ?? right — short-circuit on right
 	if expr.Operator == "??" {
 		left := interp.evalExpression(expr.Left)
 		if rs, ok := left.(*ReturnSignal); ok {
 			return rs
 		}
-		// Result.Ok → unwrap value
 		if ev, ok := left.(*EnumVal); ok {
 			if ev.TypeName == "Result" && ev.Variant == "Ok" {
 				return ev.Fields["value"]
@@ -2469,11 +2274,9 @@ func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
 				return interp.evalExpression(expr.Right)
 			}
 		}
-		// nil → use default
 		if _, ok := left.(*NilVal); ok {
 			return interp.evalExpression(expr.Right)
 		}
-		// Non-nil, non-Result/Option → pass through
 		return left
 	}
 
@@ -2482,7 +2285,6 @@ func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
 		return rs
 	}
 
-	// Short-circuit logical operators
 	if expr.Operator == "&&" {
 		if lb, ok := left.(*BoolVal); ok {
 			if !lb.V {
@@ -2517,21 +2319,18 @@ func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
 
 func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right Value) Value {
 
-	// Int arithmetic
 	if li, ok := left.(*IntVal); ok {
 		if ri, ok := right.(*IntVal); ok {
 			return interp.evalIntInfix(expr.Operator, li.V, ri.V)
 		}
 	}
 
-	// Float arithmetic
 	if lf, ok := left.(*FloatVal); ok {
 		if rf, ok := right.(*FloatVal); ok {
 			return interp.evalFloatInfix(expr.Operator, lf.V, rf.V)
 		}
 	}
 
-	// Bytes concatenation and equality
 	if lb, ok := left.(*BytesVal); ok {
 		if rb, ok := right.(*BytesVal); ok {
 			if expr.Operator == "+" {
@@ -2549,7 +2348,6 @@ func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right 
 		}
 	}
 
-	// String concatenation
 	if ls, ok := left.(*StringVal); ok {
 		if rs, ok := right.(*StringVal); ok {
 			if expr.Operator == "+" {
@@ -2564,7 +2362,6 @@ func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right 
 		}
 	}
 
-	// Bool equality
 	if lb, ok := left.(*BoolVal); ok {
 		if rb, ok := right.(*BoolVal); ok {
 			if expr.Operator == "==" {
@@ -2576,12 +2373,6 @@ func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right 
 		}
 	}
 
-	// Opaque credentials are LOUD on every non-equality operator
-	// (AGENT-SUBSTRATE §4.2): concatenation would either leak the value
-	// (if it inspected raw) or silently no-op to nil (the fall-through
-	// below). Both are prohibited — the typed error names the type and
-	// never carries the payload. Equality/inequality is sanctioned and
-	// handled above via Equals.
 	if expr.Operator != "==" && expr.Operator != "!=" {
 		_, lTok := left.(*TokenVal)
 		_, rTok := right.(*TokenVal)
@@ -2597,7 +2388,6 @@ func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right 
 		}
 	}
 
-	// General equality via Equals
 	if expr.Operator == "==" {
 		return &BoolVal{V: left.Equals(right)}
 	}
@@ -2768,8 +2558,6 @@ func addValuesRaw(a, b Value) Value {
 			return &StringVal{V: as.V + bs.V}
 		}
 	}
-	// Mismatched/unsupported operands must be loud, not a silent no-op that
-	// leaves the accumulator unchanged (GAPS Tier 3).
 	panic(fmt.Sprintf("runtime error: cannot apply '+=' to %s and %s", a.Type(), b.Type()))
 }
 
@@ -3028,7 +2816,6 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 // ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
-	// Check for enum variant construction: Type.Variant(args)
 	if fa, ok := expr.Function.(*parser.FieldAccessExpression); ok {
 		if ident, ok := fa.Left.(*parser.Identifier); ok {
 			if _, isEnum := interp.enumDecls[ident.Value]; isEnum {
@@ -3037,7 +2824,6 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		}
 	}
 
-	// Check for actor.ask(MessageType) or actor.ask(MessageType(args))
 	if fa, ok := expr.Function.(*parser.FieldAccessExpression); ok {
 		if fa.Field == "ask" {
 			left := interp.evalExpression(fa.Left)
@@ -3047,7 +2833,6 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		}
 	}
 
-	// Check for agent_ref.chat(prompt) — synchronous request to a spawned agent.
 	if fa, ok := expr.Function.(*parser.FieldAccessExpression); ok {
 		if fa.Field == "chat" {
 			left := interp.evalExpression(fa.Left)
@@ -3057,7 +2842,6 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		}
 	}
 
-	// Check for Pipeline.run()
 	if fa, ok := expr.Function.(*parser.FieldAccessExpression); ok {
 		if fa.Field == "run" {
 			if ident, ok := fa.Left.(*parser.Identifier); ok {
@@ -3068,7 +2852,6 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		}
 	}
 
-	// Check for Tool.run(args) or Tool.schema()
 	if fa, ok := expr.Function.(*parser.FieldAccessExpression); ok {
 		if ident, ok := fa.Left.(*parser.Identifier); ok {
 			if _, isTool := interp.toolDecls[ident.Value]; isTool {
@@ -3087,7 +2870,6 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		return rs
 	}
 
-	// Evaluate args
 	args := make([]Value, len(expr.Args))
 	for i, a := range expr.Args {
 		args[i] = interp.evalExpression(a.Value)
@@ -3106,12 +2888,10 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallArg, args []Value) Value {
 	fnEnv := NewEnclosedEnvironment(fn.Env)
 
-	// Bind self for impl methods
 	if fn.Self != nil {
 		fnEnv.Set("self", fn.Self)
 	}
 
-	// Bind params from call args
 	argIdx := 0
 	for _, param := range fn.Params {
 		if param.Name == "self" {
@@ -3119,20 +2899,17 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 		}
 		var val Value = &NilVal{}
 
-		// Try named arg first
 		for i, arg := range callArgs {
 			if arg.Name == param.Name {
 				val = args[i]
 				break
 			}
 		}
-		// Fall back to positional
 		if _, ok := val.(*NilVal); ok && argIdx < len(callArgs) && callArgs[argIdx].Name == "" {
 			val = args[argIdx]
 		}
 		argIdx++
 
-		// Fall back to default
 		if _, ok := val.(*NilVal); ok && param.Default != nil {
 			val = interp.evalExpression(param.Default)
 		}
@@ -3148,8 +2925,6 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 	if rs, ok := result.(*ReturnSignal); ok {
 		return rs.Value
 	}
-	// break/continue must be caught by an enclosing loop. Escaping the
-	// function body means the user wrote them outside any loop.
 	if _, ok := result.(*BreakSignal); ok {
 		panic("runtime error: 'break' outside loop")
 	}
@@ -3164,7 +2939,6 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 // ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) Value {
-	// Check for enum construction without args: Type.Variant
 	if ident, ok := expr.Left.(*parser.Identifier); ok {
 		if _, isEnum := interp.enumDecls[ident.Value]; isEnum {
 			return &EnumVal{TypeName: ident.Value, Variant: expr.Field}
@@ -3173,9 +2947,8 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 
 	left := interp.evalExpression(expr.Left)
 
-	// Effect namespace method resolution
 	if ns, ok := left.(*EffectNamespaceVal); ok {
-		interp.enforceEffectAllowed(ns.Name) // Item 5: fail closed on undeclared effect
+		interp.enforceEffectAllowed(ns.Name)
 		handler, found := interp.effectStack.Resolve(ns.Name)
 		if !found {
 			panic(fmt.Sprintf("runtime error: effect '%s' used but no handler installed", ns.Name))
@@ -3188,21 +2961,16 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		return &NilVal{}
 	}
 
-	// Actor ask: ref.ask(MessageType) — returns a builtin marker
-	// Actual interception happens in evalCall to preserve raw AST args
 	if _, ok := left.(*ActorRef); ok {
 		if expr.Field == "ask" {
 			ref := left.(*ActorRef)
 			return &BuiltinVal{Name: "__actor_ask__", Fn: func(args []Value) (Value, error) {
-				// This is called with already-evaluated args; won't have method name
-				// Real handling is in evalCall
 				_ = ref
 				return &NilVal{}, nil
 			}}
 		}
 	}
 
-	// actorSelf field access
 	if selfProxy, ok := left.(*actorSelf); ok {
 		if val, found := selfProxy.GetField(expr.Field); found {
 			return val
@@ -3210,7 +2978,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		return &NilVal{}
 	}
 
-	// Bytes field access / methods
 	if bv, ok := left.(*BytesVal); ok {
 		switch expr.Field {
 		case "len":
@@ -3253,7 +3020,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		return &NilVal{}
 	}
 
-	// MapVal method dispatch
 	if mv, ok := left.(*MapVal); ok {
 		switch expr.Field {
 		case "get":
@@ -3279,8 +3045,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 				if !ok {
 					return nil, fmt.Errorf("Map.set() key must be String")
 				}
-				// Immutable: build a new MapVal so the original is untouched.
-				// Avoids cross-actor corruption when maps are shared by value.
 				newEntries := make(map[string]Value, len(mv.Entries)+1)
 				maps.Copy(newEntries, mv.Entries)
 				newOrder := make([]string, len(mv.Order))
@@ -3312,7 +3076,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 				if !ok {
 					return nil, fmt.Errorf("Map.delete() key must be String")
 				}
-				// Immutable: build a new MapVal so the original keeps the key.
 				newEntries := make(map[string]Value, len(mv.Entries))
 				for kk, vv := range mv.Entries {
 					if kk != k.V {
@@ -3357,19 +3120,10 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		return &NilVal{}
 	}
 
-	// ToolVal method dispatch. Same shapes as the special-form path that
-	// used to live in evalCall for `Foo.run(args)` / `Foo.schema()`, plus
-	// introspection helpers (.name, .description, .input_schema).
 	if tv, ok := left.(*ToolVal); ok {
 		switch expr.Field {
 		case "run":
 			return &BuiltinVal{Name: tv.Name + ".run", Fn: func(args []Value) (Value, error) {
-				// The legacy run path takes the parser CallArgs (so named-arg
-				// dispatch works). When we land here from a method call on a
-				// value, we don't have the original CallArgs — only the
-				// evaluated positional args. Most tools use named args, so
-				// fall back to evalToolRunFromValues which keys the synthetic
-				// Input object's fields from the input-decl order.
 				return tv.interp.evalToolRunFromValues(tv.Name, args), nil
 			}}
 		case "schema":
@@ -3399,9 +3153,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		return &NilVal{}
 	}
 
-	// SupervisorVal method dispatch — `.start()`, `.stop()`, `.children()`,
-	// `.add_child(name)`. Returns are wrapped in symmetric Result shape
-	// (Ok on success, Err on bad input) to match the rest of the language.
 	if sv, ok := left.(*SupervisorVal); ok {
 		switch expr.Field {
 		case "start":
@@ -3419,9 +3170,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		case "children":
 			return &BuiltinVal{Name: "Supervisor.children", Fn: func(args []Value) (Value, error) {
 				refs := sv.Sup.Children()
-				// Build name→ref Map. Before start() Children() returns the
-				// child slice with nil refs in each slot; skip those so the
-				// returned Map only holds live refs (zero entries before start).
 				entries := make(map[string]Value)
 				var order []string
 				for i, ref := range refs {
@@ -3473,7 +3221,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		return &NilVal{}
 	}
 
-	// Object field access
 	if obj, ok := left.(*ObjectVal); ok {
 		if val, exists := obj.Fields[expr.Field]; exists {
 			if _, isFn := val.(*BuiltinVal); isFn && obj.HandleNamespace != "" {
@@ -3482,9 +3229,7 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 			}
 			return val
 		}
-		// Check impl methods for this object's type
 		if method := interp.resolveImplMethod(obj.TypeName, expr.Field); method != nil {
-			// Bind self to this object instance
 			return &FunctionVal{
 				Name:   method.Name,
 				Params: method.Params,
@@ -3493,7 +3238,6 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 				Self:   obj,
 			}
 		}
-		// Check delegate fields: forward field/method access through delegate chain
 		if result := interp.resolveFieldOnDelegate(obj, expr.Field, make(map[string]bool)); result != nil {
 			return result
 		}
@@ -4027,14 +3771,8 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 	if !ok {
 		return &NilVal{}
 	}
-	// Manifest binding (Item 5): pin the pipeline as the current governed
-	// construct so its source/sink stage effects (run on this interpreter) are
-	// bound to its manifest entry. NOTE: transform stages run on child
-	// interpreters (callTransformFn) and are enforced statically but not yet
-	// via this frame — see the governance remaining-tail.
 	defer interp.enterConstructFrame("pipeline", name, decl.Effects)()
 
-	// Find the source, transforms, partition, and sink stages
 	var sourceExpr parser.Expression
 	var transforms []parser.Expression
 	var sinkExpr parser.Expression
@@ -4057,15 +3795,10 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 		case "on_error":
 			hasOnError = true
 		case "back_pressure":
-			// back_pressure value parsed but used for metadata only today.
-			// A future runtime can read decl.Stages and dispatch on the
-			// tagged Policy ObjectVal produced by LeadingDotExpression.
 		case "checkpoint":
-			// checkpoint value parsed but used for metadata only
 		}
 	}
 
-	// Evaluate source to get items
 	sourceVal := interp.evalExpression(sourceExpr)
 	var items []Value
 	if list, ok := sourceVal.(*ListVal); ok {
@@ -4073,10 +3806,8 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 	}
 
 	if partitionCount > 1 && len(transforms) > 0 {
-		// Partitioned pipeline: fan out to N workers
 		items = interp.evalPartitionedPipeline(items, transforms, partitionCount)
 	} else {
-		// Sequential transforms
 		for _, txExpr := range transforms {
 			txFn := interp.evalExpression(txExpr)
 			if hasOnError {
@@ -4087,7 +3818,6 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 		}
 	}
 
-	// Sink
 	if sinkExpr != nil {
 		sinkVal := interp.evalExpression(sinkExpr)
 		if sink, ok := sinkVal.(*BuiltinVal); ok {
@@ -4143,10 +3873,6 @@ func (interp *Interpreter) applyTransform(items []Value, txFn Value) []Value {
 func (interp *Interpreter) callTransformFn(fn Value, arg Value) Value {
 	switch f := fn.(type) {
 	case *FunctionVal:
-		// A private interpreter avoids data races in partitioned pipelines.
-		// cloneForChild propagates the governance fields (auditTrail,
-		// manifestEffects, enforceManifest) so effects a pipeline transform
-		// performs stay enforced and audited (governance Items 4-5).
 		child := interp.inheritingChild(NewEnclosedEnvironment(f.Env))
 		if len(f.Params) > 0 {
 			child.env.Set(f.Params[0].Name, arg)
@@ -4260,18 +3986,15 @@ func (interp *Interpreter) evalToolRunLabelled(name string, callArgs []parser.Ca
 	inputFields := make(map[string]Value)
 	for idx, input := range decl.Inputs {
 		var val Value = &NilVal{}
-		// Try named arg
 		for _, arg := range callArgs {
 			if arg.Name == input.Name {
 				val = interp.evalExpression(arg.Value)
 				break
 			}
 		}
-		// Fall back to positional
 		if _, isNil := val.(*NilVal); isNil && idx < len(callArgs) && callArgs[idx].Name == "" {
 			val = interp.evalExpression(callArgs[idx].Value)
 		}
-		// Fall back to default
 		if _, isNil := val.(*NilVal); isNil && input.Default != nil {
 			val = interp.evalExpression(input.Default)
 		}
@@ -4285,8 +4008,6 @@ func (interp *Interpreter) evalToolRunLabelled(name string, callArgs []parser.Ca
 	interp.metricCounterInc("yoru_agent_tool_calls_total", "tool", name)
 	defer interp.enterToolFrame(name, decl)()
 
-	// Call the RunFn with self=nil, i=inputObj. Only Body and Env are read
-	// downstream; the rest of FunctionVal's fields would be dead writes.
 	fnEnv := NewEnclosedEnvironment(interp.env)
 	fnEnv.Set("self", &NilVal{})
 	fnEnv.Set("i", inputObj)
@@ -4343,14 +4064,6 @@ func (interp *Interpreter) validateToolOutput(decl *parser.ToolDecl, result Valu
 	return ov
 }
 
-// evalToolRunFromValues is the value-call variant of evalToolRun. The
-// special-form path takes parser CallArgs (with named/positional info);
-// when a tool is invoked through a *ToolVal (e.g. `let t = MyTool; t.run(x: 1)`)
-// the args land here pre-evaluated. We map positional args to the input
-// fields in declaration order; named-arg dispatch isn't preserved through
-// the BuiltinVal boundary, which is the small cost of making tools
-// first-class values. Most call sites still use the special-form path
-// (`MyTool.run(x: 1)`) which keeps named-arg semantics.
 func (interp *Interpreter) evalToolRunFromValues(name string, args []Value) Value {
 	decl, ok := interp.toolDecls[name]
 	if !ok || decl.RunFn == nil {
@@ -4579,11 +4292,13 @@ func (interp *Interpreter) GetToolDecls() map[string]*parser.ToolDecl {
 	return interp.toolDecls
 }
 
-// GetToolSchema generates a tool.ToolSchema from a named tool declaration.
 func (interp *Interpreter) GetToolSchema(name string) *tool.ToolSchema {
 	decl, ok := interp.toolDecls[name]
 	if !ok {
 		return nil
+	}
+	if decl.ImportedFrom != "" {
+		return interp.importedSchema(name, decl)
 	}
 	adapter := &toolDeclAdapter{decl: decl, interp: interp}
 	schema, err := tool.FromASTWithResolver(adapter, &interpTypeResolver{interp: interp})
@@ -4593,8 +4308,6 @@ func (interp *Interpreter) GetToolSchema(name string) *tool.ToolSchema {
 	return schema
 }
 
-// InvokeToolJSON invokes a tool by name with JSON arguments.
-// Bridges JSON args → synthetic parser.CallArg nodes → evalToolRun().
 func (interp *Interpreter) InvokeToolJSON(name string, argsJSON json.RawMessage) (string, error) {
 	out, _, err := interp.InvokeToolJSONLabelled(name, argsJSON, 0)
 	return out, err
@@ -4605,6 +4318,9 @@ func (interp *Interpreter) InvokeToolJSONLabelled(name string, argsJSON json.Raw
 	if !ok {
 		return "", 0, fmt.Errorf("unknown tool: %s", name)
 	}
+	if decl.ImportedFrom != "" {
+		return interp.invokeImported(name, decl, argsJSON, in)
+	}
 
 	var argsMap map[string]any
 	if len(argsJSON) > 0 {
@@ -4613,7 +4329,6 @@ func (interp *Interpreter) InvokeToolJSONLabelled(name string, argsJSON json.Raw
 		}
 	}
 
-	// Validate required args
 	for _, input := range decl.Inputs {
 		isOptional := strings.HasPrefix(input.TypeExpr, "Option[") || input.Default != nil
 		if !isOptional {

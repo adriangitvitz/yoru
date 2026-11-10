@@ -1,0 +1,12 @@
+{
+  "Tracker": {
+    "create_issue": {
+      "sha256": "8f70b6ad70fe3b334fd3d73cc957ef49e776a4be76ff6e2ffc97712aef39d333",
+      "description": "Create an issue"
+    },
+    "search_issues": {
+      "sha256": "35b6ab4df1e56cb9ca78686785b77ead94b20bc888a0fef7d78d3b18caf78c96",
+      "description": "Search issues by text"
+    }
+  }
+}

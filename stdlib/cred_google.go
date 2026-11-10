@@ -1,14 +1,5 @@
 package stdlib
 
-// Google credential chain for the Cred effect (AGENT-SUBSTRATE §4.2:
-// "Google only" first provider). Implemented directly over net/http
-// against the OAuth2 token endpoint and the GCE metadata server — no
-// cloud SDK dependency, consistent with the repo's dependency rule.
-//
-// The resolver is deployment config (§4.2: "configured outside the
-// program"): GoogleCredResolverFromEnv picks the source from the
-// environment, and tool code can only name an audience/scope/secret.
-
 import (
 	"encoding/base64"
 	"encoding/json"
@@ -30,56 +21,34 @@ const (
 	googleIAMURL     = "https://iamcredentials.googleapis.com/v1"
 )
 
-// GoogleCredConfig selects and parameterizes the credential source.
-// Exactly one of the two sources is active:
-//
-//   - ADC (authorized_user): TokenURL+ClientID+ClientSecret+RefreshToken
-//     set → refresh-token flow against the OAuth2 token endpoint.
-//   - Metadata server: MetadataBase set (empty = GCE default) →
-//     metadata identity endpoint. For secrets the ADC source is required.
 type GoogleCredConfig struct {
-	TokenURL     string // override for tests; default googleTokenURL
-	SecretsURL   string // override for tests; default googleSecretsURL
-	IAMURL       string // override for tests; default googleIAMURL
+	TokenURL     string
+	SecretsURL   string
+	IAMURL       string
 	ClientID     string
 	ClientSecret string
 	RefreshToken string
 
-	MetadataBase string // override for tests; default GCE metadata host
+	MetadataBase string
 
-	// Impersonate is the target service account for
-	//   gcloud auth print-identity-token --impersonate-service-account=$SA --audiences=$AUD
-	// (AGENT-SUBSTRATE §2: the exact shape every real session began with).
-	// A refresh token cannot bind an arbitrary audience — the audience-carrying
-	// identity token only exists via the IAM Credentials API's
-	// generateIdToken, called WITH a delegating access token and gated by
-	// iam.serviceAccounts.getAccessToken on the target SA. When set, this
-	// path takes precedence over metadata and plain refresh minting.
 	Impersonate string
 
-	// Allowlist (AGENT-SUBSTRATE §4.2 end: "Scope belongs in the
-	// capability, not the call" — deployed as resolver config). When a
-	// list is non-nil, requests outside it fail CLOSED with the typed
-	// kind before any network call. nil means unbounded (explicit opt-in,
-	// e.g. local dev); an empty non-nil list denies everything.
 	AllowedAudiences  []string
 	AllowedScopes     []string
-	AllowedSecrets    []string // secret-name prefixes, e.g. "projects/p1/secrets/"
-	AllowAllAudiences bool     // escape hatch for the metadata path
+	AllowedSecrets    []string
+	AllowAllAudiences bool
 }
 
-// GoogleCredResolver implements CredResolver over Google endpoints.
 type GoogleCredResolver struct {
 	cfg    GoogleCredConfig
 	client *http.Client
-	poison string // non-empty: every call fails typed with this cause
+	poison string
 
 	accMu       sync.Mutex
 	accToken    string
 	accTokenExp time.Time
 }
 
-// NewGoogleCredResolver builds a resolver with a 30s HTTP timeout.
 func NewGoogleCredResolver(cfg GoogleCredConfig) *GoogleCredResolver {
 	if cfg.TokenURL == "" {
 		cfg.TokenURL = googleTokenURL
@@ -90,8 +59,6 @@ func NewGoogleCredResolver(cfg GoogleCredConfig) *GoogleCredResolver {
 	if cfg.IAMURL == "" {
 		cfg.IAMURL = googleIAMURL
 	}
-	// Hermetic-test seam: CI must never touch the real endpoints. These
-	// are test-only overrides — production config stays in GoogleCredConfig.
 	if u := os.Getenv("YORU_TEST_TOKEN_URL"); u != "" {
 		cfg.TokenURL = u
 	}
@@ -110,10 +77,6 @@ func NewGoogleCredResolver(cfg GoogleCredConfig) *GoogleCredResolver {
 	}
 }
 
-// GoogleCredResolverFromEnv derives the config from the environment:
-// GOOGLE_APPLICATION_CREDENTIALS pointing at an authorized_user ADC file,
-// or the GCE metadata server when running on Google compute. Returns nil
-// when no source is present so InstallAll can skip the provider.
 func GoogleCredResolverFromEnv() *GoogleCredResolver {
 	if path := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"); path != "" {
 		raw, err := os.ReadFile(path)
@@ -139,14 +102,9 @@ func GoogleCredResolverFromEnv() *GoogleCredResolver {
 			Impersonate:  os.Getenv("GOOGLE_IMPERSONATE_SERVICE_ACCOUNT"),
 		})
 	}
-	// On GCE metadata resolution only succeeds at call time; installing
-	// the provider optimistically is safe because failures are typed.
 	return NewGoogleCredResolver(GoogleCredConfig{MetadataBase: ""})
 }
 
-// poisonedGoogleResolver returns a resolver whose every call fails with
-// the CONSTRUCTION cause — the failedDBDriver precedent. ADC was
-// configured, so "no resolver configured" would mislead the operator.
 func poisonedGoogleResolver(path, cause string) *GoogleCredResolver {
 	return &GoogleCredResolver{poison: "GOOGLE_APPLICATION_CREDENTIALS=" + path + " " + cause,
 		client: &http.Client{Timeout: 30 * time.Second}}
@@ -160,7 +118,6 @@ func (g *GoogleCredResolver) IdentityToken(audience string) (string, *CredError)
 		"audience not authorized", g.cfg.AllowAllAudiences && g.cfg.RefreshToken == ""); cerr != nil {
 		return "", cerr
 	}
-	// Impersonation first (§2 shape): requires a delegating credential.
 	if g.cfg.Impersonate != "" {
 		return g.impersonatedIdentityToken(audience)
 	}
@@ -170,8 +127,7 @@ func (g *GoogleCredResolver) IdentityToken(audience string) (string, *CredError)
 			"client_id":     g.cfg.ClientID,
 			"client_secret": g.cfg.ClientSecret,
 			"refresh_token": g.cfg.RefreshToken,
-			// audience is bound into the minted identity token
-			"audience": audience,
+			"audience":      audience,
 		}, "id_token")
 		if err != nil {
 			return "", err
@@ -190,12 +146,6 @@ func (g *GoogleCredResolver) IdentityToken(audience string) (string, *CredError)
 	return g.doMetadata(req)
 }
 
-// impersonatedIdentityToken exchanges the deployment's own credential for
-// an audience-carrying identity token of the target service account, via
-// POST {IAM}/projects/-/serviceAccounts/{SA}:generateIdToken. The
-// delegating access token comes from the ADC refresh flow; from the
-// metadata server there is nothing to delegate FROM, so that combination
-// fails typed rather than silently minting a non-impersonated token.
 func (g *GoogleCredResolver) impersonatedIdentityToken(audience string) (string, *CredError) {
 	if g.cfg.RefreshToken == "" {
 		return "", &CredError{Kind: CredErrResolverUnconfigured,
@@ -206,11 +156,7 @@ func (g *GoogleCredResolver) impersonatedIdentityToken(audience string) (string,
 		"client_id":     g.cfg.ClientID,
 		"client_secret": g.cfg.ClientSecret,
 		"refresh_token": g.cfg.RefreshToken,
-		// cloud-platform carries iam.serviceAccounts.getAccessToken —
-		// the https://www.googleapis.com/auth/iam scope alone is rejected
-		// with invalid_scope for authorized_user ADC refresh flows
-		// (verified live against Google, 2026-09-28).
-		"scope": "https://www.googleapis.com/auth/cloud-platform",
+		"scope":         "https://www.googleapis.com/auth/cloud-platform",
 	}, "access_token")
 	if cerr != nil {
 		return "", cerr
@@ -273,17 +219,10 @@ func (g *GoogleCredResolver) Secret(name string) (string, *CredError) {
 		"secret not authorized"); cerr != nil {
 		return "", cerr
 	}
-	// Secret Manager via the ADC refresh token: exchange for an access
-	// token (CACHED here — secrets are fetched often; the fetching TOKEN
-	// is infra, not a per-call secret), then call the Secret Manager API.
-	// Kept direct (no SDK). Does NOT go through the Yoru-visible access
-	// token path or its allowlist: this token never reaches tool code.
 	tok, cerr := g.infraAccessToken()
 	if cerr != nil {
 		return "", cerr
 	}
-	// name arrives as "projects/p/secrets/s" or bare "s"; bare names are
-	// resolved against the quota project when present, else rejected.
 	if !strings.Contains(name, "/") {
 		proj := os.Getenv("GOOGLE_CLOUD_PROJECT")
 		if proj == "" {
@@ -292,8 +231,6 @@ func (g *GoogleCredResolver) Secret(name string) (string, *CredError) {
 		}
 		name = "projects/" + proj + "/secrets/" + name
 	}
-	// path segment must be escaped so a name containing ? or # cannot
-	// reshape the request (review nit: bounded impact, still wrong).
 	sreq, serr := http.NewRequest(http.MethodGet,
 		g.cfg.SecretsURL+"/"+url.PathEscape(name)+"/versions/latest:access", nil)
 	if serr != nil {
@@ -324,9 +261,6 @@ func (g *GoogleCredResolver) Secret(name string) (string, *CredError) {
 	return decoded, nil
 }
 
-// infraAccessToken mints (or reuses) the resolver's own cloud-platform
-// access token for Secret Manager. Scoped to the resolver, hidden from
-// tool code — not the Yoru-visible Cred.access_token.
 func (g *GoogleCredResolver) infraAccessToken() (string, *CredError) {
 	g.accMu.Lock()
 	defer g.accMu.Unlock()
@@ -382,9 +316,6 @@ func (g *GoogleCredResolver) mintToken(form map[string]string, field string) (st
 func (g *GoogleCredResolver) doMetadata(req *http.Request) (string, *CredError) {
 	resp, err := g.client.Do(req)
 	if err != nil {
-		// The most common production miss: the metadata path is chosen
-		// because no ADC was configured, and the caller is NOT inside GCP.
-		// Say so — the raw url.Error tells an operator nothing.
 		return "", &CredError{Kind: CredErrResolverFailed,
 			Msg: "metadata server unreachable (" + err.Error() + "): the metadata server only exists inside GCP — outside GCP set GOOGLE_APPLICATION_CREDENTIALS (authorized_user ADC) and optionally GOOGLE_IMPERSONATE_SERVICE_ACCOUNT"}
 	}
@@ -404,16 +335,12 @@ func credResolverErr(format string, err error) *CredError {
 	return &CredError{Kind: CredErrResolverFailed, Msg: fmt.Sprintf(strings.ReplaceAll(format, "%w", "%v"), err)}
 }
 
-// checkAllowlist fails closed: a nil list is unbounded ONLY when the
-// caller explicitly passes allowEmptyUnbounded (the metadata-server path
-// with AllowAllAudiences); otherwise nil is also unbounded for
-// back-compat with dev configs, but empty non-nil denies all.
 func (g *GoogleCredResolver) checkAllowlist(list []string, value, kind, what string, unbounded bool) *CredError {
 	if list == nil && unbounded {
 		return nil
 	}
 	if list == nil {
-		return nil // back-compat: no allowlist configured = unbounded
+		return nil
 	}
 	for _, a := range list {
 		if a == value {
@@ -451,7 +378,6 @@ func credHTTPFailure(what string, status int, body []byte) *CredError {
 }
 
 func base64Decode(s string) (string, error) {
-	// Secret Manager payloads are base64 std with padding.
 	out, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
 		return "", errors.New("base64")

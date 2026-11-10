@@ -1,27 +1,5 @@
 package stdlib
 
-// CredProvider implements the Cred effect namespace (AGENT-SUBSTRATE §4.2):
-//
-//	Cred.identity_token(audience) -> Result[Token, Error]
-//	Cred.access_token(scopes)     -> Result[Token, Error]
-//	Cred.secret(name)             -> Result[Secret, Error]
-//
-// Design constraints from §4.2, enforced here:
-//
-//   - Token and Secret are OPAQUE interpreter values. They render redacted
-//     in Inspect, refuse serialization (valueToGo / SnapshotValue), and the
-//     only sanctioned consumer of a Token is HTTP header attachment.
-//   - The provider is configured OUTSIDE the program: which cloud, which
-//     account and which impersonation chain are deployment config carried
-//     by the CredResolver, never arguments a tool can compute.
-//   - Scope belongs to the capability system (§4.2 end): the resolver is
-//     expected to refuse audiences/scopes/secrets its deployment has not
-//     authorized, surfacing typed errors the tool can branch on.
-//
-// Tokens are cached in the provider instance keyed by request, honoring
-// expiry from the credential chain, because an agent makes many calls per
-// session and minting is a network round trip.
-
 import (
 	"fmt"
 	"io"
@@ -32,16 +10,12 @@ import (
 	"github.com/adriangitvitz/yoru/interpreter"
 )
 
-// CredResolver is the deployment-configured credential chain. Production
-// implementations wrap gcloud/metadata-server/ADC; tests inject fakes.
-// Implementations return *CredError so kinds stay stable.
 type CredResolver interface {
 	IdentityToken(audience string) (string, *CredError)
 	AccessToken(scopes string) (string, *CredError)
 	Secret(name string) (string, *CredError)
 }
 
-// CredError carries a stable error kind across the resolver boundary.
 type CredError struct {
 	Kind string
 	Msg  string
@@ -49,7 +23,6 @@ type CredError struct {
 
 func (e *CredError) Error() string { return e.Msg }
 
-// Error kinds for the Cred namespace. These are API (matched via e.kind).
 const (
 	CredErrBadArgs              = "cred_bad_args"
 	CredErrAudienceNotAuth      = "cred_audience_not_authorized"
@@ -59,9 +32,6 @@ const (
 	CredErrResolverFailed       = "cred_resolver_failed"
 )
 
-// DefaultCredTokenTTL is how long a minted token is reused before
-// re-minting. GCP identity tokens live ~1h; 50 minutes keeps a margin so
-// a cached token is not already-expired when attached.
 const DefaultCredTokenTTL = 50 * time.Minute
 
 type credCacheEntry struct {
@@ -69,21 +39,16 @@ type credCacheEntry struct {
 	expiresAt time.Time
 }
 
-// CredProvider implements the Cred effect namespace over a CredResolver.
 type CredProvider struct {
 	resolver CredResolver
 	TTL      time.Duration
-	poison   string // non-empty: every call fails with this construction cause
+	poison   string
 
 	mu       sync.Mutex
 	cache    map[string]credCacheEntry
 	inflight map[string]*mintCall
 }
 
-// NewCredProvider builds a provider over the given resolver. A nil resolver
-// installs cleanly but every call returns cred_resolver_unconfigured — a
-// Yoru program that declares Cred without deployment config fails loud,
-// never silent.
 func NewCredProvider(r CredResolver) *CredProvider {
 	return &CredProvider{
 		resolver: r,
@@ -109,12 +74,6 @@ func (p *CredProvider) Methods() map[string]interpreter.Value {
 		}
 	}
 	return map[string]interpreter.Value{
-		// fetch_authed is the sanctioned consumer as a PROVIDER METHOD:
-		// it mints an identity token for the audience and issues the GET
-		// with `Authorization: Bearer <tok>` in one call, so the raw
-		// token never has to exist as a String value in Yoru code.
-		// (Tokens are deliberately NOT strings: "Bearer " + tok is a
-		// silent no-op at the evalInfix fall-through — see DECISIONS.md.)
 		"fetch_authed": &interpreter.BuiltinVal{
 			Name: "Cred.fetch_authed",
 			Fn: withPoison(func(args []interpreter.Value) (interpreter.Value, error) {
@@ -127,7 +86,7 @@ func (p *CredProvider) Methods() map[string]interpreter.Value {
 					return credErr(&CredError{Kind: CredErrBadArgs,
 						Msg: "Cred.fetch_authed URL must be a String"}), nil
 				}
-				aud := urlStr.V // default: audience == URL host target
+				aud := urlStr.V
 				if len(args) == 2 {
 					audStr, ok := args[1].(*interpreter.StringVal)
 					if !ok {
@@ -186,10 +145,6 @@ func (p *CredProvider) Methods() map[string]interpreter.Value {
 				if err != nil {
 					return err, nil
 				}
-				// Secrets are NOT cached: unlike tokens they do not expire
-				// on a known clock, and holding extra plaintext copies in
-				// memory widens exactly the surface the opaque type exists
-				// to narrow.
 				raw, cerr := p.resolver.Secret(name)
 				if cerr != nil {
 					return credErr(cerr), nil
@@ -200,11 +155,6 @@ func (p *CredProvider) Methods() map[string]interpreter.Value {
 	}
 }
 
-// mint returns a cached value when fresh, otherwise calls the resolver
-// once and caches the result. mintFn runs OUTSIDE the cache lock (review
-// should-fix: holding the mutex across network I/O serializes all
-// minting behind one slow endpoint); concurrent mints of the same key
-// collapse to one resolver call via the in-flight map (single-flight).
 func (p *CredProvider) mint(cacheKey string, mintFn func() (interpreter.Value, *CredError)) (interpreter.Value, error) {
 	p.mu.Lock()
 	if entry, ok := p.cache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
@@ -215,7 +165,6 @@ func (p *CredProvider) mint(cacheKey string, mintFn func() (interpreter.Value, *
 		p.mu.Unlock()
 		<-call.done
 		if !call.ok {
-			// Leader failed; this caller mints for itself (retry path).
 			val, cerr := mintFn()
 			if cerr != nil {
 				return credErr(cerr), nil
@@ -238,7 +187,7 @@ func (p *CredProvider) mint(cacheKey string, mintFn func() (interpreter.Value, *
 	p.mu.Unlock()
 
 	if cerr != nil {
-		close(call.done) // waiters take the self-mint retry path
+		close(call.done)
 		return credErr(cerr), nil
 	}
 	call.val, call.ok = val, true
@@ -267,12 +216,6 @@ func credErr(e *CredError) interpreter.Value {
 	return interpreter.MakeErrResult(e.Kind, fmt.Sprintf("%s", e.Msg))
 }
 
-// withPoison marks a provider whose DEPLOYMENT CONFIG failed to load:
-// every method fails typed with the cause instead of the generic
-// unconfigured message.
-// httpGetWithToken performs the sanctioned credential consumption: a GET
-// with `Authorization: Bearer <token>` — shaped with the same Response
-// object HTTP.get returns. The raw token exists only inside this call.
 func httpGetWithToken(url string, tok *interpreter.TokenVal) interpreter.Value {
 	client := &http.Client{Timeout: 30 * time.Second}
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -299,8 +242,6 @@ func httpGetWithToken(url string, tok *interpreter.TokenVal) interpreter.Value {
 	})
 }
 
-// identityTokenForTest and secretForTest expose the caching decision to
-// tests without changing the Method surface.
 func (p *CredProvider) identityTokenForTest(aud string) (interpreter.Value, *CredError) {
 	v, err := p.mint("identity:"+aud, func() (interpreter.Value, *CredError) {
 		raw, cerr := p.resolver.IdentityToken(aud)

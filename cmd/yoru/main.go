@@ -49,6 +49,8 @@ func main() {
 		code = evalCmd(os.Args[2:])
 	case "journal":
 		code = journalCmd(os.Args[2:])
+	case "mcp":
+		code = mcpCmd(os.Args[2:])
 	case "audit":
 		if len(os.Args) < 3 {
 			fmt.Fprintln(os.Stderr, "usage: yoru audit <verify|show> <trail-file>")

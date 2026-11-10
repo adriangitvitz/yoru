@@ -107,12 +107,6 @@ type sandboxHostReply struct {
 	Error string          `json:"error,omitempty"`
 }
 
-// RunSandboxedTool executes an SDK-authored tool body as an isolated
-// subprocess (governance Item 7). The guest declares its effects up-front;
-// it may perform NO effect directly — every effect is a JSON-line request
-// back to this host, which runs it through the EffectBroker (declared-set
-// gate + audit trail + native provider). So a Python/TS tool is governed
-// exactly like a native Yoru tool.
 func (interp *Interpreter) RunSandboxedTool(command []string, env []string, construct string, effects []string, input Value) (Value, error) {
 	if len(command) == 0 {
 		return nil, fmt.Errorf("sandbox: empty command")
@@ -143,7 +137,6 @@ func (interp *Interpreter) RunSandboxedTool(command []string, env []string, cons
 	enc := json.NewEncoder(stdin)
 	dec := json.NewDecoder(bufio.NewReader(stdout))
 
-	// Kick off the guest with the tool input.
 	inputJSON, _ := json.Marshal(yoruValueToGo(input))
 	if err := enc.Encode(map[string]any{"type": "invoke", "input": json.RawMessage(inputJSON)}); err != nil {
 		_ = cmd.Process.Kill()

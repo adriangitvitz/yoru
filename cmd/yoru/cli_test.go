@@ -1138,8 +1138,6 @@ func TestCLI_Build_BadSigningKey_FailsLoudly(t *testing.T) {
 	assert.Contains(t, stderr.String(), "YORU_SIGNING_KEY")
 }
 
-// Session 35 / governance Item 4: `yoru run` with YORU_AUDIT records a
-// hash-chained audit trail of governed tool actions to YORU_AUDIT_FILE.
 func TestCLI_Run_EmitsAuditTrail(t *testing.T) {
 	tmp := t.TempDir()
 	src := `
@@ -1165,9 +1163,6 @@ let ok = with_capability("phi_read", fn() => ReadPHI.run(mrn: "M-2"))
 
 	data, err := os.ReadFile(auditPath)
 	require.NoError(t, err)
-	// The trail file is JSONL (one entry per line, streamed + fsynced per
-	// entry so a crashed run keeps its trail). ParseTrail accepts both the
-	// JSONL and the legacy JSON-array format.
 	entries, err := audit.ParseTrail(data)
 	require.NoError(t, err)
 
@@ -1177,7 +1172,6 @@ let ok = with_capability("phi_read", fn() => ReadPHI.run(mrn: "M-2"))
 	assert.Equal(t, "phi_read", entries[0].DeniedCap)
 	assert.Equal(t, "req-42", entries[0].CorrelationID)
 	assert.Equal(t, audit.Allowed, entries[1].Decision)
-	// Chain links entry 1 to entry 0.
 	assert.Equal(t, entries[0].Hash, entries[1].PrevHash)
 	assert.NotEmpty(t, entries[1].Hash)
 }

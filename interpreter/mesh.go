@@ -30,11 +30,6 @@ func (interp *Interpreter) registerMesh(decl *parser.MeshDecl) {
 	interp.env.Set(decl.Name, ns)
 }
 
-// runMesh invokes each stage of the pipeline in order, feeding the
-// prior stage's output (auto-stringified) as the next stage's chat
-// prompt. Returns Result.Ok(<String>) on success or Result.Err with a
-// MeshError ObjectVal carrying {stage, agent, kind, reason} on the
-// first un-retryable failure.
 func (interp *Interpreter) runMesh(decl *parser.MeshDecl, prompt Value) Value {
 	current := prompt
 	var meshBudget *agent.Budget
@@ -48,18 +43,11 @@ func (interp *Interpreter) runMesh(decl *parser.MeshDecl, prompt Value) Value {
 
 	for i, agentName := range decl.Pipeline {
 		agentDecl := interp.agentDecls[agentName]
-		// (EvalProgram validation already confirmed agentDecl != nil)
 
-		// Build the prompt for this stage from the prior output.
-		// Auto-unwrap Degraded (circuit-breaker fallback) so downstream
-		// agents see the inner reply, not the envelope. Serialize typed
-		// <Agent>.Output as JSON.
 		stagePrompt := meshStageInput(current)
 
 		result := interp.runMeshStage(decl, i, agentName, agentDecl, stagePrompt, meshBudget)
 
-		// runMeshStage returns either an Ok-result Value or a MeshError
-		// wrapped in Result.Err. We distinguish by Variant.
 		ev, ok := result.(*EnumVal)
 		if ok && ev.Variant == "Err" {
 			return result
@@ -68,19 +56,14 @@ func (interp *Interpreter) runMesh(decl *parser.MeshDecl, prompt Value) Value {
 			current = ev.Fields["value"]
 			continue
 		}
-		// Any other shape is a runtime bug; surface as a mesh error.
 		return makeMeshErr(i, agentName, "mesh_internal",
 			"unexpected stage result shape: "+result.Type())
 	}
 
-	// Stringify final result at the mesh boundary so callers always
-	// get a String (symmetric with inter-stage stringification).
 	final := meshStageInput(current)
 	return makeOkResult(&StringVal{V: final})
 }
 
-// runMeshStage invokes one stage's agent.chat with retry semantics.
-// Returns either Result.Ok(<reply value>) or Result.Err(MeshError).
 func (interp *Interpreter) runMeshStage(
 	decl *parser.MeshDecl,
 	stageIdx int,
@@ -98,11 +81,9 @@ func (interp *Interpreter) runMeshStage(
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		start := interp.clock.Now()
 
-		// Fresh spawn per attempt. Cheap (one goroutine + 256-cap mailbox).
 		refVal := interp.spawnAgentWithBudget(agentDecl, nil, meshBudget)
 		ref, ok := refVal.(*ActorRef)
 		if !ok {
-			// spawn returned Result.Err (e.g. approval_on_tools_undeclared)
 			return propagateAsMeshErr(stageIdx, agentName, refVal)
 		}
 
@@ -111,7 +92,6 @@ func (interp *Interpreter) runMeshStage(
 
 		ev, isResult := replyVal.(*EnumVal)
 		if !isResult {
-			// .chat always wraps as Result; defense in depth.
 			meshTelemetry(decl.Name, stageIdx, len(decl.Pipeline), agentName, "ok", elapsed)
 			return makeOkResult(replyVal)
 		}
@@ -121,21 +101,16 @@ func (interp *Interpreter) runMeshStage(
 			return ev
 		}
 
-		// Err — extract kind for retry-eligibility decision.
 		kind := errKind(ev)
 		meshTelemetry(decl.Name, stageIdx, len(decl.Pipeline), agentName, "err "+kind, elapsed)
 		lastErr = ev
 
 		if !shouldRetryMeshKind(kind) {
-			// Policy decisions (approval_*, circuit_open) are NOT
-			// transient — retrying would just re-trigger the same
-			// human denial or breaker rejection.
 			break
 		}
 		if attempt == maxAttempts {
 			break
 		}
-		// Continue to next attempt.
 	}
 
 	return propagateAsMeshErr(stageIdx, agentName, lastErr)
@@ -173,11 +148,6 @@ func meshStageInput(v Value) string {
 	return v.Inspect()
 }
 
-// shouldRetryMeshKind decides whether a given Result.Err kind is
-// transient enough to benefit from a mesh-level retry. Policy
-// decisions (approval, circuit) are NEVER retried — they reflect
-// deliberate user/breaker state and would just re-trigger the same
-// denial.
 func shouldRetryMeshKind(kind string) bool {
 	if strings.HasPrefix(kind, "approval_") {
 		return false

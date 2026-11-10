@@ -20,7 +20,6 @@ type Value interface {
 // Primitives
 // ---------------------------------------------------------------------------
 
-// IntVal represents a runtime integer.
 type IntVal struct {
 	V int64
 	labelled
@@ -35,7 +34,6 @@ func (v *IntVal) Equals(o Value) bool {
 	return false
 }
 
-// FloatVal represents a runtime float.
 type FloatVal struct {
 	V float64
 	labelled
@@ -50,7 +48,6 @@ func (v *FloatVal) Equals(o Value) bool {
 	return false
 }
 
-// StringVal represents a runtime string.
 type StringVal struct {
 	V string
 	labelled
@@ -65,7 +62,6 @@ func (v *StringVal) Equals(o Value) bool {
 	return false
 }
 
-// BoolVal represents a runtime boolean.
 type BoolVal struct {
 	V bool
 	labelled
@@ -91,7 +87,6 @@ func (v *NilVal) Equals(o Value) bool { _, ok := o.(*NilVal); return ok }
 // Collections
 // ---------------------------------------------------------------------------
 
-// ListVal represents a runtime list.
 type ListVal struct {
 	Elements []Value
 	labelled
@@ -118,7 +113,6 @@ func (v *ListVal) Equals(o Value) bool {
 	return true
 }
 
-// ObjectVal represents a runtime object instance.
 type ObjectVal struct {
 	TypeName        string
 	Fields          map[string]Value
@@ -160,7 +154,6 @@ func (v *ObjectVal) Equals(o Value) bool {
 // Enum
 // ---------------------------------------------------------------------------
 
-// EnumVal represents a runtime enum variant, optionally with payload fields.
 type EnumVal struct {
 	TypeName string
 	Variant  string
@@ -192,14 +185,13 @@ func (v *EnumVal) Equals(o Value) bool {
 // Callables
 // ---------------------------------------------------------------------------
 
-// FunctionVal represents a user-defined function or lambda (captures its defining env).
 type FunctionVal struct {
 	Name    string
 	Params  []parser.Param
 	Body    *parser.BlockExpression
 	Env     *Environment
 	Effects []string
-	Self    Value // bound receiver for impl methods
+	Self    Value
 	caller  *Interpreter
 }
 
@@ -207,7 +199,6 @@ func (v *FunctionVal) Type() string        { return "Function" }
 func (v *FunctionVal) Inspect() string     { return "<fn " + v.Name + ">" }
 func (v *FunctionVal) Equals(o Value) bool { return v == o }
 
-// BuiltinVal represents a built-in function.
 type BuiltinVal struct {
 	Name     string
 	Fn       func(args []Value) (Value, error)
@@ -408,7 +399,6 @@ func (v *ResponseVal) Equals(o Value) bool {
 // Bytes
 // ---------------------------------------------------------------------------
 
-// BytesVal represents a runtime byte array.
 type BytesVal struct {
 	V []byte
 	labelled
@@ -432,29 +422,15 @@ func (v *BytesVal) Equals(o Value) bool {
 // ToHex returns the hex-encoded string.
 func (v *BytesVal) ToHex() string { return hex.EncodeToString(v.V) }
 
-// ---------------------------------------------------------------------------
-// Opaque credentials (AGENT-SUBSTRATE §4.2)
-// ---------------------------------------------------------------------------
-
-// TokenVal is an opaque minted credential (OIDC identity token or OAuth2
-// access token). Its raw value is reachable only through sanctioned
-// consumers — HTTP header attachment — never through Inspect, JSON, or
-// checkpoints. A credential leaking into a transcript is a published
-// artifact; opacity here is the redaction mechanism, not a filter.
 type TokenVal struct{ V string }
 
 func (v *TokenVal) Type() string    { return "Token" }
 func (v *TokenVal) Inspect() string { return "Token(<redacted>)" }
 func (v *TokenVal) Equals(o Value) bool {
-	// Opaque types compare only for equality, never expose the payload
-	// (§4.2: "attached to a request header and compared, nothing else").
 	ov, ok := o.(*TokenVal)
 	return ok && v.V == ov.V
 }
 
-// SecretVal is an opaque secret payload. Unlike TokenVal there is NO
-// sanctioned consumer — a secret is never a header value — so the raw
-// bytes are reachable only from provider internals.
 type SecretVal struct{ V string }
 
 func (v *SecretVal) Type() string    { return "Secret" }
@@ -468,7 +444,6 @@ func (v *SecretVal) Equals(o Value) bool {
 // Map
 // ---------------------------------------------------------------------------
 
-// MapVal represents a runtime ordered map with string keys.
 type MapVal struct {
 	Entries map[string]Value
 	Order   []string

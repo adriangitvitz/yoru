@@ -22,7 +22,6 @@ import (
 func buildCmd(args []string) int {
 	var target, output, sourceFile string
 
-	// Parse flags
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--target":
@@ -59,7 +58,6 @@ func buildCmd(args []string) int {
 	}
 	src := string(data)
 
-	// Lex + Parse
 	l := lexer.New(src)
 	p := parser.New(l)
 	prog := p.ParseProgram()
@@ -70,12 +68,6 @@ func buildCmd(args []string) int {
 		return 2
 	}
 
-// Type-check before building so the shipped binary is governed by the
-// same static guarantees as `yoru run` (governance Item 1d). Multi-file
-// programs are validated too (close-governance-bypasses): the
-// transitive import ASTs are collected and every file checked against
-// a shared prelude. (Embedding multi-file sources into templates
-// remains out of scope — validation only.)
 if hasImports(prog) {
 	interp0 := interpreter.NewInterpreter()
 	interp0.SetFileReader(&osFileReader{})
@@ -111,11 +103,12 @@ if hasImports(prog) {
 		fmt.Fprintf(os.Stderr, "%s: %s\n", sourceFile, err)
 		return 2
 	}
+	mcpPins, err := interpreter.PinnedImports(prog, filepath.Join(filepath.Dir(absPath(sourceFile)), "yoru.mcp.lock"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %s (run yoru mcp lock %s)\n", err, sourceFile)
+		return 2
+	}
 
-	// Generate the manifest signing key up-front (Item 5) so the public half
-	// can be baked into the binary as its trust anchor: the built binary
-	// verifies its manifest signature against this key and refuses to run on a
-	// mismatch. Only for single-file programs (multi-file → partial manifest).
 	var signingKey ed25519.PrivateKey
 	var trustAnchor string
 	if !hasImports(prog) {
@@ -147,23 +140,15 @@ if hasImports(prog) {
 		return rc
 	}
 
-	// Emit the signed governance manifest alongside the binary (Item 3),
-	// signed with the same key whose public half was baked into the binary.
 	if !hasImports(prog) {
-		if mrc := emitManifest(prog, sourceFile, output, signingKey); mrc != 0 {
+		if mrc := emitManifest(prog, mcpPins, sourceFile, output, signingKey); mrc != 0 {
 			return mrc
 		}
 	}
 	return 0
 }
 
-// emitManifest builds, signs, and writes the governance manifest next to the
-// built binary as `<output>.manifest.json`. The signing key comes from
-// YORU_SIGNING_KEY (hex-encoded 32-byte Ed25519 seed) when set — enabling
-// reproducible, deployer-authenticated manifests — otherwise an ephemeral
-// key is generated per build (integrity/tamper-evidence only). A malformed
-// YORU_SIGNING_KEY fails the build loudly rather than silently falling back.
-func emitManifest(prog *parser.Program, sourceFile, output string, key ed25519.PrivateKey) int {
+func emitManifest(prog *parser.Program, mcpPins map[string]map[string]string, sourceFile, output string, key ed25519.PrivateKey) int {
 	if output == "" {
 		base := filepath.Base(sourceFile)
 		output = strings.TrimSuffix(base, filepath.Ext(base))
@@ -174,6 +159,7 @@ func emitManifest(prog *parser.Program, sourceFile, output string, key ed25519.P
 	}
 
 	m := manifest.FromProgram(prog)
+	m.MCPPins = mcpPins
 	if err := m.Sign(key); err != nil {
 		fmt.Fprintf(os.Stderr, "error: signing manifest: %s\n", err)
 		return 2

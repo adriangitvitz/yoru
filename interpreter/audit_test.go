@@ -45,7 +45,6 @@ func TestInterp_AuditTrail_RecordsDeniedToolCall_Atomic(t *testing.T) {
 	tr := audit.New("run-2")
 	interp := NewInterpreter()
 	interp.SetAuditTrail(tr)
-	// Called WITHOUT with_capability → the gate denies.
 	v, err := interp.EvalSourceInto(`
 capability Web {}
 tool Fetch {
@@ -60,12 +59,10 @@ Fetch.run(url: "u")
 `)
 	require.NoError(t, err)
 
-	// Enforcement: the call returned a denial (body did not run).
 	ev, ok := v.LastValue.(*EnumVal)
 	require.True(t, ok, "expected Result.Err, got %T", v.LastValue)
 	assert.Equal(t, "Err", ev.Variant)
 
-	// Recording: exactly one entry, a denial naming the ungranted cap.
 	entries := tr.Entries()
 	require.Len(t, entries, 1)
 	assert.Equal(t, audit.Denied, entries[0].Decision)
@@ -74,7 +71,6 @@ Fetch.run(url: "u")
 }
 
 func TestInterp_AuditTrail_NilByDefault_NoRecording(t *testing.T) {
-	// With no trail installed, governed calls behave exactly as before.
 	interp := NewInterpreter()
 	require.Nil(t, interp.AuditTrail())
 	_, err := interp.EvalSourceInto(`
@@ -162,14 +158,8 @@ Fetch.run(url: "u")
 		})
 }
 
-// Cred (AGENT-SUBSTRATE §4): the runtime gate is generic over effect names,
-// so a tool whose manifest entry omits Cred hard-faults when its body mints
-// a token — the signed claim is enforced, not advisory.
 func TestInterp_Manifest_CredUndeclared_HardFault(t *testing.T) {
 	interp := NewInterpreter()
-	// Source declares [Cred, HTTP] (checker-clean), but the BOUND manifest
-	// entry says only [HTTP] — the runtime gate must catch the divergence
-	// when the body mints.
 	interp.BindManifest(&manifest.Manifest{
 		Constructs: []manifest.Construct{{Kind: "tool", Name: "FetchRun", Effects: []string{"HTTP"}}},
 	})
@@ -194,9 +184,7 @@ FetchRun.run(run_id: "r")
 
 func TestInterp_Manifest_UngovernedTool_Runs(t *testing.T) {
 	interp := NewInterpreter()
-	interp.BindManifest(&manifest.Manifest{}) // empty
-	// Echo declares no effects/caps → ungoverned → runs unchecked even with
-	// enforcement on (no manifest entry required).
+	interp.BindManifest(&manifest.Manifest{})
 	res, err := interp.EvalSourceInto(`
 tool Echo {
   description: "d"

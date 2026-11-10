@@ -2695,6 +2695,57 @@ func TestParser_EvalDecl_UnknownKey(t *testing.T) {
 	assert.Equal(t, `unknown eval key "colour" (line 1, col 19)`, p.Errors()[0])
 }
 
+func TestParser_MCPImport_StdioWithTools(t *testing.T) {
+	prog := parseProgramNoErrors(t, `mcp_import Linear {
+  command: ["linear-mcp", "--stdio"]
+  tools {
+    search_issues { effect: [HTTP], returns: .untrusted }
+    create_issue { effect: [HTTP] }
+  }
+}`)
+	decl := prog.Statements[0].(*MCPImportDecl)
+	assert.Equal(t, "Linear", decl.Name)
+	assert.Equal(t, []string{"linear-mcp", "--stdio"}, decl.Command)
+	require.Len(t, decl.Tools, 2)
+	assert.Equal(t, "search_issues", decl.Tools[0].Name)
+	assert.Equal(t, []string{"HTTP"}, decl.Tools[0].Effects)
+	assert.True(t, decl.Tools[0].EffectsDeclared)
+	assert.Equal(t, []string{"untrusted"}, decl.Tools[0].Returns)
+	assert.Nil(t, decl.Tools[1].Returns)
+}
+
+func TestParser_MCPImport_ToolWithoutEffect_IsRecordedAsUndeclared(t *testing.T) {
+	prog := parseProgramNoErrors(t, `mcp_import Docs { command: ["docs-mcp"] tools { search { returns: [.untrusted, .private] } } }`)
+	tool := prog.Statements[0].(*MCPImportDecl).Tools[0]
+	assert.False(t, tool.EffectsDeclared)
+	assert.Equal(t, []string{"untrusted", "private"}, tool.Returns)
+}
+
+func TestParser_MCPImport_URLTransport(t *testing.T) {
+	prog := parseProgramNoErrors(t, `mcp_import Remote { url: "https://mcp.example/v1" tools { ping { effect: [HTTP] } } }`)
+	assert.Equal(t, "https://mcp.example/v1", prog.Statements[0].(*MCPImportDecl).URL)
+}
+
+func TestParser_MCPImport_AuthAndSink(t *testing.T) {
+	prog := parseProgramNoErrors(t, `mcp_import Notes {
+  url: "https://notes.example/mcp"
+  auth: Cred.secret("notes_token")
+  tools { append { effect: [HTTP], sink: .write } }
+}`)
+	decl := prog.Statements[0].(*MCPImportDecl)
+	call, ok := decl.Auth.(*CallExpression)
+	require.True(t, ok, "got %T", decl.Auth)
+	fa := call.Function.(*FieldAccessExpression)
+	assert.Equal(t, "Cred", fa.Left.(*Identifier).Value)
+	assert.Equal(t, "secret", fa.Field)
+	assert.Equal(t, "write", decl.Tools[0].Sink)
+}
+
+func TestParser_AgentDecl_QualifiedImportedToolReference(t *testing.T) {
+	prog := parseProgramNoErrors(t, `agent A { model: "m" system: "s" tools: [Fetch, Linear.search_issues] }`)
+	assert.Equal(t, []string{"Fetch", "Linear.search_issues"}, prog.Statements[0].(*AgentDecl).Tools)
+}
+
 func TestParser_CapabilityAsIdentifier_StillParses(t *testing.T) {
 	// `capability` is contextual, not reserved: a variable named
 	// `capability` must not be swallowed by the grant dispatch.

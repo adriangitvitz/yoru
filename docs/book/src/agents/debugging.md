@@ -129,6 +129,11 @@ retryability column.
 | `chat_bad_args` | chat dispatch | no | Malformed `chat(...)` arguments. |
 | `chat_timeout` | chat dispatch | no | Agent exceeded the chat timeout. |
 | `llm_not_configured` | dead agent | no | No LLM client: set `OPENROUTER_API_KEY` / `ANTHROPIC_API_KEY`. |
+| `mcp_import_failed` | `mcp_import` connect | no | The server could not be started, reached, initialized or listed. |
+| `mcp_tool_error` | imported tool call | yes | The remote tool returned `isError: true`. |
+| `mcp_tool_missing` | `mcp_import` connect | no | A declared tool is not advertised by the server; the whole server is refused. |
+| `mcp_tool_pin_mismatch` | `mcp_import` connect | no | A declared tool changed since `yoru mcp lock`; the whole server is refused. |
+| `mcp_tool_unpinned` | `mcp_import` connect | no | A declared tool has no pin; run `yoru mcp lock`. |
 | `mesh_bad_args` | mesh | no | `<Mesh>.run` called with wrong arguments. |
 | `mesh_internal` | mesh | yes | Unclassified stage failure; retryable. |
 

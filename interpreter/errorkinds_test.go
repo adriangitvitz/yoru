@@ -58,3 +58,13 @@ func TestErrorKindRegistry_LookupUnknownKind(t *testing.T) {
 	_, ok := ErrorKindLookup("no_such_kind")
 	assert.False(t, ok)
 }
+
+func TestErrorKindRegistry_CoversMCPImportKinds(t *testing.T) {
+	for _, kind := range []string{"mcp_import_failed", "mcp_tool_error", "mcp_tool_missing", "mcp_tool_pin_mismatch", "mcp_tool_unpinned"} {
+		k, ok := ErrorKindLookup(kind)
+		assert.True(t, ok, "kind %q must be in the registry", kind)
+		if kind != "mcp_tool_error" {
+			assert.False(t, k.RetryableByMesh, "%q is a governance refusal", kind)
+		}
+	}
+}

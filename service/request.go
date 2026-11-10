@@ -39,9 +39,7 @@ func SetRequestContext(r *http.Request, key string, val interpreter.Value) *http
 	return r.WithContext(ctx)
 }
 
-// GoRequestToYoru converts a Go HTTP request to a Yoru ObjectVal.
 func GoRequestToYoru(r *http.Request) *interpreter.ObjectVal {
-	// Build headers map as ObjectVal
 	headerFields := make(map[string]interpreter.Value)
 	for k, v := range r.Header {
 		if len(v) > 0 {
@@ -49,7 +47,6 @@ func GoRequestToYoru(r *http.Request) *interpreter.ObjectVal {
 		}
 	}
 
-	// Build query params as ObjectVal
 	queryFields := make(map[string]interpreter.Value)
 	for k, v := range r.URL.Query() {
 		if len(v) > 0 {
@@ -57,7 +54,6 @@ func GoRequestToYoru(r *http.Request) *interpreter.ObjectVal {
 		}
 	}
 
-	// Build context map from the per-request bag stamped by middleware.
 	ctxEntries := make(map[string]interpreter.Value)
 	var ctxOrder []string
 	if bag, ok := r.Context().Value(requestContextKey).(map[string]interpreter.Value); ok {
@@ -67,11 +63,6 @@ func GoRequestToYoru(r *http.Request) *interpreter.ObjectVal {
 		}
 	}
 
-	// Expose the verified client-certificate identity (mTLS) so handlers can
-	// do cert-based authz — e.g. `req.context.get("client_cert_cn") ==
-	// "billing-service"`. Present only when the connection presented a client
-	// cert that the server VERIFIED (ClientAuth = RequireAndVerifyClientCert),
-	// so a handler can trust these values without re-checking the chain.
 	if r.TLS != nil && len(r.TLS.PeerCertificates) > 0 {
 		leaf := r.TLS.PeerCertificates[0]
 		setCtx := func(k, v string) {

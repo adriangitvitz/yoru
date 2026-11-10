@@ -82,8 +82,6 @@ with_capability("phi_read", fn() => ReadPHI.run(mrn: "M-1"))
 }
 
 func Test_Tool_CapabilityScope_RevokedAfterBlock(t *testing.T) {
-	// After the with_capability block exits, the capability is no longer
-	// in scope. A second call without re-granting must fail.
 	src := `
 capability phi_read {}
 tool ReadPHI {
@@ -107,7 +105,6 @@ after
 }
 
 func Test_Tool_DifferentCapability_StillDenied(t *testing.T) {
-	// Granting capability X does not let a tool that needs capability Y run.
 	src := `
 capability write_admin {}
 capability phi_read {}
@@ -155,8 +152,6 @@ func Test_WithCapability_BadArgs_ReturnsErr(t *testing.T) {
 	assert.Equal(t, "Err", ev.Variant)
 }
 
-// Session 35 / Item 2c: a tool requiring multiple capabilities runs only
-// when ALL are granted (the pre-2c gate checked only the first).
 func TestInterp_ToolMultiCapability_AllRequired(t *testing.T) {
 	src := `
 capability a {}

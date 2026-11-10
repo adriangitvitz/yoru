@@ -2,9 +2,6 @@ package agent
 
 import "encoding/json"
 
-// ApprovalRequest is what the runtime passes to a configured approval
-// channel (CLI / Yoru function / webhook) before invoking a gated tool.
-// The agent loop blocks on the channel's response.
 type ApprovalRequest struct {
 	ToolName  string
 	ToolUseID string

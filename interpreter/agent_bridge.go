@@ -93,16 +93,11 @@ func (interp *Interpreter) spawnSupervisedAgent(decl *parser.AgentDecl, onCrash 
 	return nil
 }
 
-// spawnAgentWithCrash is the common implementation behind spawnAgent and
-// spawnSupervisedAgent. Returns Result.Err if no LLM client is installed.
 func (interp *Interpreter) spawnAgentWithCrash(decl *parser.AgentDecl, onCrash func(ref *ActorRef, reason string)) Value {
 	return interp.spawnAgentWithBudget(decl, onCrash, nil)
 }
 
 func (interp *Interpreter) spawnAgentWithBudget(decl *parser.AgentDecl, onCrash func(ref *ActorRef, reason string), meshBudget *agent.Budget) Value {
-	// Spawn-time validation: approval.on_tools must reference tools
-	// the agent actually declared. Typos here would silently disable
-	// the gate; surface immediately as a Result.Err. (Session 31)
 	if decl.Approval != nil {
 		declared := make(map[string]struct{}, len(decl.Tools))
 		for _, t := range decl.Tools {
@@ -116,6 +111,10 @@ func (interp *Interpreter) spawnAgentWithBudget(decl *parser.AgentDecl, onCrash 
 		}
 	}
 
+	if fail := interp.importFailureFor(decl); fail != nil {
+		return fail
+	}
+
 	if decl.Budget != nil && decl.Budget.USD > 0 {
 		if _, _, ok := lookupPrice(decl.Model); !ok {
 			return makeErrResult("budget_price_unknown", "no price for model '"+decl.Model+"' (set YORU_PRICES)")
@@ -123,10 +122,6 @@ func (interp *Interpreter) spawnAgentWithBudget(decl *parser.AgentDecl, onCrash 
 	}
 
 	if interp.llmClient == nil {
-		// No LLM client installed. Return a dead-config ActorRef whose
-		// .chat() always replies Result.Err{llm_not_configured}. This lets
-		// callers write `let g = spawn X(); g.chat(...)` uniformly and
-		// only match on the chat result, without an outer match on spawn.
 		return spawnDeadAgent(decl.Name)
 	}
 
@@ -134,8 +129,6 @@ func (interp *Interpreter) spawnAgentWithBudget(decl *parser.AgentDecl, onCrash 
 	ag, flowCtx := base.buildAgentForDecl(decl)
 	ag.Config.MeshBudget = meshBudget
 
-	// Look up (or lazily create) the breaker for this declaration. State
-	// is shared across every spawn of the same decl.
 	var breaker *circuitBreaker
 	if decl.Circuit != nil {
 		breaker = interp.getOrCreateBreaker(decl)
@@ -150,33 +143,25 @@ func (interp *Interpreter) spawnAgentWithBudget(decl *parser.AgentDecl, onCrash 
 		Done:    done,
 	}
 
-	// Carry the output-schema metadata onto the ref so runAgent can wrap
-	// the validated JSON reply as a typed <AgentName>.Output ObjectVal.
 	go runAgent(ag, flowCtx, ref, mailbox, done, onCrash, decl.Name, decl.Outputs, breaker, base)
 	return ref
 }
 
-// buildAgentForDecl materializes an agent.Agent from a declaration. Used
-// by spawnAgentWithCrash (for the long-lived spawn loop) and by the
-// breaker fallback path (for a synchronous depth-1 chat that bypasses
-// the fallback's own breaker by construction).
 func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Agent, *agentFlowContext) {
 	invoker := interp.agentToolInvoker(decl)
 	flowCtx := &agentFlowContext{journalPath: invoker.instancePath()}
-	// Build a tool registry from the agent's declared tool references.
 	reg := tool.NewRegistry()
 	for _, toolName := range decl.Tools {
 		schema := interp.GetToolSchema(toolName)
 		if schema == nil {
 			continue
 		}
-		name := toolName // capture for closure
+		name := toolName
 		_ = reg.Register(schema, func(args json.RawMessage) (string, error) {
 			return flowCtx.invoke(invoker, name, args)
 		})
 	}
 
-	// Convert AST tool refs to their schemas for the LLM request.
 	toolSchemas := make([]*tool.ToolSchema, 0, len(decl.Tools))
 	for _, toolName := range decl.Tools {
 		if schema := interp.GetToolSchema(toolName); schema != nil {
@@ -184,8 +169,6 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Age
 		}
 	}
 
-	// Translate the agent's output block (if any) into the JSON-schema
-	// shape the loop validates against.
 	var outputSchema *agent.OutputSchema
 	if len(decl.Outputs) > 0 {
 		props := make(map[string]agent.OutputProperty, len(decl.Outputs))
@@ -313,12 +296,6 @@ func (interp *Interpreter) agentToolInvoker(decl *parser.AgentDecl) *Interpreter
 	return invoker
 }
 
-// buildApprovalGate constructs the ApprovalGate callback for an agent
-// declaration that has an `approval { ... }` block. The gate races the
-// configured channel's response against the approval timeout; on
-// timeout it applies the declared on_timeout policy (deny | approve).
-// Transport errors from the webhook channel are also treated as
-// timeouts so the policy fires.
 func (interp *Interpreter) buildApprovalGate(decl *parser.AgentDecl) func(req agent.ApprovalRequest) agent.ApprovalDecision {
 	return interp.buildApprovalGateFor(decl, nil)
 }
@@ -330,7 +307,6 @@ func (interp *Interpreter) buildApprovalGateFor(decl *parser.AgentDecl, flowCtx 
 		gatedTools[t] = struct{}{}
 	}
 
-	// Construct the channel adapter once per spawn.
 	var ch approvalChannel
 	switch ap.Channel {
 	case "cli":
@@ -345,19 +321,23 @@ func (interp *Interpreter) buildApprovalGateFor(decl *parser.AgentDecl, flowCtx 
 	policy := ap.OnTimeoutPolicy
 	whenFn := ap.WhenFn
 
+	qualified := map[string]string{}
+	for _, t := range decl.Tools {
+		qualified[llmToolName(t)] = t
+	}
+
 	return func(req agent.ApprovalRequest) agent.ApprovalDecision {
+		if q, ok := qualified[req.ToolName]; ok {
+			req.ToolName = q
+		}
 		if flowCtx != nil {
 			flowCtx.endorsed = ""
 			req.Labels = flowCtx.labels.Names()
 		}
-		// Tool not in on_tools → skip the gate entirely.
 		if _, gated := gatedTools[req.ToolName]; !gated {
 			return agent.ApprovalDecision{Allow: true}
 		}
 
-		// Optional predicate. If present and returns false → skip gate.
-		// Non-Bool return → deny with reason (matches with_capability
-		// runtime arg-validation pattern).
 		if whenFn != nil {
 			argsVal := jsonRawToValue(req.Args)
 			pred := interp.evalExpression(whenFn)
@@ -415,10 +395,6 @@ func (interp *Interpreter) buildApprovalGateFor(decl *parser.AgentDecl, flowCtx 
 	}
 }
 
-// recordApproval appends the outcome of a human-in-the-loop approval gate to
-// the audit trail (Item 4) and returns the decision unchanged. Only real
-// approval decisions reach here — predicate-skipped and non-gated tools
-// return earlier without a recorded outcome.
 func (interp *Interpreter) recordApproval(agentName, toolName string, d agent.ApprovalDecision, timedOut bool) agent.ApprovalDecision {
 	return interp.recordApprovalEntry(agentName, toolName, d, timedOut, false)
 }
@@ -492,10 +468,6 @@ func yoruTypeToJSONType(yoruType string) string {
 	return "string"
 }
 
-// spawnDeadAgent returns an ActorRef whose goroutine replies with
-// Result.Err{llm_not_configured} to every chat message. The mailbox stays
-// open until the interpreter is torn down, mirroring a normal agent's
-// lifecycle. This is the fallback when SetLLMClient hasn't been called.
 func spawnDeadAgent(name string) *ActorRef {
 	mailbox := make(chan ActorMessage, 64)
 	done := make(chan struct{})
@@ -515,19 +487,6 @@ func spawnDeadAgent(name string) *ActorRef {
 	return ref
 }
 
-// runAgent is the goroutine driving an agent. It pulls chat messages off
-// the mailbox, runs the LLM loop, and replies via the message's ReplyCh.
-// The mailbox is ActorMessage (same as actors); we encode chat by setting
-// Method="chat" and using Args["prompt"] for the user text.
-//
-// Panics during Run() (e.g. an unexpected tool crash) are recovered so the
-// supervisor — when one is attached via onCrash — can decide whether to
-// restart. Without a supervisor the goroutine exits cleanly on panic.
-//
-// When breaker != nil, every chat is wrapped in an Acquire / Release pair
-// so the orchestrator can short-circuit calls when the agent has been
-// failing repeatedly. The Release lives both on the success path and in
-// the deferred recover so a tool panic still counts as a failure.
 func runAgent(
 	ag *agent.Agent,
 	flowCtx *agentFlowContext,
@@ -540,9 +499,6 @@ func runAgent(
 	breaker *circuitBreaker,
 	interp *Interpreter,
 ) {
-	// inflight tracks an Acquire token that hasn't been Released yet.
-	// The defer reads it so a mid-call panic still records a failure
-	// against the breaker.
 	var inflight struct {
 		held    bool
 		isProbe bool
@@ -557,7 +513,7 @@ func runAgent(
 	var pending chan Value
 	defer func() {
 		r := recover()
-		releaseFailure() // panic counts as a failure
+		releaseFailure()
 		if r != nil && pending != nil {
 			select {
 			case pending <- makeErrResult("agent_crashed", fmt.Sprintf("%v", r)):
@@ -584,8 +540,6 @@ func runAgent(
 		}
 		flowCtx.labels = promptLabels
 
-		// Breaker check: if open (or probe in flight), short-circuit or
-		// degrade to fallback before touching the LLM.
 		if breaker != nil {
 			decision := breaker.acquire()
 			switch decision.kind {
@@ -603,8 +557,6 @@ func runAgent(
 						"agent "+agentName+" circuit open; fallback "+decision.fallback+" not declared")
 					continue
 				}
-				// Run fallback synchronously — depth-1 cap is by construction
-				// (we bypass the fallback's own breaker / actor machinery).
 				fbAgent, fbCtx := interp.buildAgentForDecl(fbDecl)
 				fbCtx.labels = promptLabels
 				fbReply, fbErr := fbAgent.Run(promptStr)
@@ -634,9 +586,6 @@ func runAgent(
 			continue
 		}
 		if err != nil {
-			// agent_output_invalid surfaces with its own kind so callers can
-			// distinguish "agent didn't conform to the schema" from generic
-			// agent_error (LLM failure, max-turns exhausted, etc.).
 			releaseFailure()
 			if strings.Contains(err.Error(), "agent_output_invalid") {
 				msg.ReplyCh <- makeErrResult("agent_output_invalid", err.Error())
@@ -646,16 +595,11 @@ func runAgent(
 			continue
 		}
 
-		// Successful call → record success against the breaker before
-		// returning the reply.
 		if breaker != nil && inflight.held {
 			breaker.release(inflight.isProbe, true)
 			inflight.held = false
 		}
 
-		// With an output block declared, the validated JSON reply gets
-		// re-tagged as <AgentName>.Output so handlers see a typed value.
-		// Without one, the bare text is returned (existing behavior).
 		if len(outputs) > 0 {
 			obj, parseErr := jsonToOutputObject(reply, agentName, outputs)
 			if parseErr != nil {

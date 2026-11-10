@@ -61,22 +61,6 @@ type TokenUsage struct {
 	OutputTokens int
 }
 
-// AgentConfig configures an agent.
-//
-// OutputSchema is optional. When set, the run loop:
-//   - Augments the system prompt with a "respond in JSON matching this
-//     shape" instruction (works with every provider; supersets like
-//     OpenAI's `response_format` can be wired in later).
-//   - Validates the final text response as JSON against the schema.
-//   - Retries up to RetryInvalidOutput times on validation failure,
-//     feeding the validator's error back into the conversation.
-//   - Returns a stable JSON string (cleaned of any markdown fences)
-//     when valid; returns `agent_output_invalid` after retries exhaust.
-//
-// RefreshTools, when set, is called before each LLM request. If it
-// returns a non-nil slice it replaces Tools in that request — the
-// hook lets a meta-tool register a new tool mid-conversation and
-// have the model see it on the very next turn.
 type AgentConfig struct {
 	Model              string
 	System             string
@@ -85,21 +69,12 @@ type AgentConfig struct {
 	MaxTokens          int
 	Temperature        float64
 	OutputSchema       *OutputSchema
-	RetryInvalidOutput int // 0 = use default (2); negative disables retries
+	RetryInvalidOutput int
 	RefreshTools       func() []*tool.ToolSchema
-	// ApprovalGate, when non-nil, is consulted before every tool
-	// invocation. Deny short-circuits to an error tool_result block —
-	// the LLM sees the denial and continues reasoning. The gate is
-	// expected to block (with its own timeout) when waiting on a human
-	// channel; ChatTimeout is bypassed for the wait portion.
-	ApprovalGate func(req ApprovalRequest) ApprovalDecision
-	// OnToolEvent, when non-nil, fires per agent-loop event: kind is one
-	// of "tool_call" (tool invoked), "tool_denied" (approval denied),
-	// "tool_error" (invocation failed), "approval" (decision recorded).
-	// Must be non-blocking — it runs on the agent's turn goroutine.
-	OnToolEvent func(kind, toolName string)
-	Budget      *Budget
-	MeshBudget  *Budget
+	ApprovalGate       func(req ApprovalRequest) ApprovalDecision
+	OnToolEvent        func(kind, toolName string)
+	Budget             *Budget
+	MeshBudget         *Budget
 }
 
 // OutputSchema describes the structured response shape an agent must

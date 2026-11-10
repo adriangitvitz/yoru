@@ -4,40 +4,15 @@ import (
 	"github.com/adriangitvitz/yoru/parser"
 )
 
-// CheckMultiFile typechecks a multi-file program (close-governance-
-// bypasses, design D2): each file is checked against a PRELUDE of the
-// exported declarations from all other files, so cross-file references
-// resolve while same-named private helpers in different files don't
-// falsely collide.
-//
-// Limitation (documented in docs/book/src/governance.md): calls through
-// import aliases (B.foo) are runtime-checked, not statically
-// effect-checked — the prelude carries unqualified exported names only.
-//
-// programs[0] is the entry; the rest are its transitive imports (as
-// produced by interpreter.CollectImportASTs).
 func CheckMultiFile(programs []*parser.Program) *CheckResult {
-	// Pass 0: build the prelude — exported declarations from every file.
-	// A file's exports are the decls under an `export { ... }` block or
-	// `export fn ...`; when a file has no explicit exports, all its
-	// top-level declarations are exported (matching interpreter
-	// bindModule's semantics).
 	prelude := NewChecker()
 	for _, prog := range programs {
 		prelude.collectDeclarations(prog)
 	}
 
-	// Pass 1: check each file against the shared prelude.
 	result := &CheckResult{}
 	for _, prog := range programs {
 		c := NewChecker()
-		// Seed this file's scope with the prelude's global types/fns so
-		// cross-file references resolve. The file's own collectDeclarations
-		// then overlays (or re-declares) its own names — a re-declaration
-		// of a name that exists only in the prelude is the file seeing its
-		// OWN declaration echoed back, not a collision, so duplicates are
-		// silently accepted here (cross-file true collisions remain legal:
-		// separate modules).
 		c.inheritPrelude(prelude, true)
 		c.collectDeclarations(prog)
 		c.checkBodies(prog)

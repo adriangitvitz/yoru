@@ -117,7 +117,6 @@ func (c *programApprovalChannel) request(req agent.ApprovalRequest) (decision ag
 		}
 	}
 
-	// Build the request Value for the Yoru handler.
 	reqObj := &ObjectVal{
 		TypeName: "ApprovalRequest",
 		Fields: map[string]Value{
@@ -128,7 +127,6 @@ func (c *programApprovalChannel) request(req agent.ApprovalRequest) (decision ag
 		},
 	}
 
-	// Child interp ensures handler body mutations don't race the parent.
 	child := c.interp.cloneForChild(NewEnclosedEnvironment(handler.Env))
 	if len(handler.Params) > 0 {
 		child.env.Set(handler.Params[0].Name, reqObj)
@@ -230,9 +228,6 @@ func (c *webhookApprovalChannel) request(req agent.ApprovalRequest) agent.Approv
 
 	resp, err := c.client.Do(httpReq)
 	if err != nil {
-		// Transport-level failures (DNS, conn refused, timeout) need to
-		// be distinguishable from semantic denies so the caller can
-		// fire the on_timeout policy.
 		return agent.ApprovalDecision{Allow: false, Reason: "approval_transport_error: " + err.Error()}
 	}
 	defer resp.Body.Close()

@@ -112,16 +112,21 @@ type sandboxHostReply struct {
 // it may perform NO effect directly — every effect is a JSON-line request
 // back to this host, which runs it through the EffectBroker (declared-set
 // gate + audit trail + native provider). So a Python/TS tool is governed
-// exactly like a native Yoru tool. `env` lets the caller point the guest at
-// the SDK (e.g. PYTHONPATH); it is appended to the current environment.
+// exactly like a native Yoru tool.
 func (interp *Interpreter) RunSandboxedTool(command []string, env []string, construct string, effects []string, input Value) (Value, error) {
 	if len(command) == 0 {
 		return nil, fmt.Errorf("sandbox: empty command")
 	}
 	broker := NewEffectBroker(interp, construct, effects)
 
+	home, err := os.MkdirTemp("", "yoru-sandbox-home-")
+	if err != nil {
+		return nil, fmt.Errorf("sandbox: %w", err)
+	}
+	defer os.RemoveAll(home)
+
 	cmd := exec.Command(command[0], command[1:]...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = sandboxEnv(home, env)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -181,4 +186,17 @@ func (interp *Interpreter) RunSandboxedTool(command []string, env []string, cons
 			return nil, fmt.Errorf("sandbox: unexpected message type %q", msg.Type)
 		}
 	}
+}
+
+var sandboxEnvAllowList = []string{"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR"}
+
+func sandboxEnv(home string, explicit []string) []string {
+	out := make([]string, 0, len(sandboxEnvAllowList)+len(explicit)+1)
+	for _, k := range sandboxEnvAllowList {
+		if v, ok := os.LookupEnv(k); ok {
+			out = append(out, k+"="+v)
+		}
+	}
+	out = append(out, "HOME="+home)
+	return append(out, explicit...)
 }

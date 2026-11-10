@@ -44,7 +44,7 @@ A refused call never reaches the provider. It returns
 flow denied: untrusted value reached HTTP.post (egress) in tool 'SendMessage'
 ```
 
-Ungoverned code is not checked, matching the opt-in rule for effects.
+Code outside any governed construct (top-level statements, a tool marked `ungoverned:` with no governed caller) is not checked.
 
 ## Agents: the context label
 

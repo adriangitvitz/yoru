@@ -27,6 +27,7 @@ tool WebSearch {
     query: String @doc("What to search for")
   }
   output: String
+  effect: []
   fn run(self, i: WebSearch.Input) -> String {
     // Deterministic stub — the point is the pipeline, not the search.
     "Yoru is a statically typed language with effect tracking and governance."

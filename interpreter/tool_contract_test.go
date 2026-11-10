@@ -24,6 +24,7 @@ tool Double {
   description: "x"
   input { n: Int }
   output: Int
+  effect: []
   fn run(self, i: Double.Input) -> Int { i.n * 2 }
 }
 Double.run(n: 5)
@@ -40,6 +41,7 @@ tool Lookup {
     title: String
     score: Int
   }
+  effect: []
   fn run(self, i: Lookup.Input) -> Object {
     { title: "yoru", score: 42 }
   }
@@ -58,6 +60,7 @@ tool Lookup {
   output {
     title: String
   }
+  effect: []
   fn run(self, i: Lookup.Input) -> Object {
     { nope: 1 }
   }
@@ -80,6 +83,7 @@ tool Secret {
   input { x: String }
   output: String
   capability: [.gated]
+  effect: []
   fn run(self, i: Secret.Input) -> String { i.x }
 }
 Secret.run(x: "nope")
@@ -100,6 +104,7 @@ tool Double {
   description: "x"
   input { n: Int }
   output: Int
+  effect: []
   fn run(self, i: Double.Input) -> Int { i.n * 2 }
 }
 let r = Double.run(n: 21)
@@ -119,6 +124,7 @@ tool Secret {
   input { x: String }
   output: String
   capability: [.gated]
+  effect: []
   fn run(self, i: Secret.Input) -> String { i.x }
 }
 let r = Secret.run(x: "nope")

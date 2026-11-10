@@ -1562,6 +1562,9 @@ func (interp *Interpreter) registerBuiltins() {
 		if errs := p.Errors(); len(errs) > 0 {
 			return makeErrResult("define_tool_parse_failed", strings.Join(errs, "; ")), nil
 		}
+		if refusal := interp.refuseMintedTools(prog); refusal != nil {
+			return refusal, nil
+		}
 		var registered []Value
 		for _, stmt := range prog.Statements {
 			switch d := stmt.(type) {
@@ -1570,6 +1573,7 @@ func (interp *Interpreter) registerBuiltins() {
 			case *parser.EnumDecl:
 				interp.enumDecls[d.Name] = d
 			case *parser.ToolDecl:
+				d.Minted = true
 				interp.toolDecls[d.Name] = d
 				registered = append(registered, &StringVal{V: d.Name})
 			}
@@ -1979,7 +1983,12 @@ func (interp *Interpreter) enterToolFrame(name string, decl *parser.ToolDecl) fu
 		return func() {}
 	}
 	var frameEffects map[string]bool // nil = unrestricted
-	if len(decl.Effects) > 0 || len(decl.Capabilities) > 0 {
+	if decl.Minted {
+		frameEffects = make(map[string]bool, len(decl.Effects))
+		for _, e := range decl.Effects {
+			frameEffects[e] = true
+		}
+	} else if !decl.Ungoverned && (decl.EffectsDeclared || len(decl.Capabilities) > 0) {
 		allowed, hasEntry := interp.manifestEffects[name]
 		if !hasEntry {
 			// A governed construct with no manifest entry cannot be trusted
@@ -4921,4 +4930,25 @@ func (interp *Interpreter) CallFunctionWithValues(fn *FunctionVal, args map[stri
 		return rs.Value, nil
 	}
 	return result, nil
+}
+
+func (interp *Interpreter) refuseMintedTools(prog *parser.Program) Value {
+	seen := map[string]bool{}
+	for _, stmt := range prog.Statements {
+		d, ok := stmt.(*parser.ToolDecl)
+		if !ok {
+			continue
+		}
+		if _, taken := interp.toolDecls[d.Name]; taken || seen[d.Name] {
+			return makeErrResult("define_tool_name_taken", "define_tool: tool '"+d.Name+"' is already declared")
+		}
+		seen[d.Name] = true
+		if d.Ungoverned {
+			return makeErrResult("define_tool_ungoverned_forbidden", "define_tool: tool '"+d.Name+"' cannot opt out of governance")
+		}
+		if !d.EffectsDeclared {
+			return makeErrResult("define_tool_effects_required", "define_tool: tool '"+d.Name+"' must declare its effects (effect: [...])")
+		}
+	}
+	return nil
 }

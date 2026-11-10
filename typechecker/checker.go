@@ -248,6 +248,7 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 			// no-op: imports resolved by interpreter
 		}
 	}
+	c.fillObjectFields(prog)
 }
 
 func (c *Checker) collectObjectDecl(decl *parser.ObjectDecl) {
@@ -368,6 +369,29 @@ func (c *Checker) checkObjectFields(decl *parser.ObjectDecl) {
 	}
 }
 
+func (c *Checker) fillObjectFields(prog *parser.Program) {
+	for _, stmt := range prog.Statements {
+		decl, ok := stmt.(*parser.ObjectDecl)
+		if !ok {
+			if exp, isExport := stmt.(*parser.ExportStatement); isExport {
+				decl, ok = exp.Inner.(*parser.ObjectDecl)
+			}
+		}
+		if !ok {
+			continue
+		}
+		obj, isObj := c.globalTypes[decl.Name].(*ObjectType)
+		if !isObj {
+			continue
+		}
+		for _, f := range decl.Fields {
+			if ft := c.resolveType(f.TypeExpr); ft != nil {
+				obj.Fields[f.Name] = ft
+			}
+		}
+	}
+}
+
 func (c *Checker) checkEnumVariants(decl *parser.EnumDecl) {
 	for _, v := range decl.Variants {
 		for _, f := range v.Fields {
@@ -480,7 +504,7 @@ func (c *Checker) checkGovernedFnBody(fn *parser.FnDecl, declared []string, ef e
 }
 
 func (c *Checker) toolEffects(decl *parser.ToolDecl) []string {
-	if len(decl.Effects) > 0 {
+	if decl.EffectsDeclared {
 		return decl.Effects
 	}
 	reported := len(c.errors)
@@ -510,8 +534,15 @@ func (c *Checker) effectsUsedByExpr(expr parser.Expression) map[string]bool {
 }
 
 func (c *Checker) checkToolDecl(decl *parser.ToolDecl) {
-	// Effect discipline — opt-in on the tool's declared effect set.
-	if len(decl.Effects) > 0 {
+	switch {
+	case decl.Ungoverned && decl.EffectsDeclared:
+		c.addError(fmt.Sprintf("tool '%s' declares effect: and ungoverned: — choose one", decl.Name))
+	case decl.Ungoverned && decl.UngovernedReason == "":
+		c.addError(fmt.Sprintf("tool '%s': ungoverned requires a non-empty reason", decl.Name))
+	case !decl.Ungoverned && !decl.EffectsDeclared:
+		c.addError(fmt.Sprintf(`tool '%s' must declare its effects (effect: [...]) or opt out with ungoverned: "<reason>"`, decl.Name))
+	}
+	if decl.EffectsDeclared {
 		// D3: a present run-fn effect suffix must equal the tool-level set.
 		if decl.RunFn != nil && len(decl.RunFn.Effects) > 0 &&
 			!sameEffectSet(decl.RunFn.Effects, decl.Effects) {

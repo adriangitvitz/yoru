@@ -13,6 +13,7 @@ tool TimeNow {
   description: "Returns the current wall-clock time as an ISO string"
   input {}
   output: String
+  effect: [Time]
   fn run(self, i: TimeNow.Input) -> String {
     Time.now_iso()
   }

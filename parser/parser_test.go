@@ -2550,6 +2550,23 @@ func TestParser_CapabilityDecl_NoAllowFlow_IsEmpty(t *testing.T) {
 	assert.Empty(t, prog.Statements[0].(*CapabilityDecl).AllowFlow)
 }
 
+func TestParser_ToolDecl_EmptyEffectClause_IsDeclared(t *testing.T) {
+	prog := parseProgramNoErrors(t, `tool T { description: "d" input { x: Int } output: Int effect: [] fn run(self, i: T.Input) -> Int { i.x } }`)
+	decl := prog.Statements[0].(*ToolDecl)
+	assert.True(t, decl.EffectsDeclared)
+	assert.Empty(t, decl.Effects)
+}
+
+func TestParser_ToolDecl_NoEffectClause_IsNotDeclared(t *testing.T) {
+	prog := parseProgramNoErrors(t, `tool T { description: "d" input { x: Int } output: Int fn run(self, i: T.Input) -> Int { i.x } }`)
+	assert.False(t, prog.Statements[0].(*ToolDecl).EffectsDeclared)
+}
+
+func TestParser_ToolDecl_UngovernedReason(t *testing.T) {
+	prog := parseProgramNoErrors(t, `tool T { description: "d" input { x: Int } output: Int ungoverned: "legacy shim, tracked in OPS-12" fn run(self, i: T.Input) -> Int { i.x } }`)
+	assert.Equal(t, "legacy shim, tracked in OPS-12", prog.Statements[0].(*ToolDecl).UngovernedReason)
+}
+
 func TestParser_CapabilityAsIdentifier_StillParses(t *testing.T) {
 	// `capability` is contextual, not reserved: a variable named
 	// `capability` must not be swallowed by the grant dispatch.

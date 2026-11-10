@@ -1651,6 +1651,17 @@ func (p *Parser) parseToolDecl() *ToolDecl {
 				return nil
 			}
 			decl.Effects = p.parseEffectList()
+			decl.EffectsDeclared = true
+
+		case p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "ungoverned":
+			if !p.expectPeek(lexer.COLON) {
+				return nil
+			}
+			p.nextToken()
+			decl.Ungoverned = true
+			if sl, ok := p.parseExpression(LOWEST).(*StringLiteral); ok {
+				decl.UngovernedReason = sl.Value
+			}
 
 		case p.curTokenIs(lexer.FN):
 			fn := p.parseFnDecl()

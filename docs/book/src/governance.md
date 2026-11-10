@@ -41,10 +41,22 @@ capabilities**.
 
 ## Declaring effects (layer 1)
 
-Every governed construct declares the effects it may perform. Effect checking
-is **opt-in by declaration**: a construct with no `effect:` clause is
-ungoverned (legacy) and skipped, so adding governance never breaks existing
-code.
+Every tool must declare the effects it may perform. A tool with no `effect:`
+clause does not compile:
+
+```
+tool 'T' must declare its effects (effect: [...]) or opt out with ungoverned: "<reason>"
+```
+
+`effect: []` is a real declaration — the tool may perform no effect, and any
+effect its body reaches is a compile error and a runtime fault. The only way
+out is explicit: `ungoverned: "<reason>"`. The reason is mandatory and is
+recorded in the signed manifest, so every exception is reviewable. Tools minted
+at runtime with `define_tool` can never opt out.
+
+Agents, pipelines and services remain **opt-in by declaration**: without an
+`effect:` clause they impose no ceiling of their own, but every tool they call
+is still governed.
 
 ```yoru
 tool Fetch {

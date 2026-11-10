@@ -10,6 +10,7 @@ tool Add {
     b: Int,
   }
   output: Int
+  effect: []
   fn run(self, i: Add.Input) -> Int {
     i.a + i.b
   }
@@ -27,6 +28,7 @@ tool Greet {
     salutation: String  @doc("Locale-aware greeting prefix")
     full:       String  @doc("Salutation joined with the name")
   }
+  effect: []
   fn run(self, i: Greet.Input) -> Object {
     let salutation = "Hello"
     {

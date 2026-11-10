@@ -432,8 +432,10 @@ governed constructs. Known limits, by design or deferred:
 - [ ] **Side channels.** Timing, error messages and call counts are not
       labelled.
 - [ ] **SDK subprocess bodies.** Values crossing the effect broker as JSON
-      are not labelled; the subprocess itself is also not isolated (see
-      AGENT-SUBSTRATE §4.1).
+      are not labelled. The guest's environment is allow-listed and its
+      `HOME` is an empty temp dir (Session 42), but there is no syscall or
+      filesystem isolation: it can still read files by absolute path or open
+      sockets directly (namespaces/seccomp/microVM not implemented).
 - [ ] **`Log` is not a sink.** Logs often ship to third parties; phase 1
       leaves `Log.*` unchecked.
 - [ ] **No per-table DB integrity.** `DB` reads are `private` only; a table

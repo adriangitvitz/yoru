@@ -825,6 +825,7 @@ tool Lookup {
     title: String
     score: Int
   }
+  effect: []
   fn run(self, i: Lookup.Input) -> Object {
     { title: "yoru", score: 42 }
   }
@@ -844,6 +845,7 @@ tool Lookup {
     title: String
     score: Int
   }
+  effect: []
   fn run(self, i: Lookup.Input) -> Object {
     { title: "yoru" }
   }
@@ -865,6 +867,7 @@ tool Lookup {
   description: "x"
   input { q: String }
   output { title: String }
+  effect: []
   fn run(self, i: Lookup.Input) -> String {
     "not an object"
   }
@@ -886,6 +889,7 @@ tool Double {
   description: "x"
   input { n: Int }
   output: Int
+  effect: []
   fn run(self, i: Double.Input) -> Int { i.n * 2 }
 }
 Double.run(n: 5)
@@ -901,6 +905,7 @@ tool Lookup {
   description: "x"
   input { q: String }
   output { title: String }
+  effect: []
   fn run(self, i: Lookup.Input) -> Object {
     Result.Err("upstream failed")
   }
@@ -927,6 +932,7 @@ tool Lookup {
     title: String
     score: Int
   }
+  effect: []
   fn run(self, i: Lookup.Input) -> Object {
     { title: "x", score: 0 }
   }
@@ -948,6 +954,7 @@ tool Double {
   description: "x"
   input { n: Int }
   output: Int
+  effect: []
   fn run(self, i: Double.Input) -> Int { i.n }
 }
 type_of(Double.output_schema())
@@ -970,6 +977,7 @@ tool Search {
   description: "Search"
   input { q: String }
   output: String
+  effect: []
   fn run(self, i: Search.Input) -> String { i.q }
 }
 let t = Search
@@ -985,6 +993,7 @@ tool Search {
   description: "Search"
   input { q: String }
   output: String
+  effect: []
   fn run(self, i: Search.Input) -> String { "got: " + i.q }
 }
 fn invoke(t) {
@@ -1000,10 +1009,12 @@ func TestToolVal_StoreInList(t *testing.T) {
 	src := `
 tool A {
   description: "A" input { x: Int } output: Int
+  effect: []
   fn run(self, i: A.Input) -> Int { i.x + 1 }
 }
 tool B {
   description: "B" input { x: Int } output: Int
+  effect: []
   fn run(self, i: B.Input) -> Int { i.x * 10 }
 }
 let tools = [A, B]
@@ -1016,6 +1027,7 @@ func TestToolVal_DispatchFromMapByName(t *testing.T) {
 	src := `
 tool Search {
   description: "Search" input { q: String } output: String
+  effect: []
   fn run(self, i: Search.Input) -> String { "found: " + i.q }
 }
 let registry = Map.of("search", Search)
@@ -1029,6 +1041,7 @@ func TestToolVal_NameMethod(t *testing.T) {
 	src := `
 tool MyThing {
   description: "..." input { x: Int } output: Int
+  effect: []
   fn run(self, i: MyThing.Input) -> Int { i.x }
 }
 MyThing.name()
@@ -1041,6 +1054,7 @@ func TestToolVal_DescriptionMethod(t *testing.T) {
 tool MyThing {
   description: "Does a thing well"
   input { x: Int } output: Int
+  effect: []
   fn run(self, i: MyThing.Input) -> Int { i.x }
 }
 MyThing.description()
@@ -1053,6 +1067,7 @@ func TestToolVal_SchemaMethod_StillWorks(t *testing.T) {
 	src := `
 tool MyThing {
   description: "x" input { x: Int } output: Int
+  effect: []
   fn run(self, i: MyThing.Input) -> Int { i.x }
 }
 MyThing.schema()
@@ -1068,6 +1083,7 @@ tool MyThing {
   description: "x"
   input { x: Int, y: String }
   output: Int
+  effect: []
   fn run(self, i: MyThing.Input) -> Int { i.x }
 }
 MyThing.input_schema()
@@ -1089,6 +1105,7 @@ tool ReadPII {
   input { id: String }
   output: String
   capability: .pii_read
+  effect: []
   fn run(self, i: ReadPII.Input) -> String { "secret-" + i.id }
 }
 fn dispatch(t) {
@@ -1112,6 +1129,7 @@ tool ReadPII {
   input { id: String }
   output: String
   capability: .pii_read
+  effect: []
   fn run(self, i: ReadPII.Input) -> String { "secret-" + i.id }
 }
 let t = ReadPII
@@ -1128,6 +1146,7 @@ tool Add {
   description: "Add"
   input { a: Int, b: Int }
   output: Int
+  effect: []
   fn run(self, i: Add.Input) -> Int { i.a + i.b }
 }
 Add.run(a: 3, b: 4)
@@ -1143,6 +1162,7 @@ tool Double {
 		n: Int,
 	}
 	output: Int
+	effect: []
 	fn run(self, i: Double.Input) -> Int {
 		i.n * 2
 	}
@@ -1161,6 +1181,7 @@ tool Double {
 		n: Int,
 	}
 	output: Int
+	effect: []
 	fn run(self, i: Double.Input) -> Int {
 		i.n * 2
 	}
@@ -1179,6 +1200,7 @@ tool Info {
 		id: String,
 	}
 	output: String
+	effect: []
 	fn run(self, i: Info.Input) -> String {
 		"info:" + i.id
 	}
@@ -1198,6 +1220,7 @@ tool AddFive {
 		x: Int,
 	}
 	output: Int
+	effect: []
 	fn run(self, i: AddFive.Input) -> Int {
 		i.x + 5
 	}
@@ -1208,6 +1231,7 @@ tool AddTen {
 		y: Int,
 	}
 	output: Int
+	effect: []
 	fn run(self, i: AddTen.Input) -> Int {
 		i.y + 10
 	}
@@ -1230,6 +1254,7 @@ tool Echo {
 		msg: String,
 	}
 	output: String
+	effect: []
 	fn run(self, i: Echo.Input) -> String {
 		i.msg
 	}
@@ -1258,6 +1283,7 @@ tool Add {
 		b: Int,
 	}
 	output: Int
+	effect: []
 	fn run(self, i: Add.Input) -> Int {
 		i.a + i.b
 	}
@@ -1269,6 +1295,7 @@ tool Multiply {
 		y: Int,
 	}
 	output: Int
+	effect: []
 	fn run(self, i: Multiply.Input) -> Int {
 		i.x * i.y
 	}
@@ -1546,6 +1573,7 @@ tool Search {
   description: "Search"
   input { query: String }
   output: String
+  effect: []
   fn run(self, i: Search.Input) -> String { i.query }
 }
 Search.schema()
@@ -2714,7 +2742,7 @@ func TestInterp_Builtin_Args_ReturnsSetValues(t *testing.T) {
 func TestInterp_Builtin_DefineTool_RegistersAndCalls(t *testing.T) {
 	interp := NewInterpreter()
 	src := `
-let names = define_tool("tool Add { description: \"sum two ints\" input { a: Int, b: Int } output: Int fn run(self, i: Add.Input) -> Int { i.a + i.b } }")
+let names = define_tool("tool Add { description: \"sum two ints\" input { a: Int, b: Int } output: Int effect: [] fn run(self, i: Add.Input) -> Int { i.a + i.b } }")
 let n = len(names)
 Add.run(a: 3, b: 4)
 `
@@ -2727,7 +2755,7 @@ Add.run(a: 3, b: 4)
 
 func TestInterp_Builtin_DefineTool_ReturnsRegisteredNames(t *testing.T) {
 	interp := NewInterpreter()
-	src := `define_tool("tool Foo { description: \"x\" input { x: Int } output: Int fn run(self, i: Foo.Input) -> Int { i.x } } tool Bar { description: \"y\" input { y: Int } output: Int fn run(self, i: Bar.Input) -> Int { i.y * 2 } }")`
+	src := `define_tool("tool Foo { description: \"x\" input { x: Int } output: Int effect: [] fn run(self, i: Foo.Input) -> Int { i.x } } tool Bar { description: \"y\" input { y: Int } output: Int effect: [] fn run(self, i: Bar.Input) -> Int { i.y * 2 } }")`
 	res, err := interp.EvalSourceRaw(src)
 	require.NoError(t, err)
 	list, ok := res.LastValue.(*ListVal)
@@ -2754,7 +2782,7 @@ func TestInterp_Builtin_DefineTool_BadSourceReturnsErr(t *testing.T) {
 func TestInterp_Builtin_DefineTool_SchemaExposesInputs(t *testing.T) {
 	interp := NewInterpreter()
 	src := `
-define_tool("tool Square { description: \"square an int\" input { n: Int @doc(\"the input\") } output: Int fn run(self, i: Square.Input) -> Int { i.n * i.n } }")
+define_tool("tool Square { description: \"square an int\" input { n: Int @doc(\"the input\") } output: Int effect: [] fn run(self, i: Square.Input) -> Int { i.n * i.n } }")
 Square.input_schema()
 `
 	res, err := interp.EvalSourceRaw(src)

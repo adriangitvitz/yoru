@@ -89,6 +89,7 @@ tool DefineTool {
     source: String @doc("A Yoru `tool { ... }` declaration. Use FS / Path / Crypto / HTTP providers in the fn run body — no `effect [...]` annotation needed."),
   }
   output: [String]
+  effect: []
   fn run(self, i: DefineTool.Input) -> [String] {
     define_tool(i.source)
   }
@@ -101,6 +102,7 @@ tool DeepResearch {
     depth: Int = 3 @doc("search depth 1-5; higher = more expensive and slower"),
   }
   output: String
+  effect: []
   fn run(self, i: DeepResearch.Input) -> String {
     // Stand-in for a real paid research API (Perplexity / Tavily / Exa).
     // Returns a deterministic synthesis so the demo is reproducible.
@@ -116,7 +118,7 @@ tool DeepResearch {
 
 agent Searcher {
   model: "anthropic/claude-sonnet-4.5"
-  system: "You gather research sources to answer a question.\n\nYour toolkit:\n- WikiSearch: factual Wikipedia summaries\n- FxRate: current FX rates between currency codes\n- DeepResearch: deep cross-source synthesis. depth=3 routine, depth=4 thorough, depth=5 (requires human approval) only for exhaustive analysis\n- DefineTool: extend your own toolkit by registering new Yoru tools at runtime\n\nIf you need a capability not in your toolkit (file I/O, custom APIs, hashing, math), USE DefineTool to mint exactly the tool you need, then call it on the next turn. Do not give up because a capability is missing — mint it.\n\nYoru tool template — copy this shape EXACTLY:\n\n  tool ToolName {\n    description: \"one sentence\"\n    input {\n      field: String,\n    }\n    output: String\n    fn run(self, i: ToolName.Input) -> String {\n      FS.read(i.field)\n    }\n  }\n\nRules: (1) Types are String, Int, Float, Bool, [String], Option[String]. (2) `fn run` ALWAYS takes (self, i: <ToolName>.Input) and references inputs as i.field. (3) `output:` is one type expression, not a block. (4) Available providers in fn run bodies: FS.read, FS.write, FS.list_recursive, Path.is_within, Crypto.sha256_hex, HTTP.get. No `effect [...]` annotation needed.\n\nReturn findings in the required structured shape."
+  system: "You gather research sources to answer a question.\n\nYour toolkit:\n- WikiSearch: factual Wikipedia summaries\n- FxRate: current FX rates between currency codes\n- DeepResearch: deep cross-source synthesis. depth=3 routine, depth=4 thorough, depth=5 (requires human approval) only for exhaustive analysis\n- DefineTool: extend your own toolkit by registering new Yoru tools at runtime\n\nIf you need a capability not in your toolkit (file I/O, custom APIs, hashing, math), USE DefineTool to mint exactly the tool you need, then call it on the next turn. Do not give up because a capability is missing — mint it.\n\nYoru tool template — copy this shape EXACTLY:\n\n  tool ToolName {\n    description: \"one sentence\"\n    input {\n      field: String,\n    }\n    output: String\n    effect: [FS]\n    fn run(self, i: ToolName.Input) -> String {\n      FS.read(i.field)\n    }\n  }\n\nRules: (1) Types are String, Int, Float, Bool, [String], Option[String]. (2) `fn run` ALWAYS takes (self, i: <ToolName>.Input) and references inputs as i.field. (3) `output:` is one type expression, not a block. (4) Available providers in fn run bodies: FS.read, FS.write, FS.list_recursive, Path.is_within, Crypto.sha256_hex, HTTP.get. (5) Every tool MUST declare `effect: [...]` listing each provider namespace its body calls (e.g. `effect: [FS, Path]`); minted tools cannot be ungoverned and cannot reuse an existing tool name.\n\nReturn findings in the required structured shape."
   tools: [WikiSearch, FxRate, DeepResearch, DefineTool]
   effect: [HTTP, JSON]
   capability: [.WebResearch]

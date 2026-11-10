@@ -51,7 +51,7 @@ var AgentBridgeErrorKinds = []ErrorKind{
 	{"label_reason_required", "interpreter.labelProvider (Label.endorse / Label.declassify)", false,
 		"Label.endorse or Label.declassify was called without a non-empty String reason; the label was not removed."},
 	{"llm_not_configured", "spawnDeadAgent", false,
-		"No LLM client installed: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY, or handle(LLM)."},
+		"No LLM client installed: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY (embedders: Interpreter.SetLLMClient)."},
 	{"mesh_bad_args", "interpreter/mesh.go", false,
 		"<Mesh>.run called with wrong arguments."},
 	{"mesh_internal", "interpreter/mesh.go", true,

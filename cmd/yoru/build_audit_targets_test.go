@@ -34,6 +34,7 @@ tool Delete {
   input { id: String }
   output: String
   capability: [.admin]
+  effect: []
   fn run(self, i: Delete.Input) -> String { "deleted " + i.id }
 }
 
@@ -105,6 +106,7 @@ tool Delete {
   input { id: String }
   output: String
   capability: [.admin]
+  effect: []
   fn run(self, i: Delete.Input) -> String { "deleted " + i.id }
 }
 

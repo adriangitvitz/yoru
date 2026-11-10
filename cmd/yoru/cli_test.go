@@ -115,6 +115,36 @@ let msg = greet("world")
 	assert.Contains(t, r.stdout, ": ok")
 }
 
+func TestCLI_Check_ModuleWithImports_SeesImportedEffects(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "clock.yr"), []byte(`export fn stamp() -> String effect [Time] { Time.now_iso() }
+`), 0o644))
+	handler := filepath.Join(dir, "handler.yr")
+	require.NoError(t, os.WriteFile(handler, []byte(`import "./clock"
+fn respond() -> String effect [Time] { stamp() }
+`), 0o644))
+
+	r := runYoru(t, []string{"check", handler}, "")
+
+	assert.Equal(t, 0, r.exitCode, "stderr: %s", r.stderr)
+	assert.Contains(t, r.stdout, "handler.yr: ok")
+}
+
+func TestCLI_Check_ErrorInImportedFile_IsReported(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.yr"), []byte(`export fn n() -> Int { "not an int" }
+`), 0o644))
+	entry := filepath.Join(dir, "main.yr")
+	require.NoError(t, os.WriteFile(entry, []byte(`import "./bad"
+let x = n()
+`), 0o644))
+
+	r := runYoru(t, []string{"check", entry}, "")
+
+	assert.Equal(t, 2, r.exitCode)
+	assert.Contains(t, r.stderr, "return type mismatch: expected Int, got String")
+}
+
 func TestCLI_Check_ParseError(t *testing.T) {
 	f := writeTempFile(t, "bad.yr", `fn foo( {`)
 	r := runYoru(t, []string{"check", f}, "")
@@ -1110,6 +1140,7 @@ tool ReadPHI {
   input { mrn: String }
   output: String
   capability: [.phi_read]
+  effect: []
   fn run(self, i: ReadPHI.Input) -> String { "ok" }
 }
 let denied = ReadPHI.run(mrn: "M-1")

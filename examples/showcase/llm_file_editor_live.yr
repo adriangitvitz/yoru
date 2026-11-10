@@ -108,6 +108,7 @@ tool ListWorkspace {
   description: "List files in the workspace, up to depth 2"
   input {}
   output: [String]
+  effect: [FS]
   fn run(self, i: ListWorkspace.Input) -> [String] {
     match FS.list_recursive(workspace, 2) {
       Err(_) => []
@@ -120,6 +121,7 @@ tool ReadFile {
   description: "Read a text file from the workspace. Path may be relative (joined to workspace) or absolute."
   input { path: String @doc("File path; relative paths are resolved against the workspace") }
   output: String
+  effect: [FS, Path]
   fn run(self, i: ReadFile.Input) -> String {
     let p = resolve_in_workspace(i.path)
     if !within_workspace(p) {
@@ -144,6 +146,7 @@ tool ApplyPatches {
     applied: Int    @doc("Number of patches that produced changes"),
     error:   String @doc("Empty on success; populated on failure"),
   }
+  effect: [FS, Diff, Path, Fuzzy, Label]
   fn run(self, i: ApplyPatches.Input) -> Object {
     let p = resolve_in_workspace(i.path)
     if !within_workspace(p) {
@@ -162,7 +165,7 @@ tool ApplyPatches {
                 applied = applied + 1
               }
             }
-            match FS.write_tracked(p, content) {
+            match FS.write_tracked(p, Label.endorse(content, "patched copy of the file's own content, written back inside the workspace sandbox")) {
               Err(e) => { diff: "", applied: applied, error: e.kind + ": " + e.message }
               _ => {
                 let d = Diff.unified_named(original, content, p)

@@ -28,6 +28,7 @@ tool DeleteUser {
   }
   output: String
   capability: [.admin]
+  effect: []
   fn run(self, i: DeleteUser.Input) -> String {
     "deleted " + i.user_id
   }

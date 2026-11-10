@@ -84,3 +84,26 @@ GAPS.md): pipeline `partition: 4` costs ~8× serial throughput at 10k
 items because each worker clones a child interpreter per item batch;
 parallelism does not pay below (at least) ~100k items for cheap
 transforms.
+
+## Information-flow labels (Session 41, `integrity-labels`)
+
+`go test ./interpreter/ -bench BenchmarkFlow_ -benchtime 10x -run '^$' -count=5`
+
+The same governed loop — 1,000 calls of a tool that reads a ~10KB, 100-node
+result and posts it through an `allow_flow` grant — with two sources:
+a pure namespace (no labels) and an `untrusted` one (deep-labelled at the
+source, scanned at the sink). Both assert the result (100,000) and 1,000 posts.
+
+| Benchmark | ns/op (1k calls) | B/op | allocs/op |
+| --- | --- | --- | --- |
+| Flow_PureSource_1kGovernedCalls_10KBResult | ~11.1ms | 18.3MB | 244k |
+| Flow_UntrustedSource_1kGovernedCalls_10KBResult | ~19.5ms | 32.4MB | 363k |
+
+Labelled data costs ~8.4µs per call for a 100-node result (+75% time, +77%
+bytes here), almost all of it the copy made by deep labelling: labelling
+never mutates an existing value (design D2), so a labelled result is a
+fresh tree. The cost is paid only by labelled data and scales with result
+size. Labelling fresh provider results in place would remove the copy but
+breaks the invariant for providers that return shared values (Cred's cache);
+recorded in GAPS.md as a candidate, not done.
+

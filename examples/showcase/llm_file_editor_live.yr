@@ -51,7 +51,7 @@ enum PatchOp {
   Delete(start: Int, end: Int),
 }
 
-fn within_workspace(path: String) -> Bool {
+fn within_workspace(path: String) -> Bool effect [Path] {
   Path.is_within(path, workspace)
 }
 
@@ -66,7 +66,7 @@ fn resolve_in_workspace(path: String) -> String {
   }
 }
 
-fn apply_op(content: String, op: PatchOp) -> String {
+fn apply_op(content: String, op: PatchOp) -> String effect [Fuzzy] {
   match op {
     PatchOp.Fuzzy(old_text, new_text, count) => {
       let r = Fuzzy.find_replace(content, old_text, new_text, count)
@@ -186,7 +186,7 @@ agent EditorAgent {
   }
 }
 
-fn main() {
+fn main() effect [FS] {
   println("workspace: " + workspace)
 
   if use_default {

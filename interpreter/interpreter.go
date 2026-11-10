@@ -71,8 +71,10 @@ type Interpreter struct {
 	// execution state (the stack of governed constructs currently running).
 	manifestEffects    map[string]map[string]bool
 	manifestConstructs map[string]bool
+	manifestFlows      map[string]map[string]Label
 	enforceManifest    bool
 	constructScope     []constructFrame
+	agentName          string
 	// FS read-tracker stack. Populated by `FS.with_session(fn)`; see
 	// fs_session.go. nil-empty when no session is open.
 	fsSessionStack []*FSSession
@@ -151,8 +153,8 @@ func defaultRuntimeEffects() map[string]bool {
 		"HTTP": true, "DB": true, "IO": true, "LLM": true, "Log": true,
 		"Agent": true, "Stream": true, "Spawn": true, "Metric": true, "Clock": true,
 		"Crypto": true, "Time": true, "JSON": true, "Redis": true, "Rabbit": true, "SQS": true, "Kafka": true,
-		"Subprocess": true, "FS": true, "Path": true, "Fuzzy": true, "Diff": true,
-		"Checkpoint": true,
+		"Subprocess": true, "Cred": true, "FS": true, "Path": true, "Fuzzy": true, "Diff": true,
+		"Checkpoint": true, "Label": true,
 	}
 }
 
@@ -241,6 +243,7 @@ func NewInterpreter() *Interpreter {
 	}
 	interp.registerBuiltins()
 	interp.registerBuiltinEnums()
+	interp.InstallProvider(labelProvider{})
 	return interp
 }
 
@@ -459,6 +462,7 @@ func (interp *Interpreter) cloneForChild(env *Environment) *Interpreter {
 		auditTrail:         interp.auditTrail,
 		manifestEffects:    interp.manifestEffects,
 		manifestConstructs: interp.manifestConstructs,
+		manifestFlows:      interp.manifestFlows,
 		enforceManifest:    interp.enforceManifest,
 		fsSessionStack:     interp.fsSessionStack,
 		clock:              interp.clock,
@@ -474,6 +478,12 @@ func (interp *Interpreter) cloneForChild(env *Environment) *Interpreter {
 		approvalIOWriter:   interp.approvalIOWriter,
 		approvalCLIMu:      interp.approvalCLIMu,
 	}
+}
+
+func (interp *Interpreter) inheritingChild(env *Environment) *Interpreter {
+	child := interp.cloneForChild(env)
+	child.constructScope = append([]constructFrame(nil), interp.constructScope...)
+	return child
 }
 
 // ---------------------------------------------------------------------------
@@ -1520,7 +1530,7 @@ func (interp *Interpreter) registerBuiltins() {
 				return &NilVal{}, nil
 			}
 		}
-		return &StringVal{V: val}, nil
+		return withLabels(&StringVal{V: val}, LabelPrivate), nil
 	}})
 	// args() builtin — returns the CLI args passed after the script
 	// filename, in order. Empty list when invoked outside `yoru run`
@@ -1862,7 +1872,7 @@ func (interp *Interpreter) hasCapability(name string) bool {
 // Returns a Result.Err{capability_denied} naming the first ungranted
 // capability, or nil when the tool is permitted to run. Single denial site
 // for both the special-form and *ToolVal invocation paths (Item 2c).
-func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDecl) Value {
+func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDecl, argLabels Label) Value {
 	caps := decl.Capabilities
 	if len(caps) == 0 && decl.Capability != "" {
 		// Back-compat for decls that set only the legacy single field.
@@ -1881,7 +1891,9 @@ func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDec
 		interp.metricCounterInc("yoru_agent_tool_denials_total", "reason", "capability_denied")
 	}
 	if interp.auditTrail != nil {
-		interp.auditTrail.AppendAndFlush(interp.buildAuditEntry(name, decl, caps, missing))
+		e := interp.buildAuditEntry(name, decl, caps, missing)
+		e.ArgLabels = argLabels.Names()
+		interp.auditTrail.AppendAndFlush(e)
 	}
 	if missing != "" {
 		return makeErrResult("capability_denied",
@@ -1911,7 +1923,7 @@ func (interp *Interpreter) buildAuditEntry(name string, decl *parser.ToolDecl, c
 		Capabilities:   caps,
 		Decision:       decision,
 		DeniedCap:      missing,
-		Context:        audit.Context{GrantedCaps: append([]string(nil), interp.capabilityStack...)},
+		Context:        audit.Context{Agent: interp.agentName, GrantedCaps: append([]string(nil), interp.capabilityStack...)},
 	}
 }
 
@@ -1929,6 +1941,7 @@ type constructFrame struct {
 	kind           string
 	name           string
 	allowedEffects map[string]bool
+	allowedFlows   map[string]Label
 }
 
 // BindManifest loads a manifest's declared sets as the runtime enforcement
@@ -1948,6 +1961,7 @@ func (interp *Interpreter) BindManifest(m *manifest.Manifest) {
 	}
 	interp.manifestEffects = effects
 	interp.manifestConstructs = names
+	interp.manifestFlows = grantFlowTable(m.Capabilities)
 	interp.enforceManifest = true
 }
 
@@ -1975,7 +1989,9 @@ func (interp *Interpreter) enterToolFrame(name string, decl *parser.ToolDecl) fu
 		}
 		frameEffects = allowed
 	}
-	interp.constructScope = append(interp.constructScope, constructFrame{kind: "tool", name: name, allowedEffects: frameEffects})
+	interp.constructScope = append(interp.constructScope, constructFrame{
+		kind: "tool", name: name, allowedEffects: frameEffects, allowedFlows: interp.grantedFlows(decl),
+	})
 	return func() { interp.constructScope = interp.constructScope[:len(interp.constructScope)-1] }
 }
 
@@ -2017,8 +2033,13 @@ func (interp *Interpreter) enterConstructFrame(kind, name string, declared []str
 	if !interp.enforceManifest || len(declared) == 0 {
 		return func() {}
 	}
+	allowed, hasEntry := interp.manifestEffects[name]
+	if !hasEntry {
+		interp.recordManifestFault(name, "")
+		panic(fmt.Sprintf("runtime error: governed %s '%s' has no manifest entry", kind, name))
+	}
 	interp.constructScope = append(interp.constructScope, constructFrame{
-		kind: kind, name: name, allowedEffects: interp.manifestEffects[name],
+		kind: kind, name: name, allowedEffects: allowed,
 	})
 	return func() { interp.constructScope = interp.constructScope[:len(interp.constructScope)-1] }
 }
@@ -2085,7 +2106,7 @@ func (interp *Interpreter) recordManifestFault(construct, effect string) {
 	e := audit.Entry{
 		Tool:     construct,
 		Decision: audit.Denied,
-		Context:  audit.Context{GrantedCaps: append([]string(nil), interp.capabilityStack...)},
+		Context:  audit.Context{Agent: interp.agentName, GrantedCaps: append([]string(nil), interp.capabilityStack...)},
 	}
 	if effect != "" {
 		e.Effects = []string{effect}
@@ -2104,6 +2125,9 @@ func (interp *Interpreter) ApplyCallback(fn Value, args []Value) Value {
 func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 	switch f := fn.(type) {
 	case *FunctionVal:
+		if f.caller != nil && f.caller != interp {
+			return f.caller.applyCallback(f, args)
+		}
 		prev := interp.env
 		interp.env = NewEnclosedEnvironment(f.Env)
 		for i, p := range f.Params {
@@ -2118,11 +2142,7 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 		}
 		return result
 	case *BuiltinVal:
-		val, err := f.Fn(args)
-		if err != nil {
-			panic("runtime error: " + err.Error())
-		}
-		return val
+		return interp.applyBuiltin(f, args)
 	default:
 		panic("runtime error: not a callable value")
 	}
@@ -2340,7 +2360,11 @@ func (interp *Interpreter) evalIdentifier(ident *parser.Identifier) Value {
 
 func (interp *Interpreter) evalPrefix(expr *parser.PrefixExpression) Value {
 	right := interp.evalExpression(expr.Right)
-	switch expr.Operator {
+	return withLabels(evalPrefixOp(expr.Operator, right), labelsOf(right))
+}
+
+func evalPrefixOp(operator string, right Value) Value {
+	switch operator {
 	case "!":
 		if b, ok := right.(*BoolVal); ok {
 			return &BoolVal{V: !b.V}
@@ -2430,32 +2454,36 @@ func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
 	if expr.Operator == "&&" {
 		if lb, ok := left.(*BoolVal); ok {
 			if !lb.V {
-				return &BoolVal{V: false}
+				return withLabels(&BoolVal{V: false}, labelsOf(left))
 			}
 			right := interp.evalExpression(expr.Right)
 			if rb, ok := right.(*BoolVal); ok {
-				return &BoolVal{V: rb.V}
+				return withLabels(&BoolVal{V: rb.V}, labelsOf(left)|labelsOf(right))
 			}
 		}
-		return &BoolVal{V: false}
+		return withLabels(&BoolVal{V: false}, labelsOf(left))
 	}
 	if expr.Operator == "||" {
 		if lb, ok := left.(*BoolVal); ok {
 			if lb.V {
-				return &BoolVal{V: true}
+				return withLabels(&BoolVal{V: true}, labelsOf(left))
 			}
 			right := interp.evalExpression(expr.Right)
 			if rb, ok := right.(*BoolVal); ok {
-				return &BoolVal{V: rb.V}
+				return withLabels(&BoolVal{V: rb.V}, labelsOf(left)|labelsOf(right))
 			}
 		}
-		return &BoolVal{V: false}
+		return withLabels(&BoolVal{V: false}, labelsOf(left))
 	}
 
 	right := interp.evalExpression(expr.Right)
 	if rs, ok := right.(*ReturnSignal); ok {
 		return rs
 	}
+	return deepLabel(interp.evalBinary(expr, left, right), labelsOf(left)|labelsOf(right))
+}
+
+func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right Value) Value {
 
 	// Int arithmetic
 	if li, ok := left.(*IntVal); ok {
@@ -2513,6 +2541,27 @@ func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
 			if expr.Operator == "!=" {
 				return &BoolVal{V: lb.V != rb.V}
 			}
+		}
+	}
+
+	// Opaque credentials are LOUD on every non-equality operator
+	// (AGENT-SUBSTRATE §4.2): concatenation would either leak the value
+	// (if it inspected raw) or silently no-op to nil (the fall-through
+	// below). Both are prohibited — the typed error names the type and
+	// never carries the payload. Equality/inequality is sanctioned and
+	// handled above via Equals.
+	if expr.Operator != "==" && expr.Operator != "!=" {
+		_, lTok := left.(*TokenVal)
+		_, rTok := right.(*TokenVal)
+		if lTok || rTok {
+			return makeErrResult("token_concat_invalid",
+				"a Token cannot be concatenated or interpolated — attach it to a request via Cred.fetch_authed or a header map")
+		}
+		_, lSec := left.(*SecretVal)
+		_, rSec := right.(*SecretVal)
+		if lSec || rSec {
+			return makeErrResult("secret_use_invalid",
+				"a Secret cannot participate in string operations")
 		}
 	}
 
@@ -2668,6 +2717,10 @@ func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Val
 }
 
 func (interp *Interpreter) addValues(a, b Value) Value {
+	return withLabels(addValuesRaw(a, b), labelsOf(a)|labelsOf(b))
+}
+
+func addValuesRaw(a, b Value) Value {
 	if ai, ok := a.(*IntVal); ok {
 		if bi, ok := b.(*IntVal); ok {
 			return &IntVal{V: ai.V + bi.V}
@@ -2689,6 +2742,10 @@ func (interp *Interpreter) addValues(a, b Value) Value {
 }
 
 func (interp *Interpreter) subValues(a, b Value) Value {
+	return withLabels(subValuesRaw(a, b), labelsOf(a)|labelsOf(b))
+}
+
+func subValuesRaw(a, b Value) Value {
 	if ai, ok := a.(*IntVal); ok {
 		if bi, ok := b.(*IntVal); ok {
 			return &IntVal{V: ai.V - bi.V}
@@ -3006,19 +3063,15 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 
 	switch f := fn.(type) {
 	case *FunctionVal:
-		return interp.callFunction(f, expr.Args)
+		return interp.callFunction(f, expr.Args, args)
 	case *BuiltinVal:
-		result, err := f.Fn(args)
-		if err != nil {
-			panic("runtime error: " + err.Error())
-		}
-		return result
+		return interp.applyBuiltin(f, args)
 	}
 
 	return &NilVal{}
 }
 
-func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallArg) Value {
+func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallArg, args []Value) Value {
 	fnEnv := NewEnclosedEnvironment(fn.Env)
 
 	// Bind self for impl methods
@@ -3035,15 +3088,15 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 		var val Value = &NilVal{}
 
 		// Try named arg first
-		for _, arg := range callArgs {
+		for i, arg := range callArgs {
 			if arg.Name == param.Name {
-				val = interp.evalExpression(arg.Value)
+				val = args[i]
 				break
 			}
 		}
 		// Fall back to positional
 		if _, ok := val.(*NilVal); ok && argIdx < len(callArgs) && callArgs[argIdx].Name == "" {
-			val = interp.evalExpression(callArgs[argIdx].Value)
+			val = args[argIdx]
 		}
 		argIdx++
 
@@ -3097,7 +3150,7 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		}
 		if obj, ok := handler.(*ObjectVal); ok {
 			if method, exists := obj.Fields[expr.Field]; exists {
-				return method
+				return interp.flowWrapMethod(ns.Name, expr.Field, method)
 			}
 		}
 		return &NilVal{}
@@ -3391,6 +3444,10 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 	// Object field access
 	if obj, ok := left.(*ObjectVal); ok {
 		if val, exists := obj.Fields[expr.Field]; exists {
+			if _, isFn := val.(*BuiltinVal); isFn && obj.HandleNamespace != "" {
+				interp.enforceEffectAllowed(obj.HandleNamespace)
+				return interp.flowWrapMethod(obj.HandleNamespace, expr.Field, val)
+			}
 			return val
 		}
 		// Check impl methods for this object's type
@@ -3621,6 +3678,15 @@ func safeMailboxSend(mailbox chan ActorMessage, msg ActorMessage) (err error) {
 func (interp *Interpreter) evalIndex(expr *parser.IndexExpression) Value {
 	left := interp.evalExpression(expr.Left)
 	idx := interp.evalExpression(expr.Index)
+	derived := labelsOf(idx)
+	switch left.(type) {
+	case *StringVal, *BytesVal:
+		derived |= labelsOf(left)
+	}
+	return deepLabel(indexValue(left, idx), derived)
+}
+
+func indexValue(left, idx Value) Value {
 
 	if list, ok := left.(*ListVal); ok {
 		if i, ok := idx.(*IntVal); ok {
@@ -3993,11 +4059,7 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 	if sinkExpr != nil {
 		sinkVal := interp.evalExpression(sinkExpr)
 		if sink, ok := sinkVal.(*BuiltinVal); ok {
-			result, err := sink.Fn(items)
-			if err != nil {
-				panic("runtime error: " + err.Error())
-			}
-			return result
+			return interp.applyBuiltin(sink, items)
 		}
 	}
 
@@ -4053,7 +4115,7 @@ func (interp *Interpreter) callTransformFn(fn Value, arg Value) Value {
 		// cloneForChild propagates the governance fields (auditTrail,
 		// manifestEffects, enforceManifest) so effects a pipeline transform
 		// performs stay enforced and audited (governance Items 4-5).
-		child := interp.cloneForChild(NewEnclosedEnvironment(f.Env))
+		child := interp.inheritingChild(NewEnclosedEnvironment(f.Env))
 		if len(f.Params) > 0 {
 			child.env.Set(f.Params[0].Name, arg)
 		}
@@ -4063,13 +4125,24 @@ func (interp *Interpreter) callTransformFn(fn Value, arg Value) Value {
 		}
 		return result
 	case *BuiltinVal:
-		result, err := f.Fn([]Value{arg})
-		if err != nil {
-			panic("runtime error: " + err.Error())
-		}
-		return result
+		return interp.applyBuiltin(f, []Value{arg})
 	}
 	return &NilVal{}
+}
+
+func (interp *Interpreter) applyBuiltin(f *BuiltinVal, args []Value) Value {
+	result, err := f.Fn(args)
+	if err != nil {
+		panic("runtime error: " + err.Error())
+	}
+	if f.endorses != 0 {
+		return result
+	}
+	var in Label
+	for _, a := range args {
+		in |= labelsOf(a)
+	}
+	return deepLabel(result, in)
 }
 
 func (interp *Interpreter) evalPartitionedPipeline(items []Value, transforms []parser.Expression, n int64) []Value {
@@ -4143,24 +4216,15 @@ func (interp *Interpreter) evalPartitionedPipeline(items []Value, transforms []p
 // ---------------------------------------------------------------------------
 
 func (interp *Interpreter) evalToolRun(name string, callArgs []parser.CallArg) Value {
+	return interp.evalToolRunLabelled(name, callArgs, 0)
+}
+
+func (interp *Interpreter) evalToolRunLabelled(name string, callArgs []parser.CallArg, in Label) Value {
 	decl, ok := interp.toolDecls[name]
 	if !ok || decl.RunFn == nil {
 		return &NilVal{}
 	}
 
-	// Capability gate: every permission capability the tool declares must be
-	// granted (inside a matching with_capability(...) block). See
-	// checkToolCapability.
-	if denial := interp.checkToolCapability(name, decl); denial != nil {
-		return denial
-	}
-	interp.metricCounterInc("yoru_agent_tool_calls_total", "tool", name)
-
-	// Manifest binding (Item 5): pin this tool as the current governed
-	// construct so its body's effects are checked against its manifest entry.
-	defer interp.enterToolFrame(name, decl)()
-
-	// Build an ObjectVal to serve as the "i" (input) parameter
 	inputFields := make(map[string]Value)
 	for idx, input := range decl.Inputs {
 		var val Value = &NilVal{}
@@ -4179,9 +4243,15 @@ func (interp *Interpreter) evalToolRun(name string, callArgs []parser.CallArg) V
 		if _, isNil := val.(*NilVal); isNil && input.Default != nil {
 			val = interp.evalExpression(input.Default)
 		}
-		inputFields[input.Name] = val
+		inputFields[input.Name] = deepLabel(val, in)
 	}
 	inputObj := &ObjectVal{TypeName: "Input", Fields: inputFields}
+
+	if denial := interp.checkToolCapability(name, decl, labelsOf(inputObj)); denial != nil {
+		return denial
+	}
+	interp.metricCounterInc("yoru_agent_tool_calls_total", "tool", name)
+	defer interp.enterToolFrame(name, decl)()
 
 	// Call the RunFn with self=nil, i=inputObj. Only Body and Env are read
 	// downstream; the rest of FunctionVal's fields would be dead writes.
@@ -4254,15 +4324,6 @@ func (interp *Interpreter) evalToolRunFromValues(name string, args []Value) Valu
 	if !ok || decl.RunFn == nil {
 		return &NilVal{}
 	}
-	if denial := interp.checkToolCapability(name, decl); denial != nil {
-		return denial
-	}
-	// Manifest binding (Item 5): the value-call path must push the SAME
-	// construct frame as evalToolRun, or a tool invoked as a value
-	// (`let t = MyTool; t.run(...)`) would run with its effect ceiling
-	// unenforced. Shared helper so the two paths cannot diverge.
-	defer interp.enterToolFrame(name, decl)()
-
 	inputFields := make(map[string]Value)
 	for idx, input := range decl.Inputs {
 		var val Value = &NilVal{}
@@ -4275,6 +4336,11 @@ func (interp *Interpreter) evalToolRunFromValues(name string, args []Value) Valu
 		inputFields[input.Name] = val
 	}
 	inputObj := &ObjectVal{TypeName: "Input", Fields: inputFields}
+
+	if denial := interp.checkToolCapability(name, decl, labelsOf(inputObj)); denial != nil {
+		return denial
+	}
+	defer interp.enterToolFrame(name, decl)()
 
 	fnEnv := NewEnclosedEnvironment(interp.env)
 	fnEnv.Set("self", &NilVal{})
@@ -4498,15 +4564,20 @@ func (interp *Interpreter) GetToolSchema(name string) *tool.ToolSchema {
 // InvokeToolJSON invokes a tool by name with JSON arguments.
 // Bridges JSON args → synthetic parser.CallArg nodes → evalToolRun().
 func (interp *Interpreter) InvokeToolJSON(name string, argsJSON json.RawMessage) (string, error) {
+	out, _, err := interp.InvokeToolJSONLabelled(name, argsJSON, 0)
+	return out, err
+}
+
+func (interp *Interpreter) InvokeToolJSONLabelled(name string, argsJSON json.RawMessage, in Label) (string, Label, error) {
 	decl, ok := interp.toolDecls[name]
 	if !ok {
-		return "", fmt.Errorf("unknown tool: %s", name)
+		return "", 0, fmt.Errorf("unknown tool: %s", name)
 	}
 
 	var argsMap map[string]any
 	if len(argsJSON) > 0 {
 		if err := json.Unmarshal(argsJSON, &argsMap); err != nil {
-			return "", fmt.Errorf("invalid JSON arguments: %s", err)
+			return "", 0, fmt.Errorf("invalid JSON arguments: %s", err)
 		}
 	}
 
@@ -4515,7 +4586,7 @@ func (interp *Interpreter) InvokeToolJSON(name string, argsJSON json.RawMessage)
 		isOptional := strings.HasPrefix(input.TypeExpr, "Option[") || input.Default != nil
 		if !isOptional {
 			if _, exists := argsMap[input.Name]; !exists {
-				return "", fmt.Errorf("missing required argument: %s", input.Name)
+				return "", 0, fmt.Errorf("missing required argument: %s", input.Name)
 			}
 		}
 	}
@@ -4526,7 +4597,7 @@ func (interp *Interpreter) InvokeToolJSON(name string, argsJSON json.RawMessage)
 			continue
 		}
 		if err := interp.validateArgType(val, input.TypeExpr); err != nil {
-			return "", fmt.Errorf("type mismatch for '%s': %s", input.Name, err)
+			return "", 0, fmt.Errorf("type mismatch for '%s': %s", input.Name, err)
 		}
 	}
 
@@ -4542,8 +4613,8 @@ func (interp *Interpreter) InvokeToolJSON(name string, argsJSON json.RawMessage)
 		}
 	}
 
-	result := interp.evalToolRun(name, callArgs)
-	return result.Inspect(), nil
+	result := interp.evalToolRunLabelled(name, callArgs, in)
+	return result.Inspect(), labelsOf(result), nil
 }
 
 func stripOption(typeExpr string) string {

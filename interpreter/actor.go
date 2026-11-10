@@ -69,7 +69,7 @@ func (interp *Interpreter) spawnSupervisedActor(
 		mailbox: mailbox,
 		done:    done,
 		state:   state,
-		interp:  interp,
+		interp:  interp.inheritingChild(interp.env),
 		ref:     ref,
 		onCrash: onCrash,
 	}
@@ -118,7 +118,7 @@ func (a *Actor) evalReceive(rb *parser.ReceiveBlock, args map[string]Value) Valu
 	// fields (auditTrail, manifestEffects, enforceManifest) a hand-rolled
 	// literal would drop — so effects a receive body performs stay enforced
 	// and audited (governance Items 4-5).
-	child := a.interp.cloneForChild(NewEnclosedEnvironment(a.state))
+	child := a.interp.inheritingChild(NewEnclosedEnvironment(a.state))
 	// Register builtins so actors can use min(), len(), etc.
 	child.registerBuiltins()
 

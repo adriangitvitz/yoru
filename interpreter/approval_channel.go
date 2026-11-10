@@ -60,7 +60,11 @@ func newCLIApprovalChannel(in io.Reader, out io.Writer, mu *sync.Mutex) *cliAppr
 func (c *cliApprovalChannel) request(req agent.ApprovalRequest) agent.ApprovalDecision {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	fmt.Fprintf(c.out, "[approval] Allow %s(%s)? [yes/no]: ", req.ToolName, string(req.Args))
+	labels := ""
+	if len(req.Labels) > 0 {
+		labels = " [labels: " + strings.Join(req.Labels, ", ") + "]"
+	}
+	fmt.Fprintf(c.out, "[approval] Allow %s(%s)%s? [yes/no]: ", req.ToolName, string(req.Args), labels)
 	reader := bufio.NewReader(c.in)
 	line, err := reader.ReadString('\n')
 	if err != nil && err != io.EOF {
@@ -120,6 +124,7 @@ func (c *programApprovalChannel) request(req agent.ApprovalRequest) (decision ag
 			"tool":        &StringVal{V: req.ToolName},
 			"tool_use_id": &StringVal{V: req.ToolUseID},
 			"args":        jsonRawToValue(req.Args),
+			"labels":      stringList(req.Labels),
 		},
 	}
 
@@ -198,6 +203,7 @@ type webhookReqBody struct {
 	RequestID string          `json:"request_id"`
 	Tool      string          `json:"tool"`
 	Args      json.RawMessage `json:"args"`
+	Labels    []string        `json:"labels,omitempty"`
 }
 type webhookRespBody struct {
 	Decision string `json:"decision"`
@@ -209,6 +215,7 @@ func (c *webhookApprovalChannel) request(req agent.ApprovalRequest) agent.Approv
 		RequestID: req.ToolUseID,
 		Tool:      req.ToolName,
 		Args:      req.Args,
+		Labels:    req.Labels,
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -262,4 +269,12 @@ func (c *webhookApprovalChannel) request(req agent.ApprovalRequest) agent.Approv
 			Reason: "approval_bad_response: decision field missing or invalid",
 		}
 	}
+}
+
+func stringList(items []string) *ListVal {
+	elems := make([]Value, len(items))
+	for i, item := range items {
+		elems[i] = &StringVal{V: item}
+	}
+	return &ListVal{Elements: elems}
 }

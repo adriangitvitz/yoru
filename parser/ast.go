@@ -437,9 +437,10 @@ func (e *EffectDecl) TokenLiteral() string { return e.Token.Literal }
 // tools/agents via `capability: .<Name>`. `capability` is a contextual
 // IDENT, not a reserved keyword.
 type CapabilityDecl struct {
-	Token   lexer.Token // the `capability` IDENT token
-	Name    string
-	Effects []string // effects this grant authorizes
+	Token     lexer.Token // the `capability` IDENT token
+	Name      string
+	Effects   []string // effects this grant authorizes
+	AllowFlow []string
 }
 
 func (c *CapabilityDecl) statementNode()       {}

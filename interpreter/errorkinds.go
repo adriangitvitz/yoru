@@ -20,6 +20,8 @@ type ErrorKind struct {
 // AgentBridgeErrorKinds lists every error kind produced by the agent
 // bridge and its adjacent runtime machinery. Keep sorted by Kind.
 var AgentBridgeErrorKinds = []ErrorKind{
+	{"agent_crashed", "agent_bridge.runAgent (recovered panic)", true,
+		"The agent goroutine panicked mid-chat, e.g. a tool hard-faulted on a manifest ceiling violation; the pending chat gets this instead of waiting for chat_timeout."},
 	{"agent_error", "agent_bridge.runAgent (ag.Run failure)", true,
 		"Generic agent failure: LLM transport error, max_turns exhausted, provider 4xx/5xx."},
 	{"agent_output_invalid", "agent_bridge.runAgent (schema validation)", false,
@@ -44,6 +46,10 @@ var AgentBridgeErrorKinds = []ErrorKind{
 		"The agent did not finish within the configured chat timeout."},
 	{"circuit_open", "agent_bridge.runAgent (breaker reject/fallback failure)", false,
 		"The agent's circuit breaker is open and no fallback produced a reply."},
+	{"flow_denied", "interpreter.checkSink (effect sink in a governed construct)", false,
+		"An untrusted value reached a write/egress sink, or a private value reached an egress sink, inside a governed construct; the provider was not called."},
+	{"label_reason_required", "interpreter.labelProvider (Label.endorse / Label.declassify)", false,
+		"Label.endorse or Label.declassify was called without a non-empty String reason; the label was not removed."},
 	{"llm_not_configured", "spawnDeadAgent", false,
 		"No LLM client installed: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY, or handle(LLM)."},
 	{"mesh_bad_args", "interpreter/mesh.go", false,

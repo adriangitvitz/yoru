@@ -82,6 +82,37 @@ func TestManifest_RecordsDeclaredSets(t *testing.T) {
 	assert.Equal(t, []string{"HTTP", "JSON"}, m.Capabilities[0].Effects)
 }
 
+// Cred (AGENT-SUBSTRATE §4.2): the signed manifest must record the Cred
+// effect exactly as declared — this is the claim a governed credential
+// tool makes about itself.
+func TestManifest_RecordsCredEffect(t *testing.T) {
+	src := `
+capability CloudRead { effect: [Cred, HTTP, JSON] }
+
+tool FetchRun {
+  description: "Fetch a run envelope by id."
+  input { run_id: String }
+  output: String
+  capability: [.CloudRead]
+  effect: [Cred, HTTP, JSON]
+  fn run(self, i: FetchRun.Input) -> String {
+    let tok = Cred.identity_token("https://svc.example.run.app")?
+    let resp = HTTP.get("https://svc.example.run.app/runs/" + i.run_id, Map.of("Authorization", "Bearer " + tok))
+    JSON.decode(resp.body, "RunEnvelope")
+  }
+}`
+	m, err := FromSource(src)
+	require.NoError(t, err)
+
+	tool := find(m, "tool", "FetchRun")
+	require.NotNil(t, tool)
+	assert.Equal(t, []string{"Cred", "HTTP", "JSON"}, tool.Effects)
+	assert.Equal(t, []string{"CloudRead"}, tool.Capabilities)
+
+	require.Len(t, m.Capabilities, 1)
+	assert.Equal(t, []string{"Cred", "HTTP", "JSON"}, m.Capabilities[0].Effects)
+}
+
 func TestManifest_SchemaVersionStamped(t *testing.T) {
 	assert.Equal(t, SchemaVersion, buildSample(t).SchemaVersion)
 }

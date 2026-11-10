@@ -16,6 +16,7 @@ declare but have no runtime provider yet.
 | `Crypto`     | Yes                                          | `Crypto.sha256`, `Crypto.hmac_sha256`, `Crypto.random_hex`, `Crypto.base64url_encode/decode`, `Crypto.constant_time_eq` |
 | `Time`       | Yes                                          | `Time.now_unix`, `Time.now_ms`, `Time.now_iso`, `Time.sleep`, `Time.add`, `Time.format`, `Time.parse` |
 | `Subprocess` | Yes                                          | Subprocess invocation; see `stdlib/subprocess.go`.                                          |
+| `Label`      | No (core, installed by every interpreter)   | `Label.endorse(v, reason)` removes `untrusted`, `Label.declassify(v, reason)` removes `private` — see [Information flow](../governance/information-flow.md) |
 | `LLM`        | No (surfaced via `agent` declarations)       | An `agent`'s `.chat(...)` triggers the LLM call. No direct `LLM.complete(...)` builtin exists. |
 | `Metric`     | Yes                                          | `Metric.inc(name, labels?)`, `Metric.gauge_set(name, v, labels?)`, `Metric.observe(name, v, labels?)`, `Metric.expose()` — Prometheus text format; services auto-serve it at `GET /metrics`. |
 | `Checkpoint` | Yes                                          | `Checkpoint.save(path, value) -> Result[Nil]`, `Checkpoint.load(path) -> Result[Option[value]]` — durable execution; persists the serializable data subset (live handles fail loudly). See [Durable execution](#durable-execution). |

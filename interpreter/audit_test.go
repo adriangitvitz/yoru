@@ -159,6 +159,36 @@ Fetch.run(url: "u")
 		})
 }
 
+// Cred (AGENT-SUBSTRATE §4): the runtime gate is generic over effect names,
+// so a tool whose manifest entry omits Cred hard-faults when its body mints
+// a token — the signed claim is enforced, not advisory.
+func TestInterp_Manifest_CredUndeclared_HardFault(t *testing.T) {
+	interp := NewInterpreter()
+	// Source declares [Cred, HTTP] (checker-clean), but the BOUND manifest
+	// entry says only [HTTP] — the runtime gate must catch the divergence
+	// when the body mints.
+	interp.BindManifest(&manifest.Manifest{
+		Constructs: []manifest.Construct{{Kind: "tool", Name: "FetchRun", Effects: []string{"HTTP"}}},
+	})
+	assert.PanicsWithValue(t,
+		"runtime error: tool 'FetchRun' performed effect 'Cred' not in its manifest",
+		func() {
+			_, _ = interp.EvalSourceInto(`
+tool FetchRun {
+  description: "d"
+  input { run_id: String }
+  output: String
+  effect: [Cred, HTTP]
+  fn run(self, i: FetchRun.Input) -> String {
+    let tok = Cred.identity_token("https://svc.example.run.app")?
+    HTTP.get("https://svc.example.run.app/runs/" + i.run_id).body
+  }
+}
+FetchRun.run(run_id: "r")
+`)
+		})
+}
+
 func TestInterp_Manifest_UngovernedTool_Runs(t *testing.T) {
 	interp := NewInterpreter()
 	interp.BindManifest(&manifest.Manifest{}) // empty
@@ -334,3 +364,4 @@ fn handler(req: Request) -> String { Inner.run(url: "u") }
 	require.NoError(t, err)
 	assert.Equal(t, "u", res.(*StringVal).V)
 }
+

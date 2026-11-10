@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/adriangitvitz/yoru/audit"
 )
@@ -64,6 +65,15 @@ func auditShowCmd(path string) int {
 		}
 		if e.DeniedCap != "" {
 			line += fmt.Sprintf(" denied_capability=%s", e.DeniedCap)
+		}
+		if len(e.ArgLabels) > 0 {
+			line += " arg_labels=" + strings.Join(e.ArgLabels, ",")
+		}
+		if e.DeniedFlow != "" {
+			line += fmt.Sprintf(" denied_flow=%q", e.DeniedFlow)
+		}
+		if e.Endorsement != nil {
+			line += fmt.Sprintf(" endorsed=%s reason=%q", e.Endorsement.Label, e.Endorsement.Reason)
 		}
 		if e.Context.Agent != "" {
 			line += fmt.Sprintf(" agent=%s", e.Context.Agent)

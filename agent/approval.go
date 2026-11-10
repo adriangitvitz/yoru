@@ -9,6 +9,7 @@ type ApprovalRequest struct {
 	ToolName  string
 	ToolUseID string
 	Args      json.RawMessage
+	Labels    []string
 }
 
 // ApprovalDecision is the channel's response. Allow=true runs the tool

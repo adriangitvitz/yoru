@@ -540,7 +540,8 @@ func main() {
 		schema := interp.GetToolSchema(name)
 		if schema != nil {
 			registry.Register(schema, func(args json.RawMessage) (string, error) {
-				return interp.InvokeToolJSON(name, args)
+				out, _, err := interp.InvokeToolJSONLabelled(name, args, interpreter.LabelUntrusted)
+				return out, err
 			})
 		}
 	}

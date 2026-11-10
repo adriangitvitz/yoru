@@ -27,6 +27,7 @@ func TestErrorKindRegistry_SortedAndUnique(t *testing.T) {
 
 func TestErrorKindRegistry_CoversBridgeKinds(t *testing.T) {
 	required := []string{
+		"agent_crashed",
 		"agent_error",
 		"agent_output_invalid",
 		"circuit_open",

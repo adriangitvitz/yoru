@@ -38,8 +38,9 @@ type Construct struct {
 
 // Grant is a permission-capability declaration: the effects it authorizes.
 type Grant struct {
-	Name    string   `json:"name"`
-	Effects []string `json:"effects"`
+	Name      string   `json:"name"`
+	Effects   []string `json:"effects"`
+	AllowFlow []string `json:"allow_flow,omitempty"`
 }
 
 // Manifest is the signed, versioned governance artifact.
@@ -78,7 +79,7 @@ func FromProgram(prog *parser.Program) *Manifest {
 			})
 		case *parser.CapabilityDecl:
 			m.Capabilities = append(m.Capabilities, Grant{
-				Name: s.Name, Effects: sortedCopy(s.Effects),
+				Name: s.Name, Effects: sortedCopy(s.Effects), AllowFlow: sortedCopy(s.AllowFlow),
 			})
 		}
 	}

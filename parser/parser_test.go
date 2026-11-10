@@ -2532,6 +2532,24 @@ func TestParser_CapabilityDecl_Grant(t *testing.T) {
 	assert.Equal(t, []string{"HTTP"}, cap.Effects)
 }
 
+func TestParser_CapabilityDecl_AllowFlowList(t *testing.T) {
+	prog := parseProgramNoErrors(t, `capability Publish { effect: [HTTP], allow_flow: [.untrusted, .private] }`)
+	cap := prog.Statements[0].(*CapabilityDecl)
+	assert.Equal(t, []string{"HTTP"}, cap.Effects)
+	assert.Equal(t, []string{"untrusted", "private"}, cap.AllowFlow)
+}
+
+func TestParser_CapabilityDecl_AllowFlowSingle(t *testing.T) {
+	prog := parseProgramNoErrors(t, `capability Archive { effect: [FS], allow_flow: .private }`)
+	cap := prog.Statements[0].(*CapabilityDecl)
+	assert.Equal(t, []string{"private"}, cap.AllowFlow)
+}
+
+func TestParser_CapabilityDecl_NoAllowFlow_IsEmpty(t *testing.T) {
+	prog := parseProgramNoErrors(t, `capability SendEmail { effect: [HTTP] }`)
+	assert.Empty(t, prog.Statements[0].(*CapabilityDecl).AllowFlow)
+}
+
 func TestParser_CapabilityAsIdentifier_StillParses(t *testing.T) {
 	// `capability` is contextual, not reserved: a variable named
 	// `capability` must not be swallowed by the grant dispatch.

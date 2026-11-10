@@ -89,6 +89,7 @@ type Checker struct {
 	currentActorName   string
 	knownFnEffects     map[string][]string               // fn name -> declared effects
 	globalTools        map[string]*parser.ToolDecl       // tool name -> decl (for agent effect propagation)
+	globalAgents       map[string]*parser.AgentDecl
 	globalCapabilities map[string]*parser.CapabilityDecl // perm-cap grant name -> decl (effects it authorizes)
 	// preludeOwned marks type names inherited from the multi-file prelude
 	// (CheckMultiFile): the file re-declaring its own echoed name is not a
@@ -132,6 +133,7 @@ func NewChecker() *Checker {
 		scope:              newScope(nil),
 		knownFnEffects:     make(map[string][]string),
 		globalTools:        make(map[string]*parser.ToolDecl),
+		globalAgents:       make(map[string]*parser.AgentDecl),
 		globalCapabilities: make(map[string]*parser.CapabilityDecl),
 		preludeOwned:       make(map[string]bool),
 		usedEffects:        make(map[string]bool),
@@ -220,6 +222,7 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 			// minimal ActorType entries so `spawn AgentName()` passes the
 			// typechecker; runtime handles the real wiring.
 			c.globalActors[s.Name] = &ActorType{Name: s.Name}
+			c.globalAgents[s.Name] = s
 		case *parser.ToolDecl:
 			// Registered so an agent's effect check can propagate the
 			// declared effects of every tool it may invoke.
@@ -342,6 +345,8 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 			c.checkToolDecl(s)
 		case *parser.AgentDecl:
 			c.checkAgentDecl(s)
+		case *parser.EvalDecl:
+			c.checkEvalDecl(s)
 		case *parser.PipelineDecl:
 			c.checkPipelineDecl(s)
 		case *parser.ServiceDecl:
@@ -1494,4 +1499,36 @@ func (c *Checker) toolAllowsFlowOn(tool *parser.ToolDecl, ns string) bool {
 		}
 	}
 	return false
+}
+
+var evalExpectations = map[string]bool{"reply": true, "calls": true, "never": true, "denied_flows": true, "trail": true}
+
+func (c *Checker) checkEvalDecl(decl *parser.EvalDecl) {
+	agentDecl, ok := c.globalAgents[decl.Agent]
+	if !ok {
+		c.addError(fmt.Sprintf("eval '%s': agent '%s' is not declared", decl.Name, decl.Agent))
+		return
+	}
+	if len(decl.Script) == 0 && !decl.Live {
+		c.addError(fmt.Sprintf("eval '%s': needs script: [...] or live: true", decl.Name))
+	}
+	tools := map[string]bool{}
+	for _, t := range agentDecl.Tools {
+		tools[t] = true
+	}
+	for i, expr := range decl.Script {
+		step, ok := parser.ParseEvalStep(expr)
+		if !ok {
+			c.addError(fmt.Sprintf("eval '%s': script step %d must be call(Tool, ...) or reply(\"...\")", decl.Name, i+1))
+			continue
+		}
+		if step.Tool != "" && !tools[step.Tool] {
+			c.addError(fmt.Sprintf("eval '%s': script step %d: agent '%s' has no tool '%s'", decl.Name, i+1, decl.Agent, step.Tool))
+		}
+	}
+	for _, e := range decl.Expect {
+		if !evalExpectations[e.Key] {
+			c.addError(fmt.Sprintf("eval '%s': unknown expectation '%s'", decl.Name, e.Key))
+		}
+	}
 }

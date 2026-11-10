@@ -47,6 +47,7 @@
 - [MCP servers](./agents/mcp-servers.md)
 - [Configuring the LLM client](./agents/llm-client.md)
 - [Debugging agents](./agents/debugging.md)
+- [Evals](./agents/evals.md)
 
 # Governance
 

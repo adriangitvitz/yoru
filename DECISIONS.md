@@ -2213,6 +2213,14 @@ common single-file path sound; the residuals are documented, not hidden.
 - [Session43] USD from `YORU_PRICES` only; no built-in prices (they go stale silently); unknown price with a `usd` cap fails at spawn (`budget_price_unknown`).
 - [Session43] `budget_exceeded` (fields dimension/limit/spent), `loop_detected` (tool/count), `budget_price_unknown`: registry entries, non-retryable in mesh, trail entry (`Entry.budget`, omitempty), `yoru_agent_budget_exceeded_total{dimension}`. `on_exceeded: .fallback(Agent)` answers with a `Degraded` reply, like the circuit fallback. Loop detection compares canonical JSON (whitespace-insensitive), exact otherwise.
 
+## Session 44 — eval-construct
+
+- [Session44] `eval` is a contextual declaration (like `capability`; `let eval = 5` still parses). Syntax `script: [call(Tool, arg: v), reply("x")]` / `live: true` with `runs`/`pass_rate` — the planned `llm: script [...]` is not an expression. `agent` is a keyword token and is accepted as an eval key.
+- [Session44] `agent.ScriptedClient` is a real `LLMClient` (closes the nonexistent-`handle(LLM)` gap). Steps are parsed once by `parser.ParseEvalStep`, shared by the checker (unknown tool = compile error) and the runtime.
+- [Session44] `RunEval` isolates each run: own trail, scripted client, mocks pushed on the effect stack exactly like `handle()`, and a per-eval `effectCallLog` (recorded by the flow wrapper at the point a provider is actually invoked — the trail records gates and flows, not provider calls) — all restored afterwards. `calls` reads trail gate entries; `never` reads the call log; `denied_flows` reads `denied_flow`. `approvals` expectations deferred.
+- [Session44] `yoru eval <file|dir> [--json] [--junit]`: shares `typecheckProgram` and a new `loadProgram` (manifest bind + imports + declaration eval, extracted from `run.go`) so an eval runs under exactly the governance of `yoru run`. JSON indented with two spaces; exit 1 on failure, 2 on type error. Evals are inert in run/build (no-op statement).
+- [Session44] `evals/prompt_injection.yr` runs in CI (`TestCLI_Eval_RepositoryEvalsPass`). Writing it, the trifecta check rejected the first draft (an HTTP fetch tool is also an egress, next to a DB tool) — fixed the way a user would, with approval on the egress tools and a program handler. Verified the eval is meaningful: with an approve-all handler it fails with the exact `never`/`calls` messages.
+
 ## Deferred Tests
 
 ## Session 39 — Cred effect (AGENT-SUBSTRATE §4)

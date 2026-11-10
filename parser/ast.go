@@ -878,3 +878,54 @@ type ExportStatement struct {
 
 func (es *ExportStatement) statementNode()       {}
 func (es *ExportStatement) TokenLiteral() string { return es.Token.Literal }
+
+type EvalDecl struct {
+	Token    lexer.Token
+	Name     string
+	Agent    string
+	Prompt   Expression
+	Script   []Expression
+	Live     bool
+	Runs     int
+	PassRate float64
+	Mocks    map[string]Expression
+	Expect   []EvalEntry
+}
+
+type EvalEntry struct {
+	Key   string
+	Value Expression
+	Line  int
+	Col   int
+}
+
+func (e *EvalDecl) statementNode()       {}
+func (e *EvalDecl) TokenLiteral() string { return e.Token.Literal }
+
+type EvalStep struct {
+	Tool  string
+	Args  []CallArg
+	Reply Expression
+}
+
+func ParseEvalStep(e Expression) (EvalStep, bool) {
+	call, ok := e.(*CallExpression)
+	if !ok {
+		return EvalStep{}, false
+	}
+	fn, ok := call.Function.(*Identifier)
+	if !ok {
+		return EvalStep{}, false
+	}
+	switch {
+	case fn.Value == "call" && len(call.Args) >= 1:
+		name, ok := call.Args[0].Value.(*Identifier)
+		if !ok || call.Args[0].Name != "" {
+			return EvalStep{}, false
+		}
+		return EvalStep{Tool: name.Value, Args: call.Args[1:]}, true
+	case fn.Value == "reply" && len(call.Args) == 1:
+		return EvalStep{Reply: call.Args[0].Value}, true
+	}
+	return EvalStep{}, false
+}

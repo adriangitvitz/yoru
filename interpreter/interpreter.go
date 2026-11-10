@@ -72,6 +72,8 @@ type Interpreter struct {
 	manifestEffects    map[string]map[string]bool
 	manifestConstructs map[string]bool
 	manifestFlows      map[string]map[string]Label
+	evalDecls          []*parser.EvalDecl
+	effectCalls        *effectCallLog
 	enforceManifest    bool
 	constructScope     []constructFrame
 	agentName          string
@@ -379,6 +381,7 @@ func (interp *Interpreter) Reset() {
 	interp.pipelineDecls = make(map[string]*parser.PipelineDecl)
 	interp.toolDecls = make(map[string]*parser.ToolDecl)
 	interp.capabilityDecls = make(map[string]*parser.CapabilityDecl)
+	interp.evalDecls = nil
 	interp.agentDecls = make(map[string]*parser.AgentDecl)
 	interp.mcpDecls = make(map[string]*parser.MCPDecl)
 	interp.meshDecls = make(map[string]*parser.MeshDecl)
@@ -463,6 +466,7 @@ func (interp *Interpreter) cloneForChild(env *Environment) *Interpreter {
 		manifestEffects:    interp.manifestEffects,
 		manifestConstructs: interp.manifestConstructs,
 		manifestFlows:      interp.manifestFlows,
+		effectCalls:        interp.effectCalls,
 		enforceManifest:    interp.enforceManifest,
 		fsSessionStack:     interp.fsSessionStack,
 		clock:              interp.clock,
@@ -514,6 +518,8 @@ func (interp *Interpreter) collectDeclarations(prog *parser.Program) {
 			interp.toolDecls[s.Name] = s
 		case *parser.CapabilityDecl:
 			interp.capabilityDecls[s.Name] = s
+		case *parser.EvalDecl:
+			interp.evalDecls = append(interp.evalDecls, s)
 		case *parser.AgentDecl:
 			interp.agentDecls[s.Name] = s
 		case *parser.MCPDecl:
@@ -2220,6 +2226,8 @@ func (interp *Interpreter) evalStatement(stmt parser.Statement) Value {
 	case *parser.ToolDecl:
 		return nil
 	case *parser.AgentDecl:
+		return nil
+	case *parser.EvalDecl:
 		return nil
 	case *parser.MCPDecl:
 		return nil

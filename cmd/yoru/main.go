@@ -45,6 +45,8 @@ func main() {
 		} else {
 			code = buildCmd(os.Args[2:])
 		}
+	case "eval":
+		code = evalCmd(os.Args[2:])
 	case "audit":
 		if len(os.Args) < 3 {
 			fmt.Fprintln(os.Stderr, "usage: yoru audit <verify|show> <trail-file>")
@@ -67,6 +69,7 @@ commands:
   run <file.yr>     Run a Yoru program
   check <file.yr>   Type-check a Yoru program
   build             Build a target (--target mcp|http)
+  eval <file|dir>   Run eval declarations (--json <file>, --junit <file>)
   audit             Inspect a governance trail (audit verify|show <file>)
   repl              Start interactive REPL
   fmt <file.yr>     Format a Yoru source file

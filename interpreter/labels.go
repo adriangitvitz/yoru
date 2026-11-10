@@ -190,6 +190,9 @@ func (interp *Interpreter) flowWrapMethod(ns, name string, v Value) Value {
 		if denial := interp.checkSink(ns, name, m.Sink, args); denial != nil {
 			return denial, nil
 		}
+		if interp.effectCalls != nil {
+			interp.effectCalls.record(ns + "." + name)
+		}
 		res, err := b.Fn(interp.bindCallbacks(args))
 		if err != nil {
 			return res, err

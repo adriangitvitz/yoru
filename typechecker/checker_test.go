@@ -990,6 +990,56 @@ func TestChecker_Agent_BudgetFallback_MustBeDeclaredAgent(t *testing.T) {
 		"agent 'A': budget fallback 'Nobody' is not a declared agent")
 }
 
+const evalAgentSrc = `
+tool Fetch {
+	description: "d"
+	input { url: String }
+	output: String
+	effect: [HTTP]
+	fn run(self, i: Fetch.Input) -> String { HTTP.get(i.url) }
+}
+agent Researcher {
+	model: "m"
+	system: "s"
+	tools: [Fetch]
+}
+`
+
+func TestChecker_Eval_WellFormed_Passes(t *testing.T) {
+	checkOK(t, evalAgentSrc+`
+eval Reads {
+	agent: Researcher
+	prompt: "go"
+	script: [call(Fetch, url: "u"), reply("done")]
+	expect { calls: [Fetch] reply: contains("done") trail: .verified }
+}`)
+}
+
+func TestChecker_Eval_UnknownAgent_Errors(t *testing.T) {
+	checkError(t, `eval E { agent: Nobody prompt: "go" script: [reply("x")] expect { reply: contains("x") } }`,
+		"eval 'E': agent 'Nobody' is not declared")
+}
+
+func TestChecker_Eval_ScriptCallsToolTheAgentLacks_Errors(t *testing.T) {
+	checkError(t, evalAgentSrc+`eval E { agent: Researcher prompt: "go" script: [call(Delete, id: "1"), reply("x")] expect { trail: .verified } }`,
+		"eval 'E': script step 1: agent 'Researcher' has no tool 'Delete'")
+}
+
+func TestChecker_Eval_MalformedScriptStep_Errors(t *testing.T) {
+	checkError(t, evalAgentSrc+`eval E { agent: Researcher prompt: "go" script: [shout("x")] expect { trail: .verified } }`,
+		"eval 'E': script step 1 must be call(Tool, ...) or reply(\"...\")")
+}
+
+func TestChecker_Eval_UnknownExpectation_Errors(t *testing.T) {
+	checkError(t, evalAgentSrc+`eval E { agent: Researcher prompt: "go" script: [reply("x")] expect { vibes: .good } }`,
+		"eval 'E': unknown expectation 'vibes'")
+}
+
+func TestChecker_Eval_NeitherScriptNorLive_Errors(t *testing.T) {
+	checkError(t, evalAgentSrc+`eval E { agent: Researcher prompt: "go" expect { trail: .verified } }`,
+		"eval 'E': needs script: [...] or live: true")
+}
+
 func TestChecker_Agent_ToolEffectNotDeclared_Errors(t *testing.T) {
 	checkError(t, `
 tool Fetch {

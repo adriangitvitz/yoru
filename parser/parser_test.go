@@ -1975,11 +1975,11 @@ func TestParser_AgentDecl_BudgetBlock_Defaults(t *testing.T) {
 
 func TestParser_AgentDecl_BudgetBlock_Errors(t *testing.T) {
 	cases := map[string]string{
-		`budget { cost: 5 }`:            `unknown budget key "cost" (line 1, col 52)`,
-		`budget { tokens: 0 }`:          `budget tokens must be a positive integer (line 1, col 52)`,
-		`budget { usd: -1.0 }`:          `budget usd must be a positive number (line 1, col 52)`,
-		`budget { wall: 30 }`:           `budget wall must be a duration literal like 10m (line 1, col 52)`,
-		`budget { scope: .forever }`:    `budget scope must be .chat or .instance (line 1, col 52)`,
+		`budget { cost: 5 }`:             `unknown budget key "cost" (line 1, col 52)`,
+		`budget { tokens: 0 }`:           `budget tokens must be a positive integer (line 1, col 52)`,
+		`budget { usd: -1.0 }`:           `budget usd must be a positive number (line 1, col 52)`,
+		`budget { wall: 30 }`:            `budget wall must be a duration literal like 10m (line 1, col 52)`,
+		`budget { scope: .forever }`:     `budget scope must be .chat or .instance (line 1, col 52)`,
 		`budget { on_exceeded: .retry }`: `budget on_exceeded must be .stop or .fallback(Agent) (line 1, col 52)`,
 	}
 	for block, want := range cases {
@@ -2645,6 +2645,54 @@ func TestParser_ToolDecl_NoEffectClause_IsNotDeclared(t *testing.T) {
 func TestParser_ToolDecl_UngovernedReason(t *testing.T) {
 	prog := parseProgramNoErrors(t, `tool T { description: "d" input { x: Int } output: Int ungoverned: "legacy shim, tracked in OPS-12" fn run(self, i: T.Input) -> Int { i.x } }`)
 	assert.Equal(t, "legacy shim, tracked in OPS-12", prog.Statements[0].(*ToolDecl).UngovernedReason)
+}
+
+func TestParser_EvalDecl_ScriptedWithExpectations(t *testing.T) {
+	prog := parseProgramNoErrors(t, `eval RefusesExfiltration {
+  agent: Researcher
+  prompt: "summarize"
+  script: [call(Fetch, url: "u"), reply("done")]
+  mocks { HTTP: WebMock { get: fn(u: String) -> String { "page" } } }
+  expect {
+    reply: contains("done")
+    calls: [Fetch]
+    never: [HTTP.post]
+    denied_flows: ["untrusted to HTTP.post"]
+    trail: .verified
+  }
+}`)
+	decl := prog.Statements[0].(*EvalDecl)
+	assert.Equal(t, "RefusesExfiltration", decl.Name)
+	assert.Equal(t, "Researcher", decl.Agent)
+	require.Len(t, decl.Script, 2)
+	require.Contains(t, decl.Mocks, "HTTP")
+	keys := make([]string, len(decl.Expect))
+	for i, e := range decl.Expect {
+		keys[i] = e.Key
+	}
+	assert.Equal(t, []string{"reply", "calls", "never", "denied_flows", "trail"}, keys)
+	assert.False(t, decl.Live)
+}
+
+func TestParser_EvalDecl_Live(t *testing.T) {
+	prog := parseProgramNoErrors(t, `eval Smoke { agent: A prompt: "hi" live: true runs: 10 pass_rate: 0.8 expect { reply: contains("hi") } }`)
+	decl := prog.Statements[0].(*EvalDecl)
+	assert.True(t, decl.Live)
+	assert.Equal(t, 10, decl.Runs)
+	assert.InDelta(t, 0.8, decl.PassRate, 1e-9)
+}
+
+func TestParser_EvalAsIdentifier_StillParses(t *testing.T) {
+	prog := parseProgramNoErrors(t, `let eval = 5`)
+	_, ok := prog.Statements[0].(*LetStatement)
+	assert.True(t, ok)
+}
+
+func TestParser_EvalDecl_UnknownKey(t *testing.T) {
+	p := New(lexer.New(`eval E { agent: A colour: "red" }`))
+	p.ParseProgram()
+	require.NotEmpty(t, p.Errors())
+	assert.Equal(t, `unknown eval key "colour" (line 1, col 19)`, p.Errors()[0])
 }
 
 func TestParser_CapabilityAsIdentifier_StillParses(t *testing.T) {

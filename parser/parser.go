@@ -303,6 +303,10 @@ func (p *Parser) parseStatement() Statement {
 			p.peekTokenIs(lexer.IDENT) {
 			return p.parseCapabilityDecl()
 		}
+		if p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "eval" &&
+			p.peekTokenIs(lexer.IDENT) {
+			return p.parseEvalDecl()
+		}
 		return p.parseExpressionStatement()
 	}
 }
@@ -3201,4 +3205,100 @@ func (p *Parser) parseExportStatement() *ExportStatement {
 	p.nextToken() // move past 'export' to the inner statement
 	inner := p.parseStatement()
 	return &ExportStatement{Token: tok, Inner: inner}
+}
+
+func (p *Parser) parseEvalDecl() *EvalDecl {
+	decl := &EvalDecl{Token: p.curToken, Mocks: map[string]Expression{}}
+	if !p.expectPeek(lexer.IDENT) {
+		return nil
+	}
+	decl.Name = p.curToken.Literal
+	if !p.expectPeek(lexer.LBRACE) {
+		return nil
+	}
+	p.nextToken()
+	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
+		if !p.curTokenIs(lexer.IDENT) && !p.curTokenIs(lexer.AGENT) {
+			p.errors = append(p.errors, fmt.Sprintf("eval block: expected key identifier, got %s (line %d, col %d)",
+				p.curToken.Type, p.curToken.Line, p.curToken.Col))
+			return nil
+		}
+		key := p.curToken.Literal
+		line, col := p.curToken.Line, p.curToken.Col
+		if (key == "mocks" || key == "expect") && p.peekTokenIs(lexer.LBRACE) {
+			p.nextToken()
+			entries := p.parseEvalEntries()
+			if entries == nil {
+				return nil
+			}
+			if key == "expect" {
+				decl.Expect = entries
+			} else {
+				for _, e := range entries {
+					decl.Mocks[e.Key] = e.Value
+				}
+			}
+			p.nextToken()
+			continue
+		}
+		if !p.expectPeek(lexer.COLON) {
+			return nil
+		}
+		p.nextToken()
+		expr := p.parseExpression(LOWEST)
+		switch key {
+		case "agent":
+			if id, ok := expr.(*Identifier); ok {
+				decl.Agent = id.Value
+			}
+		case "prompt":
+			decl.Prompt = expr
+		case "script":
+			if list, ok := expr.(*ListLiteral); ok {
+				decl.Script = list.Elements
+			}
+		case "live":
+			if b, ok := expr.(*BooleanLiteral); ok {
+				decl.Live = b.Value
+			}
+		case "runs":
+			if il, ok := expr.(*IntegerLiteral); ok {
+				decl.Runs = int(il.Value)
+			}
+		case "pass_rate":
+			switch n := expr.(type) {
+			case *FloatLiteral:
+				decl.PassRate = n.Value
+			case *IntegerLiteral:
+				decl.PassRate = float64(n.Value)
+			}
+		default:
+			p.errors = append(p.errors, fmt.Sprintf("unknown eval key %q (line %d, col %d)", key, line, col))
+			return nil
+		}
+		p.nextToken()
+		if p.curTokenIs(lexer.COMMA) {
+			p.nextToken()
+		}
+	}
+	return decl
+}
+
+func (p *Parser) parseEvalEntries() []EvalEntry {
+	entries := []EvalEntry{}
+	p.nextToken()
+	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
+		key := p.curToken.Literal
+		line, col := p.curToken.Line, p.curToken.Col
+		if !p.expectPeek(lexer.COLON) {
+			return nil
+		}
+		p.nextToken()
+		entries = append(entries, EvalEntry{Key: key, Value: p.parseExpression(LOWEST), Line: line, Col: col})
+		p.nextToken()
+		if p.curTokenIs(lexer.COMMA) {
+			p.nextToken()
+		}
+	}
+	return entries
 }

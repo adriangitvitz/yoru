@@ -2205,6 +2205,14 @@ common single-file path sound; the residuals are documented, not hidden.
 - [Session42] `llm_not_configured` message no longer suggests `handle(LLM)`, which does not exist: `no LLM client configured: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY (embedders: Interpreter.SetLLMClient)`. A Yoru-level scripted LLM is planned as part of the eval construct.
 - [Session42] the GAPS.md information-flow limits (implicit flows, Log as sink, deep-label copy cost, per-table DB integrity) are left documented, not changed: each is a policy or research decision, not a defect.
 
+## Session 43 — agent-budgets
+
+- [Session43] `budget_tokens` was the per-request max_tokens, not a budget: renamed to `max_tokens`; `budget_tokens` kept as an alias with a checker warning. The checker gained a warnings channel (`CheckResult.Warnings`), printed by `yoru check` and `yoru run` as `<file>: warning: ...`.
+- [Session43] `config { budget { tokens, usd, tool_calls, wall, repeat_limit, scope, on_exceeded } }`, strict like `circuit`. Enforcement in `agent` (standalone package): before each completion (cap already reached), after it (actual usage, charged to every active budget before reporting), before each tool call (wall, tool_calls, repeat). No projection — with the 4096 default it would refuse the first call under any small cap.
+- [Session43] scope `.chat` resets per chat, `.instance` accumulates per spawned agent — `.spawn` was planned and could not lex (`spawn` is a keyword). A mesh budget is a second budget (`MeshBudget`) on every stage, sharing one usage counter; mesh budgets cannot fall back.
+- [Session43] USD from `YORU_PRICES` only; no built-in prices (they go stale silently); unknown price with a `usd` cap fails at spawn (`budget_price_unknown`).
+- [Session43] `budget_exceeded` (fields dimension/limit/spent), `loop_detected` (tool/count), `budget_price_unknown`: registry entries, non-retryable in mesh, trail entry (`Entry.budget`, omitempty), `yoru_agent_budget_exceeded_total{dimension}`. `on_exceeded: .fallback(Agent)` answers with a `Degraded` reply, like the circuit fallback. Loop detection compares canonical JSON (whitespace-insensitive), exact otherwise.
+
 ## Deferred Tests
 
 ## Session 39 — Cred effect (AGENT-SUBSTRATE §4)

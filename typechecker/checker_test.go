@@ -974,6 +974,22 @@ object Circle { center: Point }
 fn x_of(c: Circle) -> Int { c.center.x }`)
 }
 
+func TestChecker_Agent_BudgetTokens_WarnsDeprecated(t *testing.T) {
+	result := CheckSource(`agent A { model: "m" system: "s" config { budget_tokens: 1024 } }`)
+	assert.Empty(t, result.Errors)
+	assert.Equal(t, []string{"agent 'A': budget_tokens is deprecated: it is the per-request max_tokens; use max_tokens, or budget { tokens: N } for a cumulative cap"}, result.Warnings)
+}
+
+func TestChecker_Agent_MaxTokens_NoWarning(t *testing.T) {
+	result := CheckSource(`agent A { model: "m" system: "s" config { max_tokens: 1024 } }`)
+	assert.Empty(t, result.Warnings)
+}
+
+func TestChecker_Agent_BudgetFallback_MustBeDeclaredAgent(t *testing.T) {
+	checkError(t, `agent A { model: "m" system: "s" config { budget { tokens: 10 on_exceeded: .fallback(Nobody) } } }`,
+		"agent 'A': budget fallback 'Nobody' is not a declared agent")
+}
+
 func TestChecker_Agent_ToolEffectNotDeclared_Errors(t *testing.T) {
 	checkError(t, `
 tool Fetch {

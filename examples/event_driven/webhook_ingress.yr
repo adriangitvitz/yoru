@@ -29,7 +29,7 @@ agent ClassifierAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "Classify the post in one word from: tech, finance, sports, politics, spam, other."
   tools: []
-  config { max_turns: 1, budget_tokens: 64 }
+  config { max_turns: 1, max_tokens: 64 }
 }
 
 actor ClassifierWorker {

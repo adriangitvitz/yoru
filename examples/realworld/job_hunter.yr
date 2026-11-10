@@ -138,7 +138,7 @@ agent Hunter {
   }
   config {
     max_turns: 5
-    budget_tokens: 4096
+    max_tokens: 4096
     approval {
       on_tools: [SearchJobs]
       when: fn(args) => args.results > 60
@@ -165,7 +165,7 @@ agent Ranker {
   }
   config {
     max_turns: 3
-    budget_tokens: 3072
+    max_tokens: 3072
     circuit {
       threshold: 2
       cooldown: 30s
@@ -178,7 +178,7 @@ agent BudgetRanker {
   model: "anthropic/claude-haiku-4.5"
   system: "Rank the prior agent's jobs against the user's CV (which you can read once via ReadCV). Return top 3 with one-line reasons each. Be concise."
   tools: [ReadCV]
-  config { max_turns: 2, budget_tokens: 1024 }
+  config { max_turns: 2, max_tokens: 1024 }
 }
 
 // ---------------------------------------------------------------------------

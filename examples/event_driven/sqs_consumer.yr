@@ -40,7 +40,7 @@ agent ClassifierAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "Classify the message in one word from: tech, finance, sports, politics, spam, other."
   tools: []
-  config { max_turns: 1, budget_tokens: 32 }
+  config { max_turns: 1, max_tokens: 32 }
 }
 
 actor ClassifierWorker {

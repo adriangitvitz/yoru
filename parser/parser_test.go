@@ -1924,6 +1924,86 @@ func findAgentDecl(t *testing.T, prog *Program, name string) *AgentDecl {
 	return nil
 }
 
+func TestParser_AgentDecl_MaxTokens(t *testing.T) {
+	prog := parseProgramNoErrors(t, `agent A { model: "m" system: "s" config { max_tokens: 2048 } }`)
+	decl := prog.Statements[0].(*AgentDecl)
+	assert.Equal(t, 2048, decl.MaxTokens)
+	assert.False(t, decl.DeprecatedBudgetTokens)
+}
+
+func TestParser_AgentDecl_BudgetTokensAlias_SetsMaxTokensAndIsFlagged(t *testing.T) {
+	prog := parseProgramNoErrors(t, `agent A { model: "m" system: "s" config { budget_tokens: 1024 } }`)
+	decl := prog.Statements[0].(*AgentDecl)
+	assert.Equal(t, 1024, decl.MaxTokens)
+	assert.True(t, decl.DeprecatedBudgetTokens)
+}
+
+func TestParser_AgentDecl_BudgetBlock_AllKeys(t *testing.T) {
+	prog := parseProgramNoErrors(t, `agent A {
+  model: "m"
+  system: "s"
+  config {
+    budget {
+      tokens: 200000
+      usd: 2.5
+      tool_calls: 50
+      wall: 10m
+      repeat_limit: 4
+      scope: .instance
+      on_exceeded: .fallback(Cheap)
+    }
+  }
+}`)
+	b := prog.Statements[0].(*AgentDecl).Budget
+	require.NotNil(t, b)
+	assert.Equal(t, int64(200000), b.Tokens)
+	assert.InDelta(t, 2.5, b.USD, 1e-9)
+	assert.Equal(t, int64(50), b.ToolCalls)
+	assert.Equal(t, int64(600000), b.WallMs)
+	assert.Equal(t, 4, b.RepeatLimit)
+	assert.Equal(t, "instance", b.Scope)
+	assert.Equal(t, "Cheap", b.FallbackAgent)
+}
+
+func TestParser_AgentDecl_BudgetBlock_Defaults(t *testing.T) {
+	prog := parseProgramNoErrors(t, `agent A { model: "m" system: "s" config { budget { tokens: 10 } } }`)
+	b := prog.Statements[0].(*AgentDecl).Budget
+	assert.Equal(t, "chat", b.Scope)
+	assert.Equal(t, 3, b.RepeatLimit)
+	assert.Equal(t, "", b.FallbackAgent)
+}
+
+func TestParser_AgentDecl_BudgetBlock_Errors(t *testing.T) {
+	cases := map[string]string{
+		`budget { cost: 5 }`:            `unknown budget key "cost" (line 1, col 52)`,
+		`budget { tokens: 0 }`:          `budget tokens must be a positive integer (line 1, col 52)`,
+		`budget { usd: -1.0 }`:          `budget usd must be a positive number (line 1, col 52)`,
+		`budget { wall: 30 }`:           `budget wall must be a duration literal like 10m (line 1, col 52)`,
+		`budget { scope: .forever }`:    `budget scope must be .chat or .instance (line 1, col 52)`,
+		`budget { on_exceeded: .retry }`: `budget on_exceeded must be .stop or .fallback(Agent) (line 1, col 52)`,
+	}
+	for block, want := range cases {
+		p := New(lexer.New(`agent A { model: "m" system: "s" config { ` + block + ` } }`))
+		p.ParseProgram()
+		require.NotEmpty(t, p.Errors(), block)
+		assert.Equal(t, want, p.Errors()[0], block)
+	}
+}
+
+func TestParser_MeshDecl_BudgetBlock(t *testing.T) {
+	prog := parseProgramNoErrors(t, `mesh M { pipeline: [A, B], budget { tokens: 1500 } }`)
+	decl := prog.Statements[0].(*MeshDecl)
+	require.NotNil(t, decl.Budget)
+	assert.Equal(t, int64(1500), decl.Budget.Tokens)
+}
+
+func TestParser_MeshDecl_BudgetFallback_IsRejected(t *testing.T) {
+	p := New(lexer.New(`mesh M { pipeline: [A], budget { tokens: 10, on_exceeded: .fallback(B) } }`))
+	p.ParseProgram()
+	require.NotEmpty(t, p.Errors())
+	assert.Equal(t, "mesh budget on_exceeded must be .stop (line 1, col 25)", p.Errors()[0])
+}
+
 func TestParser_AgentDecl_CircuitBlock_HappyPath(t *testing.T) {
 	input := `
 agent Researcher {

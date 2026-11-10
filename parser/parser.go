@@ -1773,6 +1773,20 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 					continue
 				}
 
+				if key == "budget" && p.peekTokenIs(lexer.LBRACE) {
+					p.nextToken()
+					bc := p.parseBudgetBlock()
+					if bc == nil {
+						return nil
+					}
+					decl.Budget = bc
+					p.nextToken()
+					if p.curTokenIs(lexer.COMMA) {
+						p.nextToken()
+					}
+					continue
+				}
+
 				// Sub-block: `approval { on_tools: [...], channel: .cli, ... }` (Session 31).
 				if key == "approval" && p.peekTokenIs(lexer.LBRACE) {
 					p.nextToken() // move to LBRACE
@@ -1798,9 +1812,14 @@ func (p *Parser) parseAgentDecl() *AgentDecl {
 					if il, ok := valExpr.(*IntegerLiteral); ok {
 						decl.MaxTurns = int(il.Value)
 					}
+				case "max_tokens":
+					if il, ok := valExpr.(*IntegerLiteral); ok {
+						decl.MaxTokens = int(il.Value)
+					}
 				case "budget_tokens":
 					if il, ok := valExpr.(*IntegerLiteral); ok {
-						decl.BudgetTokens = int(il.Value)
+						decl.MaxTokens = int(il.Value)
+						decl.DeprecatedBudgetTokens = true
 					}
 				case "retry_invalid_output":
 					if il, ok := valExpr.(*IntegerLiteral); ok {
@@ -1945,6 +1964,91 @@ func (p *Parser) parseCircuitBlock() *CircuitConfig {
 // Unknown keys → parse error. Missing required keys → parse error.
 //
 // Precondition: curToken is LBRACE. Postcondition: curToken is RBRACE.
+func (p *Parser) parseBudgetBlock() *BudgetConfig {
+	bc := &BudgetConfig{Scope: "chat", RepeatLimit: 3}
+	fail := func(msg string, line, col int) *BudgetConfig {
+		p.errors = append(p.errors, fmt.Sprintf("%s (line %d, col %d)", msg, line, col))
+		return nil
+	}
+	p.nextToken()
+	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
+		if !p.curTokenIs(lexer.IDENT) {
+			return fail(fmt.Sprintf("budget block: expected key identifier, got %s", p.curToken.Type), p.curToken.Line, p.curToken.Col)
+		}
+		key := p.curToken.Literal
+		line, col := p.curToken.Line, p.curToken.Col
+		if !p.expectPeek(lexer.COLON) {
+			return nil
+		}
+		p.nextToken()
+		expr := p.parseExpression(LOWEST)
+		switch key {
+		case "tokens", "tool_calls", "repeat_limit":
+			il, ok := expr.(*IntegerLiteral)
+			if !ok || il.Token.Type != lexer.INT_LIT || il.Value < 1 {
+				return fail("budget "+key+" must be a positive integer", line, col)
+			}
+			switch key {
+			case "tokens":
+				bc.Tokens = il.Value
+			case "tool_calls":
+				bc.ToolCalls = il.Value
+			default:
+				bc.RepeatLimit = int(il.Value)
+			}
+		case "usd":
+			var v float64
+			switch n := expr.(type) {
+			case *FloatLiteral:
+				v = n.Value
+			case *IntegerLiteral:
+				if n.Token.Type == lexer.INT_LIT {
+					v = float64(n.Value)
+				}
+			}
+			if v <= 0 {
+				return fail("budget usd must be a positive number", line, col)
+			}
+			bc.USD = v
+		case "wall":
+			il, ok := expr.(*IntegerLiteral)
+			if !ok || il.Token.Type != lexer.DURATION_LIT || il.Value < 1 {
+				return fail("budget wall must be a duration literal like 10m", line, col)
+			}
+			bc.WallMs = il.Value
+		case "scope":
+			ld, ok := expr.(*LeadingDotExpression)
+			if !ok || (ld.Name != "chat" && ld.Name != "instance") || len(ld.Args) > 0 {
+				return fail("budget scope must be .chat or .instance", line, col)
+			}
+			bc.Scope = ld.Name
+		case "on_exceeded":
+			ld, ok := expr.(*LeadingDotExpression)
+			if !ok {
+				return fail("budget on_exceeded must be .stop or .fallback(Agent)", line, col)
+			}
+			switch {
+			case ld.Name == "stop" && len(ld.Args) == 0:
+			case ld.Name == "fallback" && len(ld.Args) == 1:
+				id, isIdent := ld.Args[0].Value.(*Identifier)
+				if !isIdent {
+					return fail("budget on_exceeded must be .stop or .fallback(Agent)", line, col)
+				}
+				bc.FallbackAgent = id.Value
+			default:
+				return fail("budget on_exceeded must be .stop or .fallback(Agent)", line, col)
+			}
+		default:
+			return fail(fmt.Sprintf("unknown budget key %q", key), line, col)
+		}
+		p.nextToken()
+		if p.curTokenIs(lexer.COMMA) {
+			p.nextToken()
+		}
+	}
+	return bc
+}
+
 func (p *Parser) parseApprovalBlock() *ApprovalConfig {
 	ac := &ApprovalConfig{
 		TimeoutMs:       5 * 60 * 1000, // 5m default
@@ -2439,6 +2543,23 @@ func (p *Parser) parseMeshDecl() *MeshDecl {
 		}
 		key := p.curToken.Literal
 		keyLine, keyCol := p.curToken.Line, p.curToken.Col
+		if key == "budget" && p.peekTokenIs(lexer.LBRACE) {
+			p.nextToken()
+			bc := p.parseBudgetBlock()
+			if bc == nil {
+				return nil
+			}
+			if bc.FallbackAgent != "" {
+				p.errors = append(p.errors, fmt.Sprintf("mesh budget on_exceeded must be .stop (line %d, col %d)", keyLine, keyCol))
+				return nil
+			}
+			decl.Budget = bc
+			p.nextToken()
+			if p.curTokenIs(lexer.COMMA) {
+				p.nextToken()
+			}
+			continue
+		}
 
 		if !p.expectPeek(lexer.COLON) {
 			return nil

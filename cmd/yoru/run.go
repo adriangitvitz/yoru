@@ -315,7 +315,7 @@ func (r *osFileReader) IsDir(path string) bool {
 }
 
 func typecheckProgram(filename string, prog *parser.Program) []string {
-	var raw []string
+	var res *typechecker.CheckResult
 	if hasImports(prog) {
 		interp0 := interpreter.NewInterpreter()
 		interp0.SetFileReader(&osFileReader{})
@@ -324,12 +324,15 @@ func typecheckProgram(filename string, prog *parser.Program) []string {
 		if cerr != nil {
 			return []string{fmt.Sprintf("%s: import error: %s", filename, cerr)}
 		}
-		raw = typechecker.CheckMultiFile(programs).Errors
+		res = typechecker.CheckMultiFile(programs)
 	} else {
-		raw = typechecker.NewChecker().Check(prog).Errors
+		res = typechecker.NewChecker().Check(prog)
 	}
-	out := make([]string, len(raw))
-	for i, e := range raw {
+	for _, w := range res.Warnings {
+		fmt.Fprintf(os.Stderr, "%s: warning: %s\n", filename, w)
+	}
+	out := make([]string, len(res.Errors))
+	for i, e := range res.Errors {
 		out[i] = fmt.Sprintf("%s: type error: %s", filename, strings.TrimPrefix(e, "parse error: "))
 	}
 	return out

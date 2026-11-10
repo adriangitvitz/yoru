@@ -1265,7 +1265,7 @@ agent MyAgent {
 	tools: [Echo]
 	config {
 		max_turns: 5,
-		budget_tokens: 4096,
+		max_tokens: 4096,
 	}
 }
 42

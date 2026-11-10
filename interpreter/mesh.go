@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adriangitvitz/yoru/agent"
 	"github.com/adriangitvitz/yoru/parser"
 )
 
@@ -36,6 +37,14 @@ func (interp *Interpreter) registerMesh(decl *parser.MeshDecl) {
 // first un-retryable failure.
 func (interp *Interpreter) runMesh(decl *parser.MeshDecl, prompt Value) Value {
 	current := prompt
+	var meshBudget *agent.Budget
+	if b := decl.Budget; b != nil {
+		meshBudget = &agent.Budget{
+			Tokens: b.Tokens, USD: b.USD, ToolCalls: b.ToolCalls,
+			Wall: time.Duration(b.WallMs) * time.Millisecond, RepeatLimit: b.RepeatLimit,
+			Scope: "instance", Clock: interp.clock.Now, Usage: &agent.BudgetUsage{},
+		}
+	}
 
 	for i, agentName := range decl.Pipeline {
 		agentDecl := interp.agentDecls[agentName]
@@ -47,7 +56,7 @@ func (interp *Interpreter) runMesh(decl *parser.MeshDecl, prompt Value) Value {
 		// <Agent>.Output as JSON.
 		stagePrompt := meshStageInput(current)
 
-		result := interp.runMeshStage(decl, i, agentName, agentDecl, stagePrompt)
+		result := interp.runMeshStage(decl, i, agentName, agentDecl, stagePrompt, meshBudget)
 
 		// runMeshStage returns either an Ok-result Value or a MeshError
 		// wrapped in Result.Err. We distinguish by Variant.
@@ -78,6 +87,7 @@ func (interp *Interpreter) runMeshStage(
 	agentName string,
 	agentDecl *parser.AgentDecl,
 	prompt string,
+	meshBudget *agent.Budget,
 ) Value {
 	maxAttempts := 1
 	if decl.OnErrorPolicy == "retry" {
@@ -89,7 +99,7 @@ func (interp *Interpreter) runMeshStage(
 		start := interp.clock.Now()
 
 		// Fresh spawn per attempt. Cheap (one goroutine + 256-cap mailbox).
-		refVal := interp.spawnAgent(agentDecl)
+		refVal := interp.spawnAgentWithBudget(agentDecl, nil, meshBudget)
 		ref, ok := refVal.(*ActorRef)
 		if !ok {
 			// spawn returned Result.Err (e.g. approval_on_tools_undeclared)
@@ -173,7 +183,7 @@ func shouldRetryMeshKind(kind string) bool {
 		return false
 	}
 	switch kind {
-	case "circuit_open", "llm_not_configured", "flow_denied":
+	case "circuit_open", "llm_not_configured", "flow_denied", "budget_exceeded", "loop_detected", "budget_price_unknown":
 		return false
 	}
 	return true

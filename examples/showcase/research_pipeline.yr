@@ -130,7 +130,7 @@ agent Searcher {
   }
   config {
     max_turns: 6
-    budget_tokens: 3072
+    max_tokens: 3072
     approval {
       on_tools: [DeepResearch]
       when: fn(args) => args.depth >= 4
@@ -157,7 +157,7 @@ agent Summarizer {
   }
   config {
     max_turns: 2
-    budget_tokens: 1536
+    max_tokens: 1536
     circuit {
       threshold: 2
       cooldown: 30s
@@ -170,7 +170,7 @@ agent BudgetSummarizer {
   model: "anthropic/claude-haiku-4.5"
   system: "Produce a concise 1-paragraph brief from the findings. Flag low-confidence claims."
   tools: []
-  config { max_turns: 1, budget_tokens: 512 }
+  config { max_turns: 1, max_tokens: 512 }
 }
 
 agent FactChecker {
@@ -181,7 +181,7 @@ agent FactChecker {
   capability: [.WebResearch]
   config {
     max_turns: 4
-    budget_tokens: 1024
+    max_tokens: 1024
   }
 }
 

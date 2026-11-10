@@ -65,6 +65,7 @@ type Entry struct {
 	DeniedFlow     string          `json:"denied_flow,omitempty"`
 	Endorsement    *Endorsement    `json:"endorsement,omitempty"`
 	Budget         string          `json:"budget,omitempty"`
+	Replayed       bool            `json:"replayed,omitempty"`
 	Context        Context         `json:"context"`
 	PrevHash       string          `json:"prev_hash"`
 	Hash           string          `json:"hash"`

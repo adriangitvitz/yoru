@@ -74,6 +74,8 @@ type Interpreter struct {
 	manifestFlows      map[string]map[string]Label
 	evalDecls          []*parser.EvalDecl
 	effectCalls        *effectCallLog
+	journal            *journalState
+	journalPath        string
 	enforceManifest    bool
 	constructScope     []constructFrame
 	agentName          string
@@ -251,13 +253,20 @@ func NewInterpreter() *Interpreter {
 
 // EvalProgram evaluates a program in the interpreter's existing environment.
 func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error) {
+	if err := interp.LoadDeclarations(prog); err != nil {
+		return nil, err
+	}
+	return interp.runStatements(prog), nil
+}
+
+func (interp *Interpreter) LoadDeclarations(prog *parser.Program) error {
 	interp.collectDeclarations(prog)
 
 	// Validate agent tool references
 	for _, agentDecl := range interp.agentDecls {
 		for _, toolRef := range agentDecl.Tools {
 			if _, exists := interp.toolDecls[toolRef]; !exists {
-				return nil, fmt.Errorf("agent '%s' references undeclared tool '%s'", agentDecl.Name, toolRef)
+				return fmt.Errorf("agent '%s' references undeclared tool '%s'", agentDecl.Name, toolRef)
 			}
 		}
 	}
@@ -266,7 +275,7 @@ func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error
 	for _, mcpDecl := range interp.mcpDecls {
 		for _, toolRef := range mcpDecl.Tools {
 			if _, exists := interp.toolDecls[toolRef]; !exists {
-				return nil, fmt.Errorf("mcp '%s' references undeclared tool '%s'", mcpDecl.Name, toolRef)
+				return fmt.Errorf("mcp '%s' references undeclared tool '%s'", mcpDecl.Name, toolRef)
 			}
 		}
 	}
@@ -277,23 +286,23 @@ func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error
 	//     after the mesh in source order, so this runs post-collection).
 	for _, meshDecl := range interp.meshDecls {
 		if _, dup := interp.agentDecls[meshDecl.Name]; dup {
-			return nil, fmt.Errorf("mesh '%s' collides with agent declaration of the same name", meshDecl.Name)
+			return fmt.Errorf("mesh '%s' collides with agent declaration of the same name", meshDecl.Name)
 		}
 		if _, dup := interp.actorDecls[meshDecl.Name]; dup {
-			return nil, fmt.Errorf("mesh '%s' collides with actor declaration of the same name", meshDecl.Name)
+			return fmt.Errorf("mesh '%s' collides with actor declaration of the same name", meshDecl.Name)
 		}
 		if _, dup := interp.toolDecls[meshDecl.Name]; dup {
-			return nil, fmt.Errorf("mesh '%s' collides with tool declaration of the same name", meshDecl.Name)
+			return fmt.Errorf("mesh '%s' collides with tool declaration of the same name", meshDecl.Name)
 		}
 		if _, dup := interp.mcpDecls[meshDecl.Name]; dup {
-			return nil, fmt.Errorf("mesh '%s' collides with mcp declaration of the same name", meshDecl.Name)
+			return fmt.Errorf("mesh '%s' collides with mcp declaration of the same name", meshDecl.Name)
 		}
 		if _, dup := interp.serviceDecls[meshDecl.Name]; dup {
-			return nil, fmt.Errorf("mesh '%s' collides with service declaration of the same name", meshDecl.Name)
+			return fmt.Errorf("mesh '%s' collides with service declaration of the same name", meshDecl.Name)
 		}
 		for _, agentName := range meshDecl.Pipeline {
 			if _, exists := interp.agentDecls[agentName]; !exists {
-				return nil, fmt.Errorf("mesh '%s' pipeline references undeclared agent '%s'", meshDecl.Name, agentName)
+				return fmt.Errorf("mesh '%s' pipeline references undeclared agent '%s'", meshDecl.Name, agentName)
 			}
 		}
 		// Register `<MeshName>.run` as an ObjectVal+BuiltinVal in the
@@ -301,6 +310,10 @@ func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error
 		interp.registerMesh(meshDecl)
 	}
 
+	return nil
+}
+
+func (interp *Interpreter) runStatements(prog *parser.Program) *EvalResult {
 	// Triggers start AFTER decl collection but BEFORE any top-level
 	// statements run, so `emit Foo({...})` at top level reaches the
 	// handler goroutine. Idempotent — repeated EvalProgram calls reuse
@@ -317,7 +330,7 @@ func (interp *Interpreter) EvalProgram(prog *parser.Program) (*EvalResult, error
 		}
 	}
 
-	return &EvalResult{LastValue: lastVal}, nil
+	return &EvalResult{LastValue: lastVal}
 }
 
 // setCurPosition records the source position of the statement being
@@ -467,6 +480,8 @@ func (interp *Interpreter) cloneForChild(env *Environment) *Interpreter {
 		manifestConstructs: interp.manifestConstructs,
 		manifestFlows:      interp.manifestFlows,
 		effectCalls:        interp.effectCalls,
+		journal:            interp.journal,
+		journalPath:        interp.journalPath,
 		enforceManifest:    interp.enforceManifest,
 		fsSessionStack:     interp.fsSessionStack,
 		clock:              interp.clock,
@@ -1903,7 +1918,7 @@ func (interp *Interpreter) checkToolCapability(name string, decl *parser.ToolDec
 	if interp.auditTrail != nil {
 		e := interp.buildAuditEntry(name, decl, caps, missing)
 		e.ArgLabels = argLabels.Names()
-		interp.auditTrail.AppendAndFlush(e)
+		interp.appendTrail(e)
 	}
 	if missing != "" {
 		return makeErrResult("capability_denied",
@@ -2126,7 +2141,7 @@ func (interp *Interpreter) recordManifestFault(construct, effect string) {
 	if effect != "" {
 		e.Effects = []string{effect}
 	}
-	interp.auditTrail.AppendAndFlush(e)
+	interp.appendTrail(e)
 }
 
 // ApplyCallback is the exported alias for stdlib providers that need to

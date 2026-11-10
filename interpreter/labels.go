@@ -193,7 +193,7 @@ func (interp *Interpreter) flowWrapMethod(ns, name string, v Value) Value {
 		if interp.effectCalls != nil {
 			interp.effectCalls.record(ns + "." + name)
 		}
-		res, err := b.Fn(interp.bindCallbacks(args))
+		res, err := interp.journaledEffect(ns, name, args, func() (Value, error) { return b.Fn(interp.bindCallbacks(args)) })
 		if err != nil {
 			return res, err
 		}
@@ -244,7 +244,7 @@ func (interp *Interpreter) recordFlowDenial(construct, ns, method string, refuse
 	if interp.auditTrail == nil {
 		return
 	}
-	interp.auditTrail.AppendAndFlush(audit.Entry{
+	interp.appendTrail(audit.Entry{
 		Tool:       construct,
 		Effects:    []string{ns},
 		Decision:   audit.Denied,
@@ -262,7 +262,7 @@ func (interp *Interpreter) recordEndorsement(removed Label, reason string) {
 	if frame := interp.innermostGovernedFrame(); frame != nil {
 		construct = frame.name
 	}
-	interp.auditTrail.AppendAndFlush(audit.Entry{
+	interp.appendTrail(audit.Entry{
 		Tool:        construct,
 		Effects:     []string{"Label"},
 		Decision:    audit.Allowed,

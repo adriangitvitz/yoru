@@ -162,7 +162,7 @@ func (interp *Interpreter) spawnAgentWithBudget(decl *parser.AgentDecl, onCrash 
 // the fallback's own breaker by construction).
 func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Agent, *agentFlowContext) {
 	invoker := interp.agentToolInvoker(decl)
-	flowCtx := &agentFlowContext{}
+	flowCtx := &agentFlowContext{journalPath: invoker.instancePath()}
 	// Build a tool registry from the agent's declared tool references.
 	reg := tool.NewRegistry()
 	for _, toolName := range decl.Tools {
@@ -268,7 +268,11 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Age
 			Scope: b.Scope, PriceInput: in, PriceOutput: out, Clock: interp.clock.Now,
 		}
 	}
-	ag := agent.NewAgent(cfg, interp.llmClient, reg)
+	var client agent.LLMClient = interp.llmClient
+	if interp.journal != nil {
+		client = &journalingClient{inner: client, js: interp.journal, path: invoker.instancePath()}
+	}
+	ag := agent.NewAgent(cfg, client, reg)
 	if os.Getenv("YORU_AGENT_DEBUG") != "" {
 		ag.Debug = true
 	}
@@ -276,8 +280,9 @@ func (interp *Interpreter) buildAgentForDecl(decl *parser.AgentDecl) (*agent.Age
 }
 
 type agentFlowContext struct {
-	labels   Label
-	endorsed string
+	labels      Label
+	endorsed    string
+	journalPath string
 }
 
 func (c *agentFlowContext) invoke(invoker *Interpreter, name string, args json.RawMessage) (string, error) {
@@ -294,6 +299,9 @@ func (c *agentFlowContext) invoke(invoker *Interpreter, name string, args json.R
 func (interp *Interpreter) agentToolInvoker(decl *parser.AgentDecl) *Interpreter {
 	invoker := interp.inheritingChild(interp.env)
 	invoker.agentName = decl.Name
+	if interp.journal != nil {
+		invoker.journalPath = interp.journal.spawnPath(interp.instancePath(), "agent", decl.Name)
+	}
 	if !interp.enforceManifest || len(decl.Effects) == 0 {
 		return invoker
 	}
@@ -379,26 +387,31 @@ func (interp *Interpreter) buildApprovalGateFor(decl *parser.AgentDecl, flowCtx 
 				agent.ApprovalDecision{Allow: false, Reason: "approval_channel_not_configured"}, false)
 		}
 
-		// Race the channel response against the approval timeout.
-		resultCh := make(chan agent.ApprovalDecision, 1)
-		go func() {
-			resultCh <- ch.request(req)
-		}()
-		select {
-		case d := <-resultCh:
-			// Webhook transport failures are flagged distinctly so the
-			// on_timeout policy fires (same intent as a real timeout).
-			if !d.Allow && strings.HasPrefix(d.Reason, "approval_transport_error") {
-				return interp.recordApproval(decl.Name, req.ToolName, applyTimeoutPolicy(policy, d.Reason), true)
+		ask := func() (agent.ApprovalDecision, bool) {
+			resultCh := make(chan agent.ApprovalDecision, 1)
+			go func() {
+				resultCh <- ch.request(req)
+			}()
+			select {
+			case d := <-resultCh:
+				if !d.Allow && strings.HasPrefix(d.Reason, "approval_transport_error") {
+					return applyTimeoutPolicy(policy, d.Reason), false
+				}
+				return d, true
+			case <-interp.clock.After(timeout):
+				return applyTimeoutPolicy(policy, "approval_timeout"), false
 			}
-			d = interp.recordApproval(decl.Name, req.ToolName, d, false)
-			if d.Allow && flowCtx != nil {
-				flowCtx.endorsed = req.ToolName
-			}
-			return d
-		case <-interp.clock.After(timeout):
-			return interp.recordApproval(decl.Name, req.ToolName, applyTimeoutPolicy(policy, "approval_timeout"), true)
 		}
+		path := ""
+		if flowCtx != nil {
+			path = flowCtx.journalPath
+		}
+		d, human, replayed := interp.journaledApproval(path, ask)
+		d = interp.recordApprovalEntry(decl.Name, req.ToolName, d, !human, replayed)
+		if human && d.Allow && flowCtx != nil {
+			flowCtx.endorsed = req.ToolName
+		}
+		return d
 	}
 }
 
@@ -407,6 +420,10 @@ func (interp *Interpreter) buildApprovalGateFor(decl *parser.AgentDecl, flowCtx 
 // approval decisions reach here — predicate-skipped and non-gated tools
 // return earlier without a recorded outcome.
 func (interp *Interpreter) recordApproval(agentName, toolName string, d agent.ApprovalDecision, timedOut bool) agent.ApprovalDecision {
+	return interp.recordApprovalEntry(agentName, toolName, d, timedOut, false)
+}
+
+func (interp *Interpreter) recordApprovalEntry(agentName, toolName string, d agent.ApprovalDecision, timedOut, replayed bool) agent.ApprovalDecision {
 	if interp.auditTrail == nil {
 		return d
 	}
@@ -421,10 +438,11 @@ func (interp *Interpreter) recordApproval(agentName, toolName string, d agent.Ap
 	if !d.Allow {
 		decision = audit.Denied
 	}
-	interp.auditTrail.AppendAndFlush(audit.Entry{
+	interp.appendTrail(audit.Entry{
 		Tool:     toolName,
 		Decision: decision,
 		Approval: outcome,
+		Replayed: replayed,
 		Context:  audit.Context{Agent: agentName, GrantedCaps: append([]string(nil), interp.capabilityStack...)},
 	})
 	return d
@@ -775,7 +793,7 @@ func (interp *Interpreter) recordBudget(agentName, detail string) {
 	if interp.auditTrail == nil {
 		return
 	}
-	interp.auditTrail.AppendAndFlush(audit.Entry{
+	interp.appendTrail(audit.Entry{
 		Tool:     agentName,
 		Decision: audit.Denied,
 		Budget:   detail,

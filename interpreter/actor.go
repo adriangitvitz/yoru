@@ -69,7 +69,7 @@ func (interp *Interpreter) spawnSupervisedActor(
 		mailbox: mailbox,
 		done:    done,
 		state:   state,
-		interp:  interp.inheritingChild(interp.env),
+		interp:  interp.actorInterp(decl.Name),
 		ref:     ref,
 		onCrash: onCrash,
 	}

@@ -465,6 +465,10 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `n = "s"` is accepted. `checkAssignment` infers the value type and
       discards it.
 - [ ] **Arithmetic on mismatched operands evaluates to `nil`.**
+      (checker half fixed 2026-11-17: `operator '<op>' cannot be applied
+      to <T> and <U>` when both types are known; tests
+      `typechecker/operator_types_test.go`. Values of unknown type, e.g.
+      provider results, still reach `evalBinary` → T6.)
       `"v" + 1`, `1 + "v"`, `"v" - 1` and `1 + 2.5` all pass the checker
       (`inferInfix` returns the left type without comparing) and
       `evalBinary` falls through to `NilVal`. Inconsistent with `+=`,
@@ -506,11 +510,16 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       Float∘Float and falls through to `NilVal`; `inferInfix` does not
       compare operand types. Only the declared-type path catches it
       (`let n: Int = 2.5` → `type mismatch: expected Int, got Float`).
-- [ ] **`1 == 1.0` is `false`.** `IntVal.Equals` requires the other side
+- [x] **`1 == 1.0` is `false`.** (fixed 2026-11-17 in the checker:
+      `==`/`!=` across known, different types is an operator error; `nil`
+      on either side is allowed.) `IntVal.Equals` requires the other side
       to be an `IntVal`. Silent rather than wrong once mixing is a type
       error (see Tier 6 plan, T3).
-- [ ] **Float `%` evaluates to `nil`.** `7.5 % 2.0` → `nil`;
-      `evalFloatInfix` has no `%` case.
+- [x] **Float `%`, `<=`, `>=` and String ordering evaluated to `nil`.**
+      (fixed 2026-11-17) `7.5 % 2.0`, `1.5 <= 2.5`, `"a" < "b"` all fell
+      through `evalFloatInfix` / `evalBinary`. Float `%` uses `math.Mod`
+      and `% 0.0` is `div_by_zero`; String ordering is byte-wise
+      lexicographic. Tests `interpreter/float_string_operators_test.go`.
 - [ ] **`to_string` drops the `.0` of a whole Float.** `to_string(5.0)`
       and `println(5.0)` print `5`, indistinguishable from the Int;
       `1e20` prints `1e+20`. `FloatVal.Inspect` uses `%g`.

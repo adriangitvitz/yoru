@@ -952,14 +952,64 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 
 	switch expr.Operator {
 	case "+", "-", "*", "/", "%":
+		c.checkOperands(expr.Operator, expr.Operator, leftType, rightType)
 		if leftType != nil && leftType != TypeVoid {
 			return leftType
 		}
 		return rightType
-	case "==", "!=", "<", ">", "<=", ">=", "&&", "||":
+	case "==", "!=", "<", ">", "<=", ">=":
+		c.checkOperands(expr.Operator, expr.Operator, leftType, rightType)
+		return TypeBool
+	case "&&", "||":
 		return TypeBool
 	}
 	return leftType
+}
+
+func (c *Checker) checkOperands(shown, op string, left, right Type) {
+	if !isConcrete(left) || !isConcrete(right) {
+		return
+	}
+	if (op == "==" || op == "!=") && (left == TypeNil || right == TypeNil) {
+		return
+	}
+	if sameType(left, right) && operatorAccepts(op, left) {
+		return
+	}
+	c.addError(fmt.Sprintf("operator '%s' cannot be applied to %s and %s",
+		shown, left.TypeName(), right.TypeName()))
+}
+
+func isConcrete(t Type) bool {
+	if t == nil || t == TypeVoid {
+		return false
+	}
+	_, unknown := t.(*UnknownType)
+	return !unknown
+}
+
+func sameType(a, b Type) bool {
+	al, aList := a.(*ListType)
+	bl, bList := b.(*ListType)
+	if aList && bList {
+		return !isConcrete(al.Element) || !isConcrete(bl.Element) || sameType(al.Element, bl.Element)
+	}
+	return typesMatch(a, b)
+}
+
+func operatorAccepts(op string, operand Type) bool {
+	name := operand.TypeName()
+	switch op {
+	case "==", "!=":
+		return true
+	case "+":
+		return name == "Int" || name == "Float" || name == "String" || name == "Bytes"
+	case "-", "*", "/", "%":
+		return name == "Int" || name == "Float"
+	case "<", ">", "<=", ">=":
+		return name == "Int" || name == "Float" || name == "String"
+	}
+	return false
 }
 
 func (c *Checker) inferCall(expr *parser.CallExpression) Type {
@@ -1054,9 +1104,16 @@ func (c *Checker) checkAssignment(expr *parser.AssignmentExpression) Type {
 			c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", target.Value))
 			return TypeVoid
 		}
-		if expr.Operator == "=" && b.Type != TypeVoid && valueType != TypeVoid && !typesMatch(b.Type, valueType) {
-			c.addError(fmt.Sprintf("type mismatch: expected %s, got %s",
-				b.Type.TypeName(), valueType.TypeName()))
+		switch expr.Operator {
+		case "=":
+			if b.Type != TypeVoid && valueType != TypeVoid && !typesMatch(b.Type, valueType) {
+				c.addError(fmt.Sprintf("type mismatch: expected %s, got %s",
+					b.Type.TypeName(), valueType.TypeName()))
+			}
+		case "+=":
+			c.checkOperands("+=", "+", b.Type, valueType)
+		case "-=":
+			c.checkOperands("-=", "-", b.Type, valueType)
 		}
 	case *parser.FieldAccessExpression:
 		c.inferExprType(target)

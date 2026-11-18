@@ -2234,14 +2234,21 @@ func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right 
 
 	if ls, ok := left.(*StringVal); ok {
 		if rs, ok := right.(*StringVal); ok {
-			if expr.Operator == "+" {
+			switch expr.Operator {
+			case "+":
 				return &StringVal{V: ls.V + rs.V}
-			}
-			if expr.Operator == "==" {
+			case "==":
 				return &BoolVal{V: ls.V == rs.V}
-			}
-			if expr.Operator == "!=" {
+			case "!=":
 				return &BoolVal{V: ls.V != rs.V}
+			case "<":
+				return &BoolVal{V: ls.V < rs.V}
+			case ">":
+				return &BoolVal{V: ls.V > rs.V}
+			case "<=":
+				return &BoolVal{V: ls.V <= rs.V}
+			case ">=":
+				return &BoolVal{V: ls.V >= rs.V}
 			}
 		}
 	}
@@ -2329,10 +2336,19 @@ func (interp *Interpreter) evalFloatInfix(op string, l, r float64) Value {
 			return makeErrResult("div_by_zero", "float division by zero")
 		}
 		return &FloatVal{V: l / r}
+	case "%":
+		if r == 0 {
+			return makeErrResult("div_by_zero", "float modulo by zero")
+		}
+		return &FloatVal{V: math.Mod(l, r)}
 	case "<":
 		return &BoolVal{V: l < r}
 	case ">":
 		return &BoolVal{V: l > r}
+	case "<=":
+		return &BoolVal{V: l <= r}
+	case ">=":
+		return &BoolVal{V: l >= r}
 	case "==":
 		return &BoolVal{V: l == r}
 	case "!=":

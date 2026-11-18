@@ -459,7 +459,9 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `checkMutStatement` and never read; `checkAssignment` rejects only
       the `val` reference capability. The runtime `Environment.Update`
       has no notion of mutability either.
-- [ ] **Assignment ignores the binding's type.** `mut n: Int = 1` then
+- [x] **Assignment ignores the binding's type.** (fixed 2026-11-17:
+      `=` must match the binding type; tests
+      `typechecker/assignment_type_test.go`) `mut n: Int = 1` then
       `n = "s"` is accepted. `checkAssignment` infers the value type and
       discards it.
 - [ ] **Arithmetic on mismatched operands evaluates to `nil`.**

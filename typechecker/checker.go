@@ -295,9 +295,9 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 	for _, stmt := range prog.Statements {
 		switch s := stmt.(type) {
 		case *parser.LetStatement:
-			c.scope.define(s.Name, &Binding{Type: TypeUnknown, Capability: capOrDefault(s.Capability)})
+			c.scope.define(s.Name, &Binding{Type: c.declaredTypeOrUnknown(s.TypeExpr), Capability: capOrDefault(s.Capability)})
 		case *parser.MutStatement:
-			c.scope.define(s.Name, &Binding{Type: TypeUnknown, Capability: capOrDefault(s.Capability), Mutable: true})
+			c.scope.define(s.Name, &Binding{Type: c.declaredTypeOrUnknown(s.TypeExpr), Capability: capOrDefault(s.Capability), Mutable: true})
 		}
 	}
 
@@ -769,6 +769,13 @@ func (c *Checker) checkLetStatement(stmt *parser.LetStatement) Type {
 	return TypeVoid
 }
 
+func (c *Checker) declaredTypeOrUnknown(typeExpr string) Type {
+	if typeExpr == "" {
+		return TypeUnknown
+	}
+	return c.resolveType(typeExpr)
+}
+
 func (c *Checker) checkLetValueIso(expr parser.Expression) {
 	ident, ok := expr.(*parser.Identifier)
 	if !ok {
@@ -808,6 +815,9 @@ func (c *Checker) checkMutStatement(stmt *parser.MutStatement) Type {
 			Mutable:    true,
 		})
 	} else {
+		if valueType == TypeNil {
+			valueType = TypeUnknown
+		}
 		c.scope.define(stmt.Name, &Binding{
 			Type:       valueType,
 			Capability: cap,
@@ -1027,7 +1037,7 @@ func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 }
 
 func (c *Checker) checkAssignment(expr *parser.AssignmentExpression) Type {
-	c.inferExprType(expr.Value)
+	valueType := c.inferExprType(expr.Value)
 
 	switch target := expr.Left.(type) {
 	case *parser.Identifier:
@@ -1043,6 +1053,10 @@ func (c *Checker) checkAssignment(expr *parser.AssignmentExpression) Type {
 		if !b.Mutable {
 			c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", target.Value))
 			return TypeVoid
+		}
+		if expr.Operator == "=" && b.Type != TypeVoid && valueType != TypeVoid && !typesMatch(b.Type, valueType) {
+			c.addError(fmt.Sprintf("type mismatch: expected %s, got %s",
+				b.Type.TypeName(), valueType.TypeName()))
 		}
 	case *parser.FieldAccessExpression:
 		c.inferExprType(target)

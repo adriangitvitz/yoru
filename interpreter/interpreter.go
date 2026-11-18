@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -622,8 +623,7 @@ func (interp *Interpreter) registerBuiltins() {
 		case *FloatVal:
 			return &IntVal{V: int64(v.V)}, nil
 		case *StringVal:
-			var n int64
-			_, err := fmt.Sscanf(v.V, "%d", &n)
+			n, err := strconv.ParseInt(v.V, 10, 64)
 			if err != nil {
 				return nil, fmt.Errorf("cannot convert %q to Int", v.V)
 			}
@@ -642,8 +642,7 @@ func (interp *Interpreter) registerBuiltins() {
 		case *IntVal:
 			return &FloatVal{V: float64(v.V)}, nil
 		case *StringVal:
-			var f float64
-			_, err := fmt.Sscanf(v.V, "%f", &f)
+			f, err := strconv.ParseFloat(v.V, 64)
 			if err != nil {
 				return nil, fmt.Errorf("cannot convert %q to Float", v.V)
 			}
@@ -2292,14 +2291,17 @@ func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right 
 func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {
 	switch op {
 	case "+":
-		return &IntVal{V: l + r}
+		return &IntVal{V: checkedAdd(l, r, "+")}
 	case "-":
-		return &IntVal{V: l - r}
+		return &IntVal{V: checkedSub(l, r, "-")}
 	case "*":
-		return &IntVal{V: l * r}
+		return &IntVal{V: checkedMul(l, r)}
 	case "/":
 		if r == 0 {
 			return makeErrResult("div_by_zero", "integer division by zero")
+		}
+		if l == math.MinInt64 && r == -1 {
+			panic(intOverflow("/"))
 		}
 		return &IntVal{V: l / r}
 	case "%":
@@ -2321,6 +2323,37 @@ func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {
 		return &BoolVal{V: l != r}
 	}
 	return &NilVal{}
+}
+
+func intOverflow(op string) string {
+	return fmt.Sprintf("runtime error: integer overflow in '%s'", op)
+}
+
+func checkedAdd(l, r int64, op string) int64 {
+	sum := l + r
+	if (l > 0 && r > 0 && sum < 0) || (l < 0 && r < 0 && sum >= 0) {
+		panic(intOverflow(op))
+	}
+	return sum
+}
+
+func checkedSub(l, r int64, op string) int64 {
+	diff := l - r
+	if (l >= 0 && r < 0 && diff < 0) || (l < 0 && r > 0 && diff >= 0) {
+		panic(intOverflow(op))
+	}
+	return diff
+}
+
+func checkedMul(l, r int64) int64 {
+	if l == 0 || r == 0 {
+		return 0
+	}
+	product := l * r
+	if product/r != l || (l == -1 && r == math.MinInt64) || (r == -1 && l == math.MinInt64) {
+		panic(intOverflow("*"))
+	}
+	return product
 }
 
 func (interp *Interpreter) evalFloatInfix(op string, l, r float64) Value {
@@ -2435,7 +2468,7 @@ func (interp *Interpreter) addValues(a, b Value) Value {
 func addValuesRaw(a, b Value) Value {
 	if ai, ok := a.(*IntVal); ok {
 		if bi, ok := b.(*IntVal); ok {
-			return &IntVal{V: ai.V + bi.V}
+			return &IntVal{V: checkedAdd(ai.V, bi.V, "+=")}
 		}
 	}
 	if af, ok := a.(*FloatVal); ok {
@@ -2458,7 +2491,7 @@ func (interp *Interpreter) subValues(a, b Value) Value {
 func subValuesRaw(a, b Value) Value {
 	if ai, ok := a.(*IntVal); ok {
 		if bi, ok := b.(*IntVal); ok {
-			return &IntVal{V: ai.V - bi.V}
+			return &IntVal{V: checkedSub(ai.V, bi.V, "-=")}
 		}
 	}
 	if af, ok := a.(*FloatVal); ok {

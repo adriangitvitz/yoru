@@ -520,15 +520,22 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       through `evalFloatInfix` / `evalBinary`. Float `%` uses `math.Mod`
       and `% 0.0` is `div_by_zero`; String ordering is byte-wise
       lexicographic. Tests `interpreter/float_string_operators_test.go`.
-- [ ] **`to_string` drops the `.0` of a whole Float.** `to_string(5.0)`
-      and `println(5.0)` print `5`, indistinguishable from the Int;
-      `1e20` prints `1e+20`. `FloatVal.Inspect` uses `%g`.
-- [ ] **`int()` / `float()` accept trailing garbage.** `int("12abc")` →
+- [x] **`to_string` drops the `.0` of a whole Float.** (fixed 2026-11-17)
+      `to_string(5.0)` printed `5`, indistinguishable from the Int, and
+      every Float ≥ 1e6 switched to exponent form (`1500000.0` →
+      `1.5e+06`). `FloatVal.Inspect` used `%g`; it now prints plain
+      decimal for 1e-4 ≤ |x| < 1e21 with a `.0` on whole values, exponent
+      form outside that range. Only visible change in the examples:
+      `examples/enums.yr` prints `Area: 24.0`.
+- [x] **`int()` / `float()` accept trailing garbage.** (fixed
+      2026-11-17: `strconv.ParseInt` / `ParseFloat` on the exact string) `int("12abc")` →
       `12`, `int("1.9")` → `1`, `int(" 7")` → `7`, `float("1.5kg")` →
       `1.5`. Only input with no leading number fails
       (`cannot convert "abc" to Int`, exit 3). Cause: `fmt.Sscanf` reads
       a prefix; `strconv.ParseInt` / `ParseFloat` would reject.
-- [ ] **Integer overflow wraps silently.**
+- [x] **Integer overflow wraps silently.** (fixed 2026-11-17:
+      `runtime error: integer overflow in '<op>'` for `+ - * /`, `+=`,
+      `-=`; tests `interpreter/numbers_test.go`)
       `9223372036854775807 + 1` → `-9223372036854775808`, exit 0.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,

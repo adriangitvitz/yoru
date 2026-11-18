@@ -3,7 +3,9 @@ package interpreter
 import (
 	"encoding/hex"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/adriangitvitz/yoru/parser"
@@ -34,8 +36,18 @@ type FloatVal struct {
 	labelled
 }
 
-func (v *FloatVal) Type() string    { return "Float" }
-func (v *FloatVal) Inspect() string { return fmt.Sprintf("%g", v.V) }
+func (v *FloatVal) Type() string { return "Float" }
+func (v *FloatVal) Inspect() string {
+	format := byte('g')
+	if abs := math.Abs(v.V); abs == 0 || (abs >= 1e-4 && abs < 1e21) {
+		format = 'f'
+	}
+	s := strconv.FormatFloat(v.V, format, -1, 64)
+	if strings.ContainsAny(s, ".eIN") {
+		return s
+	}
+	return s + ".0"
+}
 func (v *FloatVal) Equals(o Value) bool {
 	if ov, ok := o.(*FloatVal); ok {
 		return v.V == ov.V

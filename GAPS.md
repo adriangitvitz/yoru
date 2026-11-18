@@ -445,3 +445,103 @@ governed constructs. Known limits, by design or deferred:
       result (benchmarks/README.md). Labelling fresh provider results in
       place would remove the copy, but only if every provider is proven to
       return unshared values (Cred's cache is shared today).
+
+## Tier 6 — type-checker soundness holes (found 2026-11-14, OPEN)
+
+Programs the book says are rejected, or that are plainly ill-typed, pass
+`yoru check` with exit 0 and then evaluate to `nil` or silently do the
+wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
+
+- [ ] **`let` is reassignable.** `let x = 1` then `x = 2` prints `2`.
+      The book states `let` is immutable (`getting-started/hello-yoru.md`,
+      `tour/bindings-and-functions.md`). `Binding.Mutable` is written by
+      `checkMutStatement` and never read; `checkAssignment` rejects only
+      the `val` reference capability. The runtime `Environment.Update`
+      has no notion of mutability either.
+- [ ] **Assignment ignores the binding's type.** `mut n: Int = 1` then
+      `n = "s"` is accepted. `checkAssignment` infers the value type and
+      discards it.
+- [ ] **Arithmetic on mismatched operands evaluates to `nil`.**
+      `"v" + 1`, `1 + "v"`, `"v" - 1` and `1 + 2.5` all pass the checker
+      (`inferInfix` returns the left type without comparing) and
+      `evalBinary` falls through to `NilVal`. Inconsistent with `+=`,
+      which panics on unsupported operands since Session 35.
+- [ ] **Call arity is unchecked.** With `fn two(a: Int, b: Int)`,
+      `two(1)` binds `b` to `nil` and returns `nil`; `two(1, 2, 3)` drops
+      the extra argument and returns `3`. `inferCall` never looks at the
+      parameter list; `callFunction` binds whatever it is given.
+- [ ] **Argument types are unchecked.** `one("s")` with `fn one(a: Int)`
+      passes. Same root cause as arity.
+- [ ] **Top-level statements are not type-checked.** `checkBodies`
+      predeclares top-level `let`/`mut` as `TypeUnknown` and has no case
+      that checks them, so `let port: Int = "8080"` at file level passes
+      (the same line inside any function is a `type mismatch` error), as
+      do top-level reassignment of a `let` and top-level `"v" + 1`.
+- [x] **Statements need no separator.** (fixed 2026-11-14: a statement
+      ends at a newline, `;` or `}`; tests `parser/statement_separator_test.go`) The lexer emits `NEWLINE` but
+      `Parser.nextToken` discards it and nothing else marks a statement
+      boundary, so two expressions on one line are two statements.
+      `return label + ": " to_string(cents)` (a forgotten `+`) parses as
+      `return label + ": "` followed by an unreachable `to_string(cents)`;
+      the function returns `"total: "` and `check` exits 0. Likewise
+      `let q = 1 2` binds `1`, and `fn c() -> Int { 1 2 3 }` returns `3`.
+- [ ] **Calling an undefined function evaluates to `nil`.**
+      `println(nope(1))` passes `check` and prints `nil`; a bare `nope`
+      is correctly `undefined variable 'nope'`. `inferFnCall` returns
+      `TypeUnknown` for a name it does not know, and the runtime call
+      path returns `NilVal` for a non-callable.
+
+### Numbers (verified 2026-11-14 against HEAD)
+
+- [ ] **Int and Float never mix; the result is `nil` and comparisons pick
+      the wrong branch.** `7 / 2.0`, `1 + 2.5`, `2.5 * 2` evaluate to `nil`
+      and pass `check`. Comparisons do the same: `1 < 1.5` is `nil`, and
+      `isTruthy(nil)` is `false`, so with `let price = 10`,
+      `if price > 9.99 { "expensive" } else { "cheap" }` prints `cheap`
+      with exit 0. `fn half(n: Int) -> Int { n / 2.0 }` passes `check`
+      and returns `nil`. Cause: `evalBinary` only handles Int∘Int and
+      Float∘Float and falls through to `NilVal`; `inferInfix` does not
+      compare operand types. Only the declared-type path catches it
+      (`let n: Int = 2.5` → `type mismatch: expected Int, got Float`).
+- [ ] **`1 == 1.0` is `false`.** `IntVal.Equals` requires the other side
+      to be an `IntVal`. Silent rather than wrong once mixing is a type
+      error (see Tier 6 plan, T3).
+- [ ] **Float `%` evaluates to `nil`.** `7.5 % 2.0` → `nil`;
+      `evalFloatInfix` has no `%` case.
+- [ ] **`to_string` drops the `.0` of a whole Float.** `to_string(5.0)`
+      and `println(5.0)` print `5`, indistinguishable from the Int;
+      `1e20` prints `1e+20`. `FloatVal.Inspect` uses `%g`.
+- [ ] **`int()` / `float()` accept trailing garbage.** `int("12abc")` →
+      `12`, `int("1.9")` → `1`, `int(" 7")` → `7`, `float("1.5kg")` →
+      `1.5`. Only input with no leading number fails
+      (`cannot convert "abc" to Int`, exit 3). Cause: `fmt.Sscanf` reads
+      a prefix; `strconv.ParseInt` / `ParseFloat` would reject.
+- [ ] **Integer overflow wraps silently.**
+      `9223372036854775807 + 1` → `-9223372036854775808`, exit 0.
+- [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
+      `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
+      `tour/errors-and-result.md`), but the checker types `Int / Int` as
+      `Int`, so `let x: Int = 1 / 0` passes `check`, `x` holds a
+      `Result`, and `x + 1` is `nil`. The `nil` disappears once mixed
+      arithmetic is loud (T6); the binding still holds a value of the
+      wrong type.
+- [ ] **No exponent literals.** `1e3` is a parse error (`readNumber`
+      stops at the `e`). Missing feature, not a soundness hole.
+
+Not a gap: `int(2.7)` → `2` and `int(-2.7)` → `-2` truncate toward
+zero; `round(2.5)` → `3` rounds half away from zero and already returns
+`Int`, so `int(round(x))` is `round(x)`; `-7 / 2` → `-3` and `-7 % 2` →
+`-1` follow Go. These go in the book, not in the fix list.
+
+Measured blast radius of the fixes (throwaway prototype, 96 `.yr` files,
+full Go suite): the five checker rules break 1 example
+(`examples/production_api.yr` reassigns `let found`) and 0 tests; loud
+runtime arithmetic + arity breaks 0 tests and exposes 2 latent bugs
+(`benchmarks/expressiveness/pipeline_etl/etl.yr` computes
+`Result - Result`, `examples/showcase/agent_chat.yr` computes
+`String + Result` — both silently `nil` today). Requiring a newline, `;`
+or `}` between statements breaks 0 examples and 1 test
+(`TestInterp_Builtin_DefineTool_ReturnsRegisteredNames`, whose source is
+written on one line). Not measured: the top-level checking rule, the
+undefined-function rule, runtime `let` enforcement, and the 153 `yoru`
+code blocks in the book.

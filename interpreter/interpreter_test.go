@@ -2560,7 +2560,7 @@ Add.run(a: 3, b: 4)
 
 func TestInterp_Builtin_DefineTool_ReturnsRegisteredNames(t *testing.T) {
 	interp := NewInterpreter()
-	src := `define_tool("tool Foo { description: \"x\" input { x: Int } output: Int effect: [] fn run(self, i: Foo.Input) -> Int { i.x } } tool Bar { description: \"y\" input { y: Int } output: Int effect: [] fn run(self, i: Bar.Input) -> Int { i.y * 2 } }")`
+	src := `define_tool("tool Foo { description: \"x\" input { x: Int } output: Int effect: [] fn run(self, i: Foo.Input) -> Int { i.x } }\ntool Bar { description: \"y\" input { y: Int } output: Int effect: [] fn run(self, i: Bar.Input) -> Int { i.y * 2 } }")`
 	res, err := interp.EvalSourceRaw(src)
 	require.NoError(t, err)
 	list, ok := res.LastValue.(*ListVal)

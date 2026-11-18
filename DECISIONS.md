@@ -2470,3 +2470,5 @@ FS is now a known effect. It stays ambient in `main()` and at top level
 undeclared FS in a fn or governed construct is a compile error, and a tool's
 capabilities must authorize it. The only book example affected was the sandbox
 helper `safe_read`, which now declares `effect [FS]`.
+
+- [Session47] Parser: a statement ends at a newline, `;` or the closing `}` — two statements on one line were accepted, so a forgotten operator (`return a + ": " to_string(b)`) silently became a `return` plus dead code. Enforced by comparing token line numbers in the three statement loops (`expectStatementBoundary`); `NEWLINE` stays discarded so multi-line expressions are unaffected. Applies to declarations too (`fn a() {} fn b() {}` on one line is an error).

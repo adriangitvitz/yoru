@@ -141,6 +141,7 @@ func (p *Parser) ParseProgram() *Program {
 	for p.curToken.Type != lexer.EOF {
 		stmt := p.parseStatement()
 		if stmt != nil {
+			p.expectStatementBoundary()
 			program.Statements = append(program.Statements, stmt)
 		}
 		p.nextToken()
@@ -179,6 +180,18 @@ func (p *Parser) expectPeek(t lexer.TokenType) bool {
 func (p *Parser) peekError(t lexer.TokenType) {
 	msg := fmt.Sprintf("expected next token to be %s, got %s instead (line %d, col %d)",
 		t, p.peekToken.Type, p.peekToken.Line, p.peekToken.Col)
+	p.errors = append(p.errors, msg)
+}
+
+func (p *Parser) expectStatementBoundary() {
+	if p.curTokenIs(lexer.SEMICOLON) || p.peekTokenIs(lexer.RBRACE) || p.peekTokenIs(lexer.EOF) {
+		return
+	}
+	if p.peekToken.Line != p.curToken.Line {
+		return
+	}
+	msg := fmt.Sprintf("expected newline or ';' between statements, got %s instead (line %d, col %d)",
+		p.peekToken.Type, p.peekToken.Line, p.peekToken.Col)
 	p.errors = append(p.errors, msg)
 }
 
@@ -606,6 +619,7 @@ func (p *Parser) parseBlockExpression() Expression {
 	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 		stmt := p.parseStatement()
 		if stmt != nil {
+			p.expectStatementBoundary()
 			block.Statements = append(block.Statements, stmt)
 		}
 		p.nextToken()
@@ -693,6 +707,7 @@ func (p *Parser) parseBlockExpressionBody() *BlockExpression {
 	for !p.curTokenIs(lexer.RBRACE) && !p.curTokenIs(lexer.EOF) {
 		stmt := p.parseStatement()
 		if stmt != nil {
+			p.expectStatementBoundary()
 			block.Statements = append(block.Statements, stmt)
 		}
 		p.nextToken()

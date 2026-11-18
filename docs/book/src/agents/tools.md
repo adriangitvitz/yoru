@@ -181,6 +181,16 @@ enum PatchOp {
   Delete(start: Int, end: Int),
 }
 
+fn insert_line(content: String, line: Int, text: String) -> String {
+  let lines = split(content, "\n")
+  join(flatten([slice(lines, 0, line - 1), [text], slice(lines, line - 1)]), "\n")
+}
+
+fn delete_lines(content: String, start: Int, end: Int) -> String {
+  let lines = split(content, "\n")
+  join(flatten([slice(lines, 0, start - 1), slice(lines, end)]), "\n")
+}
+
 tool ApplyPatches {
   description: "Apply ordered patches to a text file."
   input {

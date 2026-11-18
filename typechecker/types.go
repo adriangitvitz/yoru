@@ -29,6 +29,8 @@ func (e *EnumType) TypeName() string { return e.Name }
 type FnType struct {
 	Name       string
 	Params     []Type
+	ParamNames []string
+	Required   int
 	ReturnType Type
 	Effects    []string
 }

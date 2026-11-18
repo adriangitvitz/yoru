@@ -2,6 +2,7 @@ package typechecker
 
 import (
 	"fmt"
+	"slices"
 	"maps"
 	"sort"
 	"strings"
@@ -257,7 +258,14 @@ func (c *Checker) collectFnDecl(decl *parser.FnDecl) {
 		Effects:    decl.Effects,
 	}
 	for _, p := range decl.Params {
+		if p.Name == "self" {
+			continue
+		}
 		ft.Params = append(ft.Params, c.resolveType(p.TypeExpr))
+		ft.ParamNames = append(ft.ParamNames, p.Name)
+		if p.Default == nil {
+			ft.Required++
+		}
 	}
 	c.globalFns[decl.Name] = ft
 	c.knownFnEffects[decl.Name] = decl.Effects
@@ -932,13 +940,22 @@ func (c *Checker) inferIdentifier(ident *parser.Identifier) Type {
 	}
 	b, ok := c.scope.lookup(ident.Value)
 	if !ok {
-		if len(ident.Value) > 0 && ident.Value[0] >= 'A' && ident.Value[0] <= 'Z' {
+		if isUppercase(ident.Value) || c.isGlobalCallable(ident.Value) {
 			return TypeUnknown
 		}
 		c.addError(fmt.Sprintf("undefined variable '%s'", ident.Value))
 		return TypeVoid
 	}
 	return b.Type
+}
+
+func isUppercase(name string) bool {
+	return len(name) > 0 && name[0] >= 'A' && name[0] <= 'Z'
+}
+
+func (c *Checker) isGlobalCallable(name string) bool {
+	_, isFn := c.globalFns[name]
+	return isFn || knownBuiltins[name]
 }
 
 func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
@@ -1013,18 +1030,80 @@ func operatorAccepts(op string, operand Type) bool {
 }
 
 func (c *Checker) inferCall(expr *parser.CallExpression) Type {
-	for _, arg := range expr.Args {
-		c.inferExprType(arg.Value)
+	argTypes := make([]Type, len(expr.Args))
+	for i, arg := range expr.Args {
+		argTypes[i] = c.inferExprType(arg.Value)
 	}
 
 	switch fn := expr.Function.(type) {
 	case *parser.Identifier:
-		return c.inferFnCall(fn.Value)
+		if _, local := c.scope.lookup(fn.Value); local {
+			return TypeUnknown
+		}
+		if ft, ok := c.globalFns[fn.Value]; ok {
+			c.checkCallArgs(fn.Value, ft, expr.Args, argTypes)
+			return c.inferFnCall(fn.Value)
+		}
+		if !knownBuiltins[fn.Value] && !isUppercase(fn.Value) {
+			c.addError(fmt.Sprintf("undefined function '%s'", fn.Value))
+		}
+		return TypeUnknown
 	case *parser.FieldAccessExpression:
 		return c.inferMethodCall(fn)
 	}
 
+	c.inferExprType(expr.Function)
 	return TypeUnknown
+}
+
+func (c *Checker) checkCallArgs(name string, ft *FnType, args []parser.CallArg, argTypes []Type) {
+	if len(args) > len(ft.ParamNames) || (len(args) < ft.Required && !hasNamedArg(args)) {
+		c.addError(fmt.Sprintf("function '%s' expects %s, got %d", name, arityText(ft), len(args)))
+		return
+	}
+	supplied := make(map[string]bool, len(args))
+	for i, arg := range args {
+		idx, label := i, fmt.Sprintf("%d", i+1)
+		if arg.Name != "" {
+			idx = slices.Index(ft.ParamNames, arg.Name)
+			if idx < 0 {
+				c.addError(fmt.Sprintf("function '%s' has no parameter '%s'", name, arg.Name))
+				continue
+			}
+			label = "'" + arg.Name + "'"
+		}
+		supplied[ft.ParamNames[idx]] = true
+		want := ft.Params[idx]
+		if isConcrete(want) && isConcrete(argTypes[i]) && !sameType(want, argTypes[i]) {
+			c.addError(fmt.Sprintf("argument %s of '%s': expected %s, got %s",
+				label, name, want.TypeName(), argTypes[i].TypeName()))
+		}
+	}
+	for i := 0; i < ft.Required; i++ {
+		if !supplied[ft.ParamNames[i]] && hasNamedArg(args) {
+			c.addError(fmt.Sprintf("function '%s' is missing argument '%s'", name, ft.ParamNames[i]))
+		}
+	}
+}
+
+func hasNamedArg(args []parser.CallArg) bool {
+	for _, a := range args {
+		if a.Name != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func arityText(ft *FnType) string {
+	total := len(ft.ParamNames)
+	if ft.Required == total {
+		if total == 1 {
+			return "1 argument"
+		}
+		return fmt.Sprintf("%d arguments", total)
+	}
+	return fmt.Sprintf("%d to %d arguments", ft.Required, total)
 }
 
 func (c *Checker) inferFnCall(fnName string) Type {

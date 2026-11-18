@@ -64,7 +64,7 @@ match x {
 
 func TestMatch_ResultErrSubject_NoOkArm_Panics(t *testing.T) {
 	matchNoMatchPanic(t, `
-let r = Result.Err(makeErrResultForTest())
+let r = Result.Err(error: "boom")
 match r {
   Result.Ok(v) => "ok",
 }

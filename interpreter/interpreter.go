@@ -2764,7 +2764,24 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		return interp.applyBuiltin(f, args)
 	}
 
-	return &NilVal{}
+	if ident, ok := expr.Function.(*parser.Identifier); ok {
+		if _, defined := interp.env.Get(ident.Value); !defined {
+			panic(fmt.Sprintf("runtime error: undefined function '%s'", ident.Value))
+		}
+		panic(fmt.Sprintf("runtime error: '%s' is not a function (%s)", ident.Value, fn.Type()))
+	}
+	panic(fmt.Sprintf("runtime error: cannot call a value of type %s", fn.Type()))
+}
+
+func BuiltinNames() []string {
+	var names []string
+	for name, val := range NewInterpreter().env.store {
+		if _, ok := val.(*BuiltinVal); ok && name[0] >= 'a' && name[0] <= 'z' {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallArg, args []Value) Value {

@@ -1,3 +1,4 @@
+import "../service/auth"
 
 object User { id: String, email: String, role: String }
 object LoginInput { email: String, password: String }
@@ -20,7 +21,7 @@ fn health(req: Request) -> Response effect [Time] {
   ok(Status { status: "healthy", ts: Time.now_iso() })
 }
 
-fn login(req: Request, body: Object) -> Response effect [Log] {
+fn login(req: Request, body: Object) -> Response effect [Log, Crypto, JSON, Time] {
   Log.info_fields("login attempt", Fields { email: body.email })
   match find_user(body.email) {
     None => bad_request("invalid credentials")

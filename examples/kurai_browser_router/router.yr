@@ -106,7 +106,7 @@ tool ReadUrl {
             let result = JSON.get(parsed, "result")
             let md = JSON.get(result, "content_markdown")
             let wc = JSON.get(result, "word_count")
-            let wc_int = to_int(to_string(wc))
+            let wc_int = int(to_string(wc))
             let md_str = to_string(md)
             if is_empty_shell(md_str, wc_int) {
               "[fallback: empty shell, " + to_string(wc) + " words from kurai] " + browser_fetch(i.url)

@@ -473,11 +473,15 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       (`inferInfix` returns the left type without comparing) and
       `evalBinary` falls through to `NilVal`. Inconsistent with `+=`,
       which panics on unsupported operands since Session 35.
-- [ ] **Call arity is unchecked.** With `fn two(a: Int, b: Int)`,
+- [ ] **Call arity is unchecked.** (checker half fixed 2026-11-17 for
+      direct calls to declared functions: `function '<f>' expects <n>
+      arguments, got <m>`; tests `typechecker/calls_test.go`. Calls
+      through a binding still bind silently at runtime → T7.) With `fn two(a: Int, b: Int)`,
       `two(1)` binds `b` to `nil` and returns `nil`; `two(1, 2, 3)` drops
       the extra argument and returns `3`. `inferCall` never looks at the
       parameter list; `callFunction` binds whatever it is given.
-- [ ] **Argument types are unchecked.** `one("s")` with `fn one(a: Int)`
+- [x] **Argument types are unchecked.** (fixed 2026-11-17 for direct
+      calls to declared functions, positional and named) `one("s")` with `fn one(a: Int)`
       passes. Same root cause as arity.
 - [ ] **Top-level statements are not type-checked.** `checkBodies`
       predeclares top-level `let`/`mut` as `TypeUnknown` and has no case
@@ -492,7 +496,20 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `return label + ": "` followed by an unreachable `to_string(cents)`;
       the function returns `"total: "` and `check` exits 0. Likewise
       `let q = 1 2` binds `1`, and `fn c() -> Int { 1 2 3 }` returns `3`.
-- [ ] **Calling an undefined function evaluates to `nil`.**
+- [x] **Calling an undefined function evaluates to `nil`.** (fixed
+      2026-11-17: checker `undefined function '<f>'`; runtime
+      `runtime error: undefined function '<f>'` and
+      `'<x>' is not a function (<T>)`. The checker gained the table of
+      runtime builtins, kept equal to the runtime's by
+      `cmd/yoru/builtins_parity_test.go`. It caught three real bugs that
+      had been evaluating to `nil`: `examples/production_api.yr` called
+      `jwt_make` without importing `service/auth.yr` (login returned
+      `{"token": null}`), `examples/kurai_browser_router/router.yr` called
+      the nonexistent `to_int`, and the book's `ApplyPatches` example
+      called undefined `insert_line` / `delete_lines`.)
+- [x] **A function or builtin used as a value was `undefined variable`.**
+      (fixed 2026-11-17) `let f = two` and `let say = println` failed
+      `check` although the runtime supports them.
       `println(nope(1))` passes `check` and prints `nil`; a bare `nope`
       is correctly `undefined variable 'nope'`. `inferFnCall` returns
       `TypeUnknown` for a name it does not know, and the runtime call

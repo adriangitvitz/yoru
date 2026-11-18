@@ -30,7 +30,7 @@ Set `RABBITMQ_URL` (e.g. `amqp://user:pass@127.0.0.1:5672/`).
 | `Rabbit.queue_size(queue)`         | Approximate depth.                        |
 | `Rabbit.ping()`                    | Health check.                             |
 
-```yoru
+```yoru,ignore
 let d = Rabbit.consume("orders")
 match process(d.body) {
   Err(e) => Log.warn("retrying later: " + e.kind)   // do NOT ack

@@ -4,13 +4,13 @@
 
 `if` is an expression. The branches must have compatible types.
 
-```yoru
+```yoru,ignore
 let label = if score >= 70 { "pass" } else { "fail" }
 ```
 
 ### `else if` chains
 
-```yoru
+```yoru,ignore
 if x < 0 {
   println("negative")
 } else if x == 0 {

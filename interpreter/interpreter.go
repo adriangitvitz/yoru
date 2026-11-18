@@ -127,7 +127,7 @@ func (interp *Interpreter) EvalSourceInto(src string) (*EvalResult, error) {
 		return nil, fmt.Errorf("parse error: %s", strings.Join(p.Errors(), "; "))
 	}
 
-	res := typechecker.CheckSource(src)
+	res := typechecker.CheckSourceWithHostGlobals(src, interp.globalNames())
 	if len(res.Errors) > 0 {
 		return nil, fmt.Errorf("type error: %s", strings.Join(res.Errors, "; "))
 	}
@@ -2771,6 +2771,18 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		panic(fmt.Sprintf("runtime error: '%s' is not a function (%s)", ident.Value, fn.Type()))
 	}
 	panic(fmt.Sprintf("runtime error: cannot call a value of type %s", fn.Type()))
+}
+
+func (interp *Interpreter) globalNames() []string {
+	root := interp.env
+	for root.outer != nil {
+		root = root.outer
+	}
+	names := make([]string, 0, len(root.store))
+	for name := range root.store {
+		names = append(names, name)
+	}
+	return names
 }
 
 func BuiltinNames() []string {

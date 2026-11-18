@@ -15,7 +15,7 @@ let e = spawn Echo()
 
 ## `<-` (fire-and-forget send)
 
-```yoru
+```yoru,ignore
 e <- Say(msg: "hello")
 ```
 
@@ -31,7 +31,7 @@ Use `<-` for everything where you don't need a response:
 
 ## `.ask(MessageType)` (synchronous reply)
 
-```yoru
+```yoru,ignore
 match e.ask(Say(msg: "hello")) {
   Ok(text) => println(text)
   Err(err) => println("timed out: " + err.kind)

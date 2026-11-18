@@ -41,7 +41,7 @@ additionally `db_auth_failed`, `db_conn_lost`, and the retryable
 
 ## Examples
 
-```yoru
+```yoru,ignore
 let orders = DB.query("SELECT * FROM orders WHERE email = $1 LIMIT $2",
                       [email, to_string(limit)])
 

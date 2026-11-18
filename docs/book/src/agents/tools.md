@@ -79,7 +79,7 @@ t.run(email: "...")    // method call on the value
 
 This unlocks composition patterns:
 
-```yoru
+```yoru,ignore
 // Pass a tool as a function argument
 fn invoke(t, q: String) { t.run(q: q) }
 

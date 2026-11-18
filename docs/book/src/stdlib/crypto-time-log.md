@@ -14,7 +14,7 @@ hex- or base64-encoded `String`s. The actual entries are:
 | `Crypto.base64url_decode(s)`    | `String -> String` | Decoded string |
 | `Crypto.constant_time_eq(a, b)` | `(String, String) -> Bool` | Timing-safe comparison |
 
-```yoru
+```yoru,ignore
 let token = Crypto.random_hex(16)               // 32-char hex string
 let mac   = Crypto.hmac_sha256(secret, payload) // lowercase hex
 let same  = Crypto.constant_time_eq(mac, expected)
@@ -55,7 +55,7 @@ For deterministic time in tests, install a custom `Time` provider — see
 | `Log.error_fields(msg, obj)`      | Error line plus the string fields of `obj`. |
 | `Log.with(obj)`                   | Attach persistent context fields (strings only) carried by every subsequent log line. |
 
-```yoru
+```yoru,ignore
 Log.with(LogCtx { request_id: req.id })
 Log.info_fields("user_created", UserCtx { id: user.id, email: user.email })
 ```

@@ -57,7 +57,7 @@ which is what makes inline arithmetic with `?` ergonomic.
 `??` is **infix**. It supplies a fallback when the left side is `Err`,
 `None`, or `nil`.
 
-```yoru
+```yoru,ignore
 let q = (10 / divisor) ?? 0
 let m = Map.of("name", "Ada")
 let name = m.get("missing") ?? "anonymous"
@@ -70,7 +70,7 @@ right side is not touched.
 
 When you want to inspect the error before deciding, use `match`.
 
-```yoru
+```yoru,ignore
 match HTTP.get(url) {
   Err(e) if e.kind == "http_request_failed" => {
     Log.warn("retrying " + url)

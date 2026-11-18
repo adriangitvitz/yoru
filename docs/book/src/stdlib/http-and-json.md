@@ -20,7 +20,7 @@ Response {
 
 Both accept an **optional headers `Map`** as a final argument:
 
-```yoru
+```yoru,ignore
 let headers = Map.of("Authorization", "Bearer " + token,
                      "X-Trace-Id",     trace_id)
 let r = HTTP.get(url, headers)
@@ -106,7 +106,7 @@ If any declared field is missing from the JSON, the call returns
 `Result.Err{kind: "json_decode_failed", message: "...missing required
 field 'X'"}`. Pair with `?`, `??`, or `match` at the call site:
 
-```yoru
+```yoru,ignore
 let u: User = JSON.decode(req.body)
 match u {
   Err(e) => bad_request("invalid payload: " + e.message)

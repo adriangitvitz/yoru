@@ -35,7 +35,7 @@ actor Counter {
 
 `spawn` launches the actor and returns an actor reference (a `tag`):
 
-```yoru
+```yoru,ignore
 let c = spawn Counter()
 
 c <- Increment             // fire-and-forget
@@ -52,7 +52,7 @@ println(to_string(n))      // 6
 
 `.ask` returns a symmetric `Result`. Three idiomatic ways to consume it:
 
-```yoru
+```yoru,ignore
 // 1. `?` propagates the timeout up — clean inside any function returning Result.
 fn current(c) -> Int {
   let n = c.ask(GetCount)?

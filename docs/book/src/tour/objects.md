@@ -37,7 +37,7 @@ println(cfg.host)       // localhost
 
 Objects are immutable. To "update" a field, build a new value:
 
-```yoru
+```yoru,ignore
 let archived = User {
   id: u.id,
   email: u.email,
@@ -52,7 +52,7 @@ field explicitly. This is verbose on purpose — it makes refactors loud.
 
 Two impl shapes work:
 
-```yoru
+```yoru,ignore
 // Plain methods — attach behaviour without a protocol.
 impl User {
   fn display(self) -> String {

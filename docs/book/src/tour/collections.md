@@ -15,7 +15,7 @@ let joined = join(mixed, ",")  // "a,b,c"
 
 ### Higher-order
 
-```yoru
+```yoru,ignore
 let doubled  = map(xs, fn(x: Int) -> Int { x * 2 })
 let evens    = filter(xs, fn(x: Int) -> Bool { x % 2 == 0 })
 let sum      = reduce(xs, 0, fn(acc: Int, x: Int) -> Int { acc + x })
@@ -54,7 +54,7 @@ All other map operations are **methods on the map value**, not
 namespaced functions. `Map.of` and `Map.new` are the only entries in
 the `Map` namespace.
 
-```yoru
+```yoru,ignore
 let name = m.get("name")        // "Ada"
 let yes  = m.has("name")        // true
 let ks   = m.keys()             // ["name", "age"]
@@ -85,7 +85,7 @@ maps passed to another actor cannot be corrupted by either side.
 
 `for ... in` walks lists. To iterate a map, walk `m.entries()`:
 
-```yoru
+```yoru,ignore
 for kv in m.entries() {
   println(kv[0] + " = " + to_string(kv[1]))
 }

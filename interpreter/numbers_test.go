@@ -15,7 +15,7 @@ func evalPanicExactly(t *testing.T, src string, want string) {
 		require.NotNil(t, r, "expected runtime panic %q", want)
 		assert.Equal(t, want, fmt.Sprintf("%v", r))
 	}()
-	_, _ = EvalSource(src)
+	_, _ = NewInterpreter().EvalSourceRaw(src)
 }
 
 func TestInterp_ToString_WholeFloatKeepsDecimalPoint(t *testing.T) {

@@ -10,3 +10,17 @@ func TestInterp_CallNonFunctionValue_IsRuntimeError(t *testing.T) {
 	evalPanicExactly(t, `let n = 3
 n(1)`, `runtime error: 'n' is not a function (Int)`)
 }
+
+func TestInterp_EvalSourceInto_KnowsHostInjectedBuiltins(t *testing.T) {
+	interp := NewInterpreter()
+	interp.Env().Set("host_answer", &BuiltinVal{Name: "host_answer", Fn: func([]Value) (Value, error) {
+		return &IntVal{V: 42}, nil
+	}})
+	res, err := interp.EvalSourceInto("host_answer()")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.LastValue.(*IntVal).V != 42 {
+		t.Fatalf("got %v", res.LastValue)
+	}
+}

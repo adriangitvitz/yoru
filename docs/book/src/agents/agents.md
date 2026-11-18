@@ -29,7 +29,7 @@ agent SupportAgent {
 
 ## Spawning and chatting
 
-```yoru
+```yoru,ignore
 let assistant = spawn SupportAgent()
 let reply = assistant.chat("Look up orders for a@example.com")
 match reply {
@@ -161,10 +161,10 @@ agent Classifier {
 
 let c = spawn Classifier()
 match c.chat("My invoice is wrong, please refund me") {
-  Err(e)   => log("classifier failed: " + e.kind)
+  Err(e)   => println("classifier failed: " + e.kind)
   Ok(r)    => {
     // r is a typed `Classifier.Output` value — access fields directly.
-    log(r.category + " @ " + to_string(r.confidence))
+    println(r.category + " @ " + to_string(r.confidence))
   }
 }
 ```
@@ -188,7 +188,7 @@ an `output { ... }` block, agent-to-agent handoffs are just nested `match`
 expressions — and the runtime guarantees a downstream agent never sees
 malformed input from an upstream one.
 
-```yoru
+```yoru,ignore
 agent Researcher {                          // Anthropic
   model:  "anthropic/claude-3.5-haiku"
   system: "You scope research questions. Respond ONLY with valid JSON."
@@ -221,11 +221,11 @@ let outliner   = spawn Outliner()
 let writer     = spawn Writer()
 
 match researcher.chat(user_request) {
-  Err(e)   => log("research stage failed: " + e.kind)
+  Err(e)   => println("research stage failed: " + e.kind)
   Ok(plan) => match outliner.chat("Plan: " + plan.topic + " / " + plan.angle) {
-    Err(e)      => log("outline stage failed: " + e.kind)
+    Err(e)      => println("outline stage failed: " + e.kind)
     Ok(outline) => match writer.chat(outline.title + " — " + outline.thesis) {
-      Err(e)     => log("write stage failed: " + e.kind)
+      Err(e)     => println("write stage failed: " + e.kind)
       Ok(brief)  => println(brief)
     }
   }

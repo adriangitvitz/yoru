@@ -47,7 +47,7 @@ fn handle_order(o: Order) -> Void effect [Metrics, DB] {
 A `handle` block intercepts an effect and runs the body with the provided
 implementation in scope:
 
-```yoru
+```yoru,ignore
 let result = handle(Metrics) {
   using: PrometheusSink.new(endpoint: "http://prom:9090")
 } in {
@@ -57,7 +57,7 @@ let result = handle(Metrics) {
 
 In tests, swap the handler for an in-memory recorder:
 
-```yoru
+```yoru,ignore
 let collected = handle(Metrics) {
   using: TestSink.new()
 } in {

@@ -11,7 +11,7 @@ import (
 
 func TestCLI_Run_Panic_ShowsPositionAndSnippet(t *testing.T) {
 	src := "let x = 1\n" +
-		"let y = 2\n" +
+		"mut y = [2][0]\n" +
 		"y += true\n"
 	path := filepath.Join(t.TempDir(), "boom.yr")
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
@@ -20,7 +20,7 @@ func TestCLI_Run_Panic_ShowsPositionAndSnippet(t *testing.T) {
 	assert.Equal(t, 3, r.exitCode)
 	assert.Contains(t, r.stderr, "boom.yr:3:1", "stderr must name file:line:col, got: %s", r.stderr)
 	assert.Contains(t, r.stderr, "y += true", "stderr must show the offending source line")
-	assert.Contains(t, r.stderr, "let y = 2", "stderr must show one context line above")
+	assert.Contains(t, r.stderr, "mut y = [2][0]", "stderr must show one context line above")
 	assert.Contains(t, r.stderr, "cannot apply '+=' to Int and Bool", "original runtime error text must survive")
 }
 
@@ -40,7 +40,7 @@ func TestCLI_Run_PanicInsideExpression_ShowsStatementPosition(t *testing.T) {
 }
 
 func TestCLI_Run_PanicMessage_PreservesRuntimeErrorText(t *testing.T) {
-	src := "let a = [1, 2]\n" +
+	src := "mut a = [[1, 2]][0]\n" +
 		"a += \"nope\"\n"
 	path := filepath.Join(t.TempDir(), "msg.yr")
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))

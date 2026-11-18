@@ -483,7 +483,15 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
 - [x] **Argument types are unchecked.** (fixed 2026-11-17 for direct
       calls to declared functions, positional and named) `one("s")` with `fn one(a: Int)`
       passes. Same root cause as arity.
-- [ ] **Top-level statements are not type-checked.** `checkBodies`
+- [x] **Top-level statements are not type-checked.** (fixed 2026-11-17:
+      top-level `let`/`mut`/expression statements are checked in source
+      order before function bodies, so a top-level binding's inferred
+      type reaches the functions that use it; tests
+      `typechecker/toplevel_test.go`. Top-level code stays the effect
+      root — effects there are allowed, as before. 27 book blocks that
+      are fragments using names from the surrounding prose were marked
+      `yoru,ignore`; two book blocks called a nonexistent `log()` and now
+      use `println`.) `checkBodies`
       predeclares top-level `let`/`mut` as `TypeUnknown` and has no case
       that checks them, so `let port: Int = "8080"` at file level passes
       (the same line inside any function is a `type mismatch` error), as

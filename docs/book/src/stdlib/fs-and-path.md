@@ -86,7 +86,7 @@ FS.write_bytes("/tmp/ls.copy", raw)
 
 If you need to know up-front, ask:
 
-```yoru
+```yoru,ignore
 if FS.is_binary(path) {
   // base64 it for transport, or use read_bytes
 } else {

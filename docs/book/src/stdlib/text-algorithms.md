@@ -11,7 +11,7 @@ The LLM proposes a `before → after` rewrite; the runtime tolerates
 whitespace and Unicode-punctuation differences between what the model
 emits and what's actually in the file.
 
-```yoru
+```yoru,ignore
 Fuzzy.find_replace(content, old_text, new_text, count)
 ```
 

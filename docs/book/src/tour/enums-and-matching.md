@@ -57,7 +57,7 @@ to that name, which is what makes the `r => r.field` idiom work.
 
 `match` works on any value:
 
-```yoru
+```yoru,ignore
 match HTTP.get(url) {
   Err(e) => println("network error: " + to_string(e))
   r      => println("status: " + to_string(r.status))

@@ -17,19 +17,31 @@ type CheckResult struct {
 	Warnings []string
 }
 
-func CheckSource(src string) *CheckResult {
-	l := lexer.New(src)
-	p := parser.New(l)
+func CheckSourceWithHostGlobals(src string, hostGlobals []string) *CheckResult {
+	prog, errs := parseForCheck(src)
+	if errs != nil {
+		return errs
+	}
+	c := NewChecker()
+	c.hostGlobals = hostGlobals
+	return c.Check(prog)
+}
+
+func parseForCheck(src string) (*parser.Program, *CheckResult) {
+	p := parser.New(lexer.New(src))
 	prog := p.ParseProgram()
 	if len(p.Errors()) > 0 {
 		result := &CheckResult{}
 		for _, e := range p.Errors() {
 			result.Errors = append(result.Errors, "parse error: "+e)
 		}
-		return result
+		return nil, result
 	}
-	c := NewChecker()
-	return c.Check(prog)
+	return prog, nil
+}
+
+func CheckSource(src string) *CheckResult {
+	return CheckSourceWithHostGlobals(src, nil)
 }
 
 type Binding struct {
@@ -88,6 +100,7 @@ type Checker struct {
 	globalCapabilities map[string]*parser.CapabilityDecl
 	preludeOwned  map[string]bool
 	bodyHasReturn bool
+	hostGlobals   []string
 
 	knownEffects map[string]bool
 }
@@ -300,14 +313,24 @@ func (c *Checker) collectActorDecl(decl *parser.ActorDecl) {
 
 
 func (c *Checker) checkBodies(prog *parser.Program) {
-	for _, stmt := range prog.Statements {
-		switch s := stmt.(type) {
-		case *parser.LetStatement:
-			c.scope.define(s.Name, &Binding{Type: c.declaredTypeOrUnknown(s.TypeExpr), Capability: capOrDefault(s.Capability)})
-		case *parser.MutStatement:
-			c.scope.define(s.Name, &Binding{Type: c.declaredTypeOrUnknown(s.TypeExpr), Capability: capOrDefault(s.Capability), Mutable: true})
+	for _, name := range c.hostGlobals {
+		if _, declared := c.globalFns[name]; !declared && !knownBuiltins[name] {
+			c.scope.define(name, &Binding{Type: TypeUnknown, Capability: "ref"})
 		}
 	}
+	for _, stmt := range prog.Statements {
+		if export, ok := stmt.(*parser.ExportStatement); ok {
+			stmt = export.Inner
+		}
+		switch s := stmt.(type) {
+		case *parser.LetStatement:
+			c.predeclareTopLevel(s.Name, &Binding{Type: c.declaredTypeOrUnknown(s.TypeExpr), Capability: capOrDefault(s.Capability)})
+		case *parser.MutStatement:
+			c.predeclareTopLevel(s.Name, &Binding{Type: c.declaredTypeOrUnknown(s.TypeExpr), Capability: capOrDefault(s.Capability), Mutable: true})
+		}
+	}
+
+	c.checkTopLevelStatements(prog)
 
 	for _, stmt := range prog.Statements {
 		switch s := stmt.(type) {
@@ -345,6 +368,51 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 		case *parser.ImportStatement:
 		}
 	}
+}
+
+func (c *Checker) predeclareTopLevel(name string, b *Binding) {
+	if _, exists := c.scope.localLookup(name); exists {
+		c.addError(fmt.Sprintf("'%s' already declared in this scope", name))
+		return
+	}
+	c.scope.define(name, b)
+}
+
+func (c *Checker) checkTopLevelStatements(prog *parser.Program) {
+	c.inEffectScope(func() {
+		for _, stmt := range prog.Statements {
+			if export, ok := stmt.(*parser.ExportStatement); ok {
+				stmt = export.Inner
+			}
+			switch s := stmt.(type) {
+			case *parser.LetStatement:
+				c.inferTopLevelBinding(s.Name, s.TypeExpr, s.Value, false)
+			case *parser.MutStatement:
+				c.inferTopLevelBinding(s.Name, s.TypeExpr, s.Value, true)
+			case *parser.ExpressionStatement, *parser.LetDestructureStatement:
+				c.checkStatement(stmt)
+			}
+		}
+	})
+}
+
+func (c *Checker) inferTopLevelBinding(name, typeExpr string, value parser.Expression, mutable bool) {
+	valueType := c.inferExprType(value)
+	b, ok := c.scope.localLookup(name)
+	if !ok {
+		return
+	}
+	if typeExpr != "" {
+		if !typesMatch(b.Type, valueType) {
+			c.addError(fmt.Sprintf("type mismatch: expected %s, got %s",
+				b.Type.TypeName(), valueType.TypeName()))
+		}
+		return
+	}
+	if mutable && valueType == TypeNil {
+		valueType = TypeUnknown
+	}
+	b.Type = valueType
 }
 
 func (c *Checker) checkObjectFields(decl *parser.ObjectDecl) {

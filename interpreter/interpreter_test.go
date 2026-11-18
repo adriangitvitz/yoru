@@ -3024,7 +3024,7 @@ mut total = 0
 total += true
 `
 	assert.PanicsWithValue(t, "runtime error: cannot apply '+=' to Int and Bool", func() {
-		_, _ = EvalSource(src)
+		_, _ = NewInterpreter().EvalSourceRaw(src)
 	})
 }
 
@@ -3034,7 +3034,7 @@ mut total = 0
 total -= "x"
 `
 	assert.PanicsWithValue(t, "runtime error: cannot apply '-=' to Int and String", func() {
-		_, _ = EvalSource(src)
+		_, _ = NewInterpreter().EvalSourceRaw(src)
 	})
 }
 

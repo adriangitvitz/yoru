@@ -452,7 +452,8 @@ Programs the book says are rejected, or that are plainly ill-typed, pass
 `yoru check` with exit 0 and then evaluate to `nil` or silently do the
 wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
 
-- [ ] **`let` is reassignable.** `let x = 1` then `x = 2` prints `2`.
+- [x] **`let` is reassignable.** (fixed 2026-11-17: `checkAssignment`
+      rejects non-`mut` bindings; tests `typechecker/mutability_test.go`) `let x = 1` then `x = 2` prints `2`.
       The book states `let` is immutable (`getting-started/hello-yoru.md`,
       `tour/bindings-and-functions.md`). `Binding.Mutable` is written by
       `checkMutStatement` and never read; `checkAssignment` rejects only

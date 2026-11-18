@@ -295,9 +295,9 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 	for _, stmt := range prog.Statements {
 		switch s := stmt.(type) {
 		case *parser.LetStatement:
-			c.scope.define(s.Name, &Binding{Type: TypeUnknown, Capability: "val"})
+			c.scope.define(s.Name, &Binding{Type: TypeUnknown, Capability: capOrDefault(s.Capability)})
 		case *parser.MutStatement:
-			c.scope.define(s.Name, &Binding{Type: TypeUnknown, Capability: "ref"})
+			c.scope.define(s.Name, &Binding{Type: TypeUnknown, Capability: capOrDefault(s.Capability), Mutable: true})
 		}
 	}
 
@@ -1038,6 +1038,10 @@ func (c *Checker) checkAssignment(expr *parser.AssignmentExpression) Type {
 		}
 		if b.Capability == "val" {
 			c.addError(fmt.Sprintf("cannot assign to val binding '%s'", target.Value))
+			return TypeVoid
+		}
+		if !b.Mutable {
+			c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", target.Value))
 			return TypeVoid
 		}
 	case *parser.FieldAccessExpression:

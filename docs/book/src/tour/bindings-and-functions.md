@@ -14,7 +14,14 @@ counter += 5          // shorthand
 ```
 
 `let` is the default; reach for `mut` only when you genuinely need to
-reassign. Pattern matching, `for ... in`, and `match` are the idiomatic
+reassign. Assigning to a `let` binding, a function or lambda parameter, a
+destructured name or a `match` arm binding is a compile error:
+
+```text
+type error: cannot assign to immutable binding 'x'
+```
+
+`for` loop variables are mutable inside the body. Pattern matching, `for ... in`, and `match` are the idiomatic
 ways to thread state through a program without `mut`.
 
 ## Functions

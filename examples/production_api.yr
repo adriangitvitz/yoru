@@ -9,7 +9,7 @@ fn find_user(email: String) {
     User { id: "u1", email: "admin@example.com", role: "admin" },
     User { id: "u2", email: "user@example.com", role: "user" }
   ]
-  let found = Option.None
+  mut found = Option.None
   for u in users {
     if u.email == email { found = Option.Some(value: u) }
   }

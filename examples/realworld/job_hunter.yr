@@ -52,11 +52,11 @@ tool FetchPage {
   output: String
   effect: [HTTP, JSON]
   fn run(self, i: FetchPage.Input) -> String {
-    let payload = JSON.encode({ url: i.url, wait_ms: i.wait_ms })
+    let payload = JSON.encode({ url: i.url, wait_ms: i.wait_ms, wait_until: "idle", idle_timeout_ms: 10000 })
     let resp = HTTP.post(
       "http://127.0.0.1:8091/fetch",
       payload,
-      Map.of("content-type", "application/json")
+      Map.of("content-type", "application/json", "authorization", "Bearer " + env("AGENTBROWSER_TOKEN"))
     )
     match resp {
       Err(_) => "{\"error\":\"agentbrowser service unreachable\"}"

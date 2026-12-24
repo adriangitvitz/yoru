@@ -13,14 +13,13 @@ tool BenchTool {
   input { n: Int }
   output: Int
   capability: [.bench_cap]
+  effect: []
   fn run(self, i: BenchTool.Input) -> Int { i.n + 1 }
 }
 mut total = 0
 mut i = 0
 while i < 1000 {
   let r = with_capability("bench_cap", fn() => BenchTool.run(n: i))
-  // output: Int tools return the raw value (pass-through), so no Result
-  // match here — the denial path is covered by the audit entry assertions.
   total += r
   i += 1
 }

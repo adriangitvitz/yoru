@@ -939,7 +939,13 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 	case *parser.InfixExpression:
 		return c.inferInfix(e)
 	case *parser.PostfixExpression:
-		return c.inferExprType(e.Left)
+		inner := c.inferExprType(e.Left)
+		if e.Operator == "?" {
+			if t, ok := c.unwrappedType(inner); ok {
+				return t
+			}
+		}
+		return inner
 	case *parser.CallExpression:
 		return c.inferCall(e)
 	case *parser.FieldAccessExpression:
@@ -1047,8 +1053,58 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 		return TypeBool
 	case "&&", "||":
 		return TypeBool
+	case "??":
+		if t, ok := c.unwrappedType(leftType); ok {
+			return t
+		}
+		if isConcrete(leftType) {
+			return rightType
+		}
+		return TypeUnknown
 	}
 	return leftType
+}
+
+func (c *Checker) unwrappedType(t Type) (Type, bool) {
+	if g, ok := t.(*GenericType); ok {
+		if (g.Name == "Result" || g.Name == "Option") && len(g.Params) > 0 {
+			return g.Params[0], true
+		}
+		return nil, false
+	}
+	b, ok := t.(*BuiltinType)
+	if !ok {
+		return nil, false
+	}
+	name := b.Name
+	for _, prefix := range []string{"Result[", "Option["} {
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, "]") {
+			continue
+		}
+		first := firstTypeArg(name[len(prefix) : len(name)-1])
+		if resolved := c.resolveType(first); resolved != nil {
+			return resolved, true
+		}
+		return TypeUnknown, true
+	}
+	return nil, false
+}
+
+func firstTypeArg(args string) string {
+	depth := 0
+	for i, r := range args {
+		switch r {
+		case '[':
+			depth++
+		case ']':
+			depth--
+		case ',':
+			if depth == 0 {
+				return strings.TrimSpace(args[:i])
+			}
+		}
+	}
+	return strings.TrimSpace(args)
 }
 
 func (c *Checker) checkOperands(shown, op string, left, right Type) {

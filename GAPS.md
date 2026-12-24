@@ -593,6 +593,16 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       position on normal return (not on panic, so the innermost statement
       is reported). Tests `cmd/yoru/panic_position_test.go`. Limit: a
       panic inside an imported file still prints the main file's name.
+- [x] **`?` and `??` kept the `Result`/`Option` type in the checker.**
+      (found and fixed 2026-12-23) After Tier 6 made the checker compare
+      operand and argument types, `let d = safe_div(x, 7)?` typed `d` as
+      `Result[Int, Error]` and `total += r ?? 0` was rejected, so correct
+      programs failed `check` (caught by
+      `BenchmarkRuntime_MatchAndQuestionOp_10k`, which `go test` alone
+      never runs). `?` now yields the `Ok`/`Some` type and `??` the
+      unwrapped type; tests `typechecker/unwrap_types_test.go`. The three
+      audit benchmarks were also broken since Session 42 made tool
+      effects mandatory; their tool now declares `effect: []`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

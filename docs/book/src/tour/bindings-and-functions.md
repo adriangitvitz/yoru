@@ -48,6 +48,54 @@ fn first_positive(xs: [Int]) -> Int {
 }
 ```
 
+## Calling a function
+
+Arguments bind by position, by name, or both (positional first). A
+parameter with a default may be left out; the default is evaluated in the
+function's own scope, so it may refer to an earlier parameter.
+
+```yoru
+fn page(n: Int, size: Int = 10) -> Int {
+  n * size
+}
+
+fn main() {
+  println(page(3))              // 30
+  println(page(3, 5))           // 15
+  println(page(size: 2, n: 4))  // 8
+}
+```
+
+A call with too few or too many arguments, an unknown argument name, or
+a missing required argument is rejected by `yoru check`:
+
+```text
+type error: function 'page' expects 1 to 2 arguments, got 3
+```
+
+Calls the checker cannot see through (a lambda stored in a binding, a
+callback passed to `map`) are checked when they run and stop the program
+with the same text prefixed by `runtime error:`. The runtime also refuses
+to reassign a `let`, read an undefined name, or apply an operator to
+operands of different types, so a mistake never turns into a silent
+`nil`.
+
+## Numbers: the edge cases
+
+There is no implicit conversion between `Int` and `Float`: `1 + 2.5` is a
+type error. Convert explicitly with `float(n)`, `int(x)` or `round(x)`.
+
+| Expression | Result | Why |
+|---|---|---|
+| `int(2.7)`, `int(-2.7)` | `2`, `-2` | truncates toward zero |
+| `round(2.5)`, `round(-2.5)` | `3`, `-3` | half away from zero; already an `Int` |
+| `-7 / 2`, `-7 % 2` | `-3`, `-1` | integer division truncates toward zero |
+| `7.5 % 2.0` | `1.5` | floating-point remainder |
+| `to_string(5.0)` | `5.0` | a whole `Float` keeps its `.0` |
+| `int("12abc")` | runtime error | the whole string must be a number |
+| `9223372036854775807 + 1` | runtime error | `integer overflow in '+'` |
+| `1 / 0` | `Result.Err` with kind `div_by_zero` | division by zero is a value, not a crash |
+
 ## Effects in the signature
 
 Any function that performs I/O, talks to a database, calls an LLM, etc.,

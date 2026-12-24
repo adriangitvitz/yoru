@@ -53,3 +53,11 @@ func TestInterp_ForVariable_IsMutable(t *testing.T) {
 func TestInterp_AssignUndefined_Panics(t *testing.T) {
 	evalPanicExactly(t, "y = 5", "runtime error: undefined variable 'y'")
 }
+
+func TestInterp_DestructuredName_Reassign_Panics(t *testing.T) {
+	evalPanicExactly(t, "let [a, b] = [1, 2]\na = 5", "runtime error: cannot assign to immutable binding 'a'")
+}
+
+func TestInterp_MatchArmBinding_Reassign_Panics(t *testing.T) {
+	evalPanicExactly(t, "match Option.Some(1) {\n  Some(v) => { v = 2 }\n  _ => 0\n}", "runtime error: cannot assign to immutable binding 'v'")
+}

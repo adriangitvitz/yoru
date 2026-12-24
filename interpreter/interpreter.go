@@ -2616,7 +2616,7 @@ func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 		prev := interp.env
 		interp.env = NewEnclosedEnvironment(interp.env)
 		for k, v := range bindings {
-			interp.env.Set(k, v)
+			interp.env.SetImmutable(k, v)
 		}
 		if arm.Guard != nil {
 			cond := interp.evalExpression(arm.Guard)
@@ -2627,7 +2627,7 @@ func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 			}
 			interp.env = NewEnclosedEnvironment(prev)
 			for k, v := range bindings {
-				interp.env.Set(k, v)
+				interp.env.SetImmutable(k, v)
 			}
 		}
 		result := interp.evalExpression(arm.Body)
@@ -3632,9 +3632,9 @@ func (interp *Interpreter) evalLetDestructure(stmt *parser.LetDestructureStateme
 
 	for i, name := range stmt.Pattern.Names {
 		if i < len(list.Elements) {
-			interp.env.Set(name, list.Elements[i])
+			interp.env.SetImmutable(name, list.Elements[i])
 		} else {
-			interp.env.Set(name, &NilVal{})
+			interp.env.SetImmutable(name, &NilVal{})
 		}
 	}
 
@@ -3643,9 +3643,9 @@ func (interp *Interpreter) evalLetDestructure(stmt *parser.LetDestructureStateme
 		if start < len(list.Elements) {
 			rest := make([]Value, len(list.Elements)-start)
 			copy(rest, list.Elements[start:])
-			interp.env.Set(stmt.Pattern.RestName, &ListVal{Elements: rest})
+			interp.env.SetImmutable(stmt.Pattern.RestName, &ListVal{Elements: rest})
 		} else {
-			interp.env.Set(stmt.Pattern.RestName, &ListVal{Elements: nil})
+			interp.env.SetImmutable(stmt.Pattern.RestName, &ListVal{Elements: nil})
 		}
 	}
 

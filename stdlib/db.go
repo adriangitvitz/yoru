@@ -69,6 +69,10 @@ func queryTables(tables map[string][]map[string]any, query string, args []any) (
 
 	table := m[2]
 	whereCol := m[3]
+	columns, ok := selectColumns(m[1])
+	if !ok {
+		return nil, dbErr(DBErrQueryFailed, "MemoryDriver: unsupported query: "+query)
+	}
 
 	rows := tables[table]
 	if rows == nil {
@@ -78,7 +82,7 @@ func queryTables(tables map[string][]map[string]any, query string, args []any) (
 	if whereCol == "" {
 		result := make([]map[string]any, len(rows))
 		for i, row := range rows {
-			result[i] = copyRow(row)
+			result[i] = project(row, columns)
 		}
 		return result, nil
 	}
@@ -90,13 +94,43 @@ func queryTables(tables map[string][]map[string]any, query string, args []any) (
 	var result []map[string]any
 	for _, row := range rows {
 		if fmt.Sprintf("%v", row[whereCol]) == fmt.Sprintf("%v", whereVal) {
-			result = append(result, copyRow(row))
+			result = append(result, project(row, columns))
 		}
 	}
 	if result == nil {
 		result = []map[string]any{}
 	}
 	return result, nil
+}
+
+var reColumn = regexp.MustCompile(`^\w+$`)
+
+func selectColumns(list string) ([]string, bool) {
+	if strings.TrimSpace(list) == "*" {
+		return nil, true
+	}
+	var cols []string
+	for _, c := range strings.Split(list, ",") {
+		c = strings.TrimSpace(c)
+		if !reColumn.MatchString(c) {
+			return nil, false
+		}
+		cols = append(cols, c)
+	}
+	return cols, true
+}
+
+func project(row map[string]any, columns []string) map[string]any {
+	if columns == nil {
+		return copyRow(row)
+	}
+	out := make(map[string]any, len(columns))
+	for _, c := range columns {
+		if v, ok := row[c]; ok {
+			out[c] = v
+		}
+	}
+	return out
 }
 
 func (d *MemoryDriver) QueryRow(query string, args []any) (map[string]any, error) {
@@ -341,14 +375,11 @@ func dbResultErr(defaultKind string, err error) interpreter.Value {
 
 func queryFn(name string, query func(string, []any) ([]map[string]any, error)) *interpreter.BuiltinVal {
 	return &interpreter.BuiltinVal{Name: name, Fn: func(args []interpreter.Value) (interpreter.Value, error) {
-		if len(args) < 2 {
-			return nil, fmt.Errorf("%s() takes 2 arguments (sql, args)", name)
+		sql, params, bad := dbCallArgs(name, args)
+		if bad != nil {
+			return bad, nil
 		}
-		sql, ok := args[0].(*interpreter.StringVal)
-		if !ok {
-			return nil, fmt.Errorf("%s() first argument must be String", name)
-		}
-		rows, err := query(sql.V, listValToGoArgs(args[1]))
+		rows, err := query(sql.V, params)
 		if err != nil {
 			return dbResultErr(DBErrQueryFailed, err), nil
 		}
@@ -358,14 +389,11 @@ func queryFn(name string, query func(string, []any) ([]map[string]any, error)) *
 
 func queryOneFn(name string, queryRow func(string, []any) (map[string]any, error)) *interpreter.BuiltinVal {
 	return &interpreter.BuiltinVal{Name: name, Fn: func(args []interpreter.Value) (interpreter.Value, error) {
-		if len(args) < 2 {
-			return nil, fmt.Errorf("%s() takes 2 arguments (sql, args)", name)
+		sql, params, bad := dbCallArgs(name, args)
+		if bad != nil {
+			return bad, nil
 		}
-		sql, ok := args[0].(*interpreter.StringVal)
-		if !ok {
-			return nil, fmt.Errorf("%s() first argument must be String", name)
-		}
-		row, err := queryRow(sql.V, listValToGoArgs(args[1]))
+		row, err := queryRow(sql.V, params)
 		if err != nil {
 			return dbResultErr(DBErrQueryFailed, err), nil
 		}
@@ -378,14 +406,11 @@ func queryOneFn(name string, queryRow func(string, []any) (map[string]any, error
 
 func execFn(name string, exec func(string, []any) (int64, error)) *interpreter.BuiltinVal {
 	return &interpreter.BuiltinVal{Name: name, Fn: func(args []interpreter.Value) (interpreter.Value, error) {
-		if len(args) < 2 {
-			return nil, fmt.Errorf("%s() takes 2 arguments (sql, args)", name)
+		sql, params, bad := dbCallArgs(name, args)
+		if bad != nil {
+			return bad, nil
 		}
-		sql, ok := args[0].(*interpreter.StringVal)
-		if !ok {
-			return nil, fmt.Errorf("%s() first argument must be String", name)
-		}
-		affected, err := exec(sql.V, listValToGoArgs(args[1]))
+		affected, err := exec(sql.V, params)
 		if err != nil {
 			return dbResultErr(DBErrExecFailed, err), nil
 		}
@@ -484,6 +509,23 @@ func (p *DBProvider) Methods() map[string]interpreter.Value {
 			return interpreter.MakeOkResult(result), nil
 		}},
 	}
+}
+
+func dbCallArgs(name string, args []interpreter.Value) (*interpreter.StringVal, []any, interpreter.Value) {
+	if len(args) < 1 || len(args) > 2 {
+		return nil, nil, interpreter.MakeErrResult(DBErrParamMismatch, fmt.Sprintf("%s(sql, args?) takes 1 or 2 arguments, got %d", name, len(args)))
+	}
+	sql, ok := args[0].(*interpreter.StringVal)
+	if !ok {
+		return nil, nil, interpreter.MakeErrResult(DBErrParamMismatch, fmt.Sprintf("%s: sql must be a String, got %s", name, args[0].Type()))
+	}
+	if len(args) == 1 {
+		return sql, nil, nil
+	}
+	if _, isList := args[1].(*interpreter.ListVal); !isList {
+		return nil, nil, interpreter.MakeErrResult(DBErrParamMismatch, fmt.Sprintf("%s: args must be a List, got %s", name, args[1].Type()))
+	}
+	return sql, listValToGoArgs(args[1]), nil
 }
 
 func listValToGoArgs(v interpreter.Value) []any {

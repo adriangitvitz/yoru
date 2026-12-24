@@ -1469,6 +1469,9 @@ func (c *Checker) checkCallArgs(name string, ft *FnType, args []parser.CallArg, 
 	if ft.Kind == "message" {
 		who, of = "message '"+name+"'", "message '"+name+"'"
 	}
+	if ft.Kind == "operation" {
+		who = "operation '" + name + "'"
+	}
 	if len(args) > len(ft.ParamNames) || (len(args) < ft.Required && !hasNamedArg(args)) {
 		c.addError(fmt.Sprintf("%s expects %s, got %d", who, arityText(ft), len(args)))
 		return
@@ -1579,6 +1582,7 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		if decl, custom := c.effectDecls[ns.Name]; custom {
 			return c.checkEffectOperation(decl, fa.Field, args, argTypes)
 		}
+		c.checkBuiltinOperation(ns.Name, fa.Field, args, argTypes)
 		return TypeUnknown
 	}
 	if decl := c.enumDeclFor(fa.Left); decl != nil {

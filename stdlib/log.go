@@ -47,28 +47,44 @@ func (p *LogProvider) Methods() map[string]interpreter.Value {
 			if len(args) < 1 {
 				return nil, fmt.Errorf("Log.debug() takes 1 argument")
 			}
-			p.log("debug", args[0].(*interpreter.StringVal).V, nil)
+			msg, ok := args[0].(*interpreter.StringVal)
+			if !ok {
+				return nil, fmt.Errorf("Log.debug() message must be a String, got %s", args[0].Type())
+			}
+			p.log("debug", msg.V, nil)
 			return &interpreter.NilVal{}, nil
 		}},
 		"info": &interpreter.BuiltinVal{Name: "Log.info", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) < 1 {
 				return nil, fmt.Errorf("Log.info() takes 1 argument")
 			}
-			p.log("info", args[0].(*interpreter.StringVal).V, nil)
+			msg, ok := args[0].(*interpreter.StringVal)
+			if !ok {
+				return nil, fmt.Errorf("Log.info() message must be a String, got %s", args[0].Type())
+			}
+			p.log("info", msg.V, nil)
 			return &interpreter.NilVal{}, nil
 		}},
 		"warn": &interpreter.BuiltinVal{Name: "Log.warn", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) < 1 {
 				return nil, fmt.Errorf("Log.warn() takes 1 argument")
 			}
-			p.log("warn", args[0].(*interpreter.StringVal).V, nil)
+			msg, ok := args[0].(*interpreter.StringVal)
+			if !ok {
+				return nil, fmt.Errorf("Log.warn() message must be a String, got %s", args[0].Type())
+			}
+			p.log("warn", msg.V, nil)
 			return &interpreter.NilVal{}, nil
 		}},
 		"error": &interpreter.BuiltinVal{Name: "Log.error", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) < 1 {
 				return nil, fmt.Errorf("Log.error() takes 1 argument")
 			}
-			p.log("error", args[0].(*interpreter.StringVal).V, nil)
+			msg, ok := args[0].(*interpreter.StringVal)
+			if !ok {
+				return nil, fmt.Errorf("Log.error() message must be a String, got %s", args[0].Type())
+			}
+			p.log("error", msg.V, nil)
 			return &interpreter.NilVal{}, nil
 		}},
 		"with": &interpreter.BuiltinVal{Name: "Log.with", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
@@ -92,7 +108,11 @@ func (p *LogProvider) Methods() map[string]interpreter.Value {
 			if len(args) < 2 {
 				return nil, fmt.Errorf("Log.info_fields() takes 2 arguments")
 			}
-			msg := args[0].(*interpreter.StringVal).V
+			msgVal, isStr := args[0].(*interpreter.StringVal)
+			if !isStr {
+				return nil, fmt.Errorf("Log.info_fields() message must be a String, got %s", args[0].Type())
+			}
+			msg := msgVal.V
 			obj, ok := args[1].(*interpreter.ObjectVal)
 			if !ok {
 				return nil, fmt.Errorf("Log.info_fields() second argument must be an Object")
@@ -110,7 +130,11 @@ func (p *LogProvider) Methods() map[string]interpreter.Value {
 			if len(args) < 2 {
 				return nil, fmt.Errorf("Log.error_fields() takes 2 arguments")
 			}
-			msg := args[0].(*interpreter.StringVal).V
+			msgVal, isStr := args[0].(*interpreter.StringVal)
+			if !isStr {
+				return nil, fmt.Errorf("Log.error_fields() message must be a String, got %s", args[0].Type())
+			}
+			msg := msgVal.V
 			obj, ok := args[1].(*interpreter.ObjectVal)
 			if !ok {
 				return nil, fmt.Errorf("Log.error_fields() second argument must be an Object")

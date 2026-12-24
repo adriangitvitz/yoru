@@ -51,29 +51,27 @@ fn fetch_status(url: String) -> Int effect [HTTP, Log] {
 
 | Function | Purpose |
 |----------|---------|
-| `JSON.encode(v)`       | Any Yoru value → JSON string.       |
-| `JSON.decode(s)`       | JSON string → Yoru value (`ObjectVal`, `ListVal`, or primitive). |
+| `JSON.encode(v)`       | Any data value → JSON string. Functions are refused with `json_encode_failed`. |
+| `JSON.decode(s)`       | JSON string → Yoru value (`ObjectVal`, `ListVal`, or primitive). Invalid JSON is `Result.Err{kind: "json_decode_failed"}`. |
 | `JSON.get(v, key)`     | Read a field from a decoded JSON object. |
 | `JSON.pretty(v)`       | Encode with indentation.            |
 | `JSON.merge(a, b)`     | Shallow merge: keys from `b` override `a`. |
 
-### Encoding requires a typed value
+### Encoding
 
-`JSON.encode` takes any Yoru value, but **object literals always need a
-type name**:
+`JSON.encode` takes a named object, a bare `{ key: value }` literal, a
+`Map`, a list or a primitive:
 
 ```yoru
 object User { id: Int, name: String }
 
 let s = JSON.encode(User { id: 1, name: "Ada" })   // {"id":1,"name":"Ada"}
+let t = JSON.encode({ id: 1, name: "Ada" })        // same JSON
+let u = JSON.encode(Map.of("id", 1, "name", "Ada"))
 ```
 
-A bare `{ id: 1, name: "Ada" }` does **not** parse. When you need an
-ad-hoc dictionary, build it with `Map.of(...)` and encode that:
-
-```yoru
-let s = JSON.encode(Map.of("id", 1, "name", "Ada"))
-```
+A value that has no JSON form (a function, anywhere inside the value)
+returns `Result.Err{kind: "json_encode_failed"}` instead of a string.
 
 ### Decoding
 
@@ -102,9 +100,20 @@ let b: User = JSON.decode("{\"id\":1,\"name\":\"Ada\"}")
 Both produce an `ObjectVal` with `TypeName="User"` and field access
 that works the same way as `User { id: 1, name: "Ada" }`.
 
-If any declared field is missing from the JSON, the call returns
-`Result.Err{kind: "json_decode_failed", message: "...missing required
-field 'X'"}`. Pair with `?`, `??`, or `match` at the call site:
+The typed form checks every declared field against the JSON and
+returns `Result.Err{kind: "json_decode_failed"}` naming the first
+problem:
+
+| JSON | Field | Result |
+|------|-------|--------|
+| field absent | `name: String` | `missing required field 'name'` |
+| field absent or `null` | `nick: Option[String]` or a field with a default | accepted, the field is `nil` |
+| `"x"` | `id: Int` | `field 'id': expected Int, got String` |
+| `2` | `x: Float` | accepted as `2.0` |
+| `{"city": 5}` | `addr: Addr` (declared object) | `field 'addr.city': expected String, got Int` |
+| `["a", 2]` | `tags: List[String]` | `field 'tags[1]': expected String, got Int` |
+
+Extra JSON fields are kept. Pair with `?`, `??`, or `match` at the call site:
 
 ```yoru,ignore
 let u: User = JSON.decode(req.body)

@@ -26,10 +26,20 @@ demonstrates byte-identical output on the test driver and real SQLite).
 
 | Function | Purpose |
 |----------|---------|
-| `DB.query(sql, args)`     | Execute a `SELECT`. Returns a list of rows. |
-| `DB.query_one(sql, args)` | Execute a `SELECT`, return the first row or `nil`. |
-| `DB.exec(sql, args)`      | Execute an `INSERT` / `UPDATE` / `DELETE`. Returns affected row count. |
+| `DB.query(sql, args?)`     | Execute a `SELECT`. Returns a list of rows. |
+| `DB.query_one(sql, args?)` | Execute a `SELECT`, return the first row or `nil`. |
+| `DB.exec(sql, args?)`      | Execute an `INSERT` / `UPDATE` / `DELETE`. Returns affected row count. |
 | `DB.transaction(fn)`      | Run `fn` inside a transaction — see below. |
+
+`args` is a `List` of parameter values and may be left out when the
+statement has no placeholders. Anything other than a `List` is
+`db_param_mismatch` (`DB.query: args must be a List, got String`).
+
+The in-memory test driver understands a small dialect: `SELECT * | col,
+col FROM t [WHERE col = $1]`, single-row `INSERT`, `UPDATE ... SET col =
+$1 WHERE col = $2` and `DELETE`. Anything else — functions, aliases,
+joins, `CREATE TABLE` — returns `db_query_failed`/`db_exec_failed`
+instead of guessing; use `DB_URL=sqlite://:memory:` for real SQL.
 
 Failures are values, never crashes: every operation returns
 `Result.Err{kind: "db_*", message: ...}` on error. The kinds are API:

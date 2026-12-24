@@ -9,9 +9,9 @@ hex- or base64-encoded `String`s. The actual entries are:
 |----------|-----------|---------|
 | `Crypto.sha256(s)`              | `String -> String` | Lowercase hex digest |
 | `Crypto.hmac_sha256(key, msg)`  | `(String, String) -> String` | Lowercase hex HMAC |
-| `Crypto.random_hex(n)`          | `Int -> String` | `n` random bytes, hex-encoded (output length `2n`) |
+| `Crypto.random_hex(n)`          | `Int -> String` | `n` random bytes, hex-encoded (output length `2n`); `n` outside 0..1048576 is `crypto_bad_input` |
 | `Crypto.base64url_encode(s)`    | `String -> String` | URL-safe base64, no padding |
-| `Crypto.base64url_decode(s)`    | `String -> String` | Decoded string |
+| `Crypto.base64url_decode(s)`    | `String -> String` | Decoded string; input that is not URL-safe base64 is `Result.Err{kind: "crypto_bad_input"}` |
 | `Crypto.constant_time_eq(a, b)` | `(String, String) -> Bool` | Timing-safe comparison |
 
 ```yoru,ignore
@@ -38,7 +38,7 @@ let same  = Crypto.constant_time_eq(mac, expected)
 | `Time.sleep(ms)`         | Suspend the current fibre for `ms`.          |
 | `Time.add(ts, dur)`      | Add a duration to a timestamp.               |
 | `Time.format(ts, layout)` | Format a timestamp.                         |
-| `Time.parse(s, layout)`  | Parse a timestamp.                           |
+| `Time.parse(s, layout)`  | Parse a timestamp into Unix seconds; an unparsable string is `Result.Err{kind: "time_parse_failed"}`. |
 
 For deterministic time in tests, install a custom `Time` provider — see
 [Built-in effects](../effects/built-in-effects.md).
@@ -60,7 +60,9 @@ Log.with(LogCtx { request_id: req.id })
 Log.info_fields("user_created", UserCtx { id: user.id, email: user.email })
 ```
 
-The `obj` argument must be an object value. Both `TypeName { ... }` and
+`msg` must be a `String` (`yoru check` rejects other literals; at run
+time the call stops with `Log.info() message must be a String, got
+Int`). The `obj` argument must be an object value. Both `TypeName { ... }` and
 bare `{ ... }` literals work. Only string-valued fields are emitted —
 non-string fields are silently dropped.
 

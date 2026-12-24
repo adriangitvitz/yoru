@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/adriangitvitz/yoru/interpreter"
@@ -153,6 +155,9 @@ func (p *FSProvider) readLines(args []interpreter.Value) (interpreter.Value, err
 		return fsErr("fs_bad_args", "limit must be an Int"), nil
 	}
 
+	if offsetV.V < 0 || limitV.V < 0 {
+		return fsErr("fs_bad_args", "offset and limit must not be negative"), nil
+	}
 	f, err := os.Open(path.V)
 	if err != nil {
 		return fsErr(mapIOErrKind(err), err.Error()), nil
@@ -161,12 +166,6 @@ func (p *FSProvider) readLines(args []interpreter.Value) (interpreter.Value, err
 
 	offset := int(offsetV.V)
 	limit := int(limitV.V)
-	if offset < 0 {
-		offset = 0
-	}
-	if limit < 0 {
-		limit = 0
-	}
 
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
@@ -237,6 +236,9 @@ func (p *FSProvider) writeWith(args []interpreter.Value) (interpreter.Value, err
 		return fsErr("fs_bad_args", "opts must be an Object"), nil
 	}
 
+	if bad := checkWriteOpts(opts); bad != "" {
+		return fsErr("fs_bad_args", bad), nil
+	}
 	backup := boolField(opts, "backup")
 	noOverwrite := boolField(opts, "no_overwrite")
 
@@ -328,10 +330,10 @@ func (p *FSProvider) listRecursive(args []interpreter.Value) (interpreter.Value,
 		return fsErr("fs_bad_args", "max_depth must be an Int"), nil
 	}
 	root := rootV.V
-	maxDepth := int(depthV.V)
-	if maxDepth < 0 {
-		maxDepth = 0
+	if depthV.V < 0 {
+		return fsErr("fs_bad_args", "max_depth must not be negative"), nil
 	}
+	maxDepth := int(depthV.V)
 
 	if _, err := os.Stat(root); err != nil {
 		return fsErr(mapIOErrKind(err), err.Error()), nil
@@ -581,6 +583,9 @@ func mapIOErrKind(err error) string {
 	if errors.Is(err, fs.ErrNotExist) {
 		return "fs_not_found"
 	}
+	if errors.Is(err, syscall.ENOTEMPTY) {
+		return "fs_not_empty"
+	}
 	if errors.Is(err, fs.ErrExist) {
 		return "fs_exists"
 	}
@@ -627,6 +632,23 @@ func twoStringArgs(args []interpreter.Value, sig string) (string, string, error)
 		return "", "", fmt.Errorf("%s: second argument must be a String", sig)
 	}
 	return a.V, b.V, nil
+}
+
+func checkWriteOpts(opts *interpreter.ObjectVal) string {
+	names := make([]string, 0, len(opts.Fields))
+	for k := range opts.Fields {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		if k != "backup" && k != "no_overwrite" {
+			return "unknown option '" + k + "' — use backup, no_overwrite"
+		}
+		if _, ok := opts.Fields[k].(*interpreter.BoolVal); !ok {
+			return "option '" + k + "' must be a Bool, got " + opts.Fields[k].Type()
+		}
+	}
+	return ""
 }
 
 func boolField(obj *interpreter.ObjectVal, name string) bool {

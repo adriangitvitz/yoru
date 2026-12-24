@@ -773,6 +773,15 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
 - [ ] **Nested `Result` values in response bodies** still serialize as
       their printed form; only a top-level `Result` passed to `ok`/`created`
       is converted.
+- [x] **Stdlib placeholders and crashes.** (found and fixed 2026-12-23) Invalid JSON → nil, bad base64 → "",
+      invalid date → 0, random_hex(-1) and Log.info(5) → Go panics,
+      typo'd FS option silently ignored, memory DB returned whole rows for
+      unsupported selects, built-in operation calls unchecked statically.
+      Tests `stdlib/input_errors_test.go`, `typechecker/builtin_ops_test.go`.
+- [ ] **Built-in operation return types** are still unknown to the
+      checker (only names, arity and String/Int arguments are checked).
+- [ ] **JSON.get** returns nil for a missing key and for a non-object
+      first argument alike.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

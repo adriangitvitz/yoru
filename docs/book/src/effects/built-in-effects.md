@@ -35,6 +35,20 @@ The optional bus providers all return `Delivery{body, ack_id}` on read,
 so manual ACK gives you at-least-once delivery without leaking the
 underlying client semantics into application code.
 
+## Calls are checked
+
+`yoru check` knows the operations of `Crypto`, `JSON`, `Time`, `Log`,
+`FS`, `Path`, `DB`, `HTTP`, `Fuzzy`, `Diff` and `Checkpoint`: a call to an
+operation that does not exist, with the wrong number of arguments, or
+with an `Int` where a `String` is expected (or the reverse) is a type
+error. The optional providers above are not checked statically.
+
+```text
+DB has no operation 'execute' — use exec, query, query_one, transaction
+argument 1 of 'Crypto.sha256': expected String, got Int
+operation 'Time.format' expects 2 arguments, got 1
+```
+
 ## Declaring vs. handling
 
 You **declare** an effect on a function by adding it to the function's

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"strings"
 
 	"github.com/adriangitvitz/yoru/interpreter"
 )
@@ -20,10 +21,13 @@ func (p *JSONProvider) Methods() map[string]interpreter.Value {
 			if len(args) != 1 {
 				return nil, fmt.Errorf("JSON.encode() takes 1 argument")
 			}
+			if bad := unencodable(args[0]); bad != "" {
+				return interpreter.MakeErrResult("json_encode_failed", "JSON.encode: a "+bad+" cannot be encoded as JSON"), nil
+			}
 			data := valueToGo(args[0])
 			b, err := json.Marshal(data)
 			if err != nil {
-				return &interpreter.StringVal{V: ""}, nil
+				return interpreter.MakeErrResult("json_encode_failed", "JSON.encode: "+err.Error()), nil
 			}
 			return &interpreter.StringVal{V: string(b)}, nil
 		}},
@@ -37,7 +41,7 @@ func (p *JSONProvider) Methods() map[string]interpreter.Value {
 			}
 			var raw any
 			if err := json.Unmarshal([]byte(s.V), &raw); err != nil {
-				return &interpreter.NilVal{}, nil
+				return interpreter.MakeErrResult("json_decode_failed", "JSON.decode: invalid JSON: "+err.Error()), nil
 			}
 			decoded := goToValue(raw)
 
@@ -58,28 +62,27 @@ func (p *JSONProvider) Methods() map[string]interpreter.Value {
 				obj.TypeName = typeNameVal.V
 				return obj, nil
 			}
-			fields, found := p.Interp.GetObjectFields(typeNameVal.V)
-			if !found {
+			if _, found := p.Interp.GetObjectFields(typeNameVal.V); !found {
 				return interpreter.MakeErrResult("json_decode_failed",
 					"JSON.decode: unknown type '"+typeNameVal.V+"'"), nil
 			}
-			for _, f := range fields {
-				if _, present := obj.Fields[f.Name]; !present {
-					return interpreter.MakeErrResult("json_decode_failed",
-						"JSON.decode("+typeNameVal.V+"): missing required field '"+f.Name+"'"), nil
-				}
+			typed, problem := p.decodeAs(typeNameVal.V, obj, "")
+			if problem != "" {
+				return interpreter.MakeErrResult("json_decode_failed", "JSON.decode("+typeNameVal.V+"): "+problem), nil
 			}
-			obj.TypeName = typeNameVal.V
-			return obj, nil
+			return typed, nil
 		}},
 		"pretty": &interpreter.BuiltinVal{Name: "JSON.pretty", Fn: func(args []interpreter.Value) (interpreter.Value, error) {
 			if len(args) != 1 {
 				return nil, fmt.Errorf("JSON.pretty() takes 1 argument")
 			}
+			if bad := unencodable(args[0]); bad != "" {
+				return interpreter.MakeErrResult("json_encode_failed", "JSON.pretty: a "+bad+" cannot be encoded as JSON"), nil
+			}
 			data := valueToGo(args[0])
 			b, err := json.MarshalIndent(data, "", "  ")
 			if err != nil {
-				return &interpreter.StringVal{V: ""}, nil
+				return interpreter.MakeErrResult("json_encode_failed", "JSON.pretty: "+err.Error()), nil
 			}
 			return &interpreter.StringVal{V: string(b)}, nil
 		}},
@@ -172,4 +175,113 @@ func goToValue(raw any) interpreter.Value {
 		return &interpreter.ListVal{Elements: elems}
 	}
 	return &interpreter.NilVal{}
+}
+
+func unencodable(v interpreter.Value) string {
+	switch val := v.(type) {
+	case *interpreter.FunctionVal, *interpreter.BuiltinVal:
+		return "Function"
+	case *interpreter.ListVal:
+		for _, e := range val.Elements {
+			if bad := unencodable(e); bad != "" {
+				return bad
+			}
+		}
+	case *interpreter.ObjectVal:
+		for _, f := range val.Fields {
+			if bad := unencodable(f); bad != "" {
+				return bad
+			}
+		}
+	case *interpreter.MapVal:
+		for _, f := range val.Entries {
+			if bad := unencodable(f); bad != "" {
+				return bad
+			}
+		}
+	}
+	return ""
+}
+
+func (p *JSONProvider) decodeAs(typeName string, obj *interpreter.ObjectVal, prefix string) (interpreter.Value, string) {
+	fields, _ := p.Interp.GetObjectFields(typeName)
+	out := make(map[string]interpreter.Value, len(obj.Fields))
+	maps.Copy(out, obj.Fields)
+	for _, f := range fields {
+		path := prefix + f.Name
+		v, present := obj.Fields[f.Name]
+		optional := strings.HasPrefix(f.TypeExpr, "Option[") || f.Default != nil
+		if !present || isNil(v) {
+			if optional {
+				if !present {
+					out[f.Name] = &interpreter.NilVal{}
+				}
+				continue
+			}
+			if !present {
+				return nil, "missing required field '" + path + "'"
+			}
+		}
+		typed, problem := p.decodeValue(f.TypeExpr, v, path)
+		if problem != "" {
+			return nil, problem
+		}
+		out[f.Name] = typed
+	}
+	return &interpreter.ObjectVal{TypeName: typeName, Fields: out}, ""
+}
+
+func isNil(v interpreter.Value) bool {
+	_, ok := v.(*interpreter.NilVal)
+	return ok
+}
+
+func (p *JSONProvider) decodeValue(typeExpr string, v interpreter.Value, path string) (interpreter.Value, string) {
+	mismatch := func() (interpreter.Value, string) {
+		return nil, fmt.Sprintf("field '%s': expected %s, got %s", path, typeExpr, v.Type())
+	}
+	switch {
+	case strings.HasPrefix(typeExpr, "Option[") && strings.HasSuffix(typeExpr, "]"):
+		if isNil(v) {
+			return v, ""
+		}
+		return p.decodeValue(typeExpr[len("Option["):len(typeExpr)-1], v, path)
+	case typeExpr == "Int" || typeExpr == "String" || typeExpr == "Bool":
+		if v.Type() != typeExpr {
+			return mismatch()
+		}
+	case typeExpr == "Float":
+		switch n := v.(type) {
+		case *interpreter.FloatVal:
+		case *interpreter.IntVal:
+			return &interpreter.FloatVal{V: float64(n.V)}, ""
+		default:
+			return mismatch()
+		}
+	case strings.HasPrefix(typeExpr, "List[") && strings.HasSuffix(typeExpr, "]"),
+		strings.HasPrefix(typeExpr, "[") && strings.HasSuffix(typeExpr, "]"):
+		list, ok := v.(*interpreter.ListVal)
+		if !ok {
+			return mismatch()
+		}
+		elemType := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(typeExpr, "List["), "["), "]")
+		elems := make([]interpreter.Value, len(list.Elements))
+		for i, e := range list.Elements {
+			typed, problem := p.decodeValue(elemType, e, fmt.Sprintf("%s[%d]", path, i))
+			if problem != "" {
+				return nil, problem
+			}
+			elems[i] = typed
+		}
+		return &interpreter.ListVal{Elements: elems}, ""
+	default:
+		if _, isObjType := p.Interp.GetObjectFields(typeExpr); isObjType {
+			obj, ok := v.(*interpreter.ObjectVal)
+			if !ok {
+				return mismatch()
+			}
+			return p.decodeAs(typeExpr, obj, path+".")
+		}
+	}
+	return v, ""
 }

@@ -139,7 +139,7 @@ Handlers can declare effects in their signature just like any function:
 ```yoru
 fn list_orders(req: Request) -> Response effect [DB, Log] {
   Log.info("listing orders")
-  let rows = DB.query("SELECT id, item FROM orders LIMIT 100")
+  let rows = DB.query("SELECT id, item FROM orders LIMIT 100", [])
   ok(rows)
 }
 ```

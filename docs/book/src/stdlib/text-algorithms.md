@@ -18,13 +18,18 @@ Fuzzy.find_replace(content, old_text, new_text, count)
 | Argument | Meaning |
 |----------|---------|
 | `content`  | The haystack. |
-| `old_text` | The pattern. Multi-line allowed. |
+| `old_text` | The pattern: one or more **whole lines**. Multi-line allowed. |
 | `new_text` | The replacement. Multi-line allowed. |
 | `count`    | Max replacements. `0` means "all". |
 
 Returns `{result: String, match_level: String, replacements: Int}` on
 hit, or `Result.Err{kind: "fuzzy_no_match" \| "fuzzy_empty_needle" \|
 "fuzzy_bad_args"}` on miss.
+
+Matching is line-based, like `seek_sequence`: `old_text` must cover
+complete lines of `content`. `Fuzzy.find_replace("let x = 1\n", "x = 1",
+...)` is `fuzzy_no_match`; to replace part of a line, pass the whole
+line or use `replace_regex`.
 
 ### The four levels
 

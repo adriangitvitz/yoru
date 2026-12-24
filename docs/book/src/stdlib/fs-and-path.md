@@ -21,16 +21,16 @@ An undeclared use is a compile error.
 |----------|---------|
 | `FS.read(path)`                    | Read a text file. Rejects binary content with `fs_binary`. |
 | `FS.read_bytes(path)`              | Read raw bytes. Returns `Bytes`. |
-| `FS.read_lines(path, offset, limit)` | Paginated read. `limit=0` reads to EOF. Returns `{content, total_lines, lines_returned, offset}`. |
+| `FS.read_lines(path, offset, limit)` | Paginated read. `limit=0` reads to EOF; a negative offset or limit is `fs_bad_args`. Returns `{content, total_lines, lines_returned, offset}`. |
 | `FS.write(path, content)`          | Atomic write (temp+rename). Auto-creates parent dirs. Returns bytes written. |
 | `FS.write_bytes(path, bytes)`      | Same, but accepts `Bytes`. |
-| `FS.write_with(path, content, opts)` | Atomic write with `{backup: Bool, no_overwrite: Bool}`. |
+| `FS.write_with(path, content, opts)` | Atomic write with `{backup: Bool, no_overwrite: Bool}`. Any other key, or a non-`Bool` value, is `fs_bad_args` and nothing is written. |
 | `FS.exists(path)`                  | `Bool`. |
 | `FS.stat(path)`                    | `{name, size, is_dir, is_file, modified_unix}`. |
 | `FS.is_binary(path)`               | `Bool`. Standard heuristic (null byte OR invalid UTF-8). |
 | `FS.list(path)`                    | One-level entries: `[{name, is_dir}]`. |
-| `FS.list_recursive(path, max_depth)` | Depth-limited recursion: `[{path, is_dir}]`. |
-| `FS.delete(path)`                  | File or empty dir. |
+| `FS.list_recursive(path, max_depth)` | Depth-limited recursion: `[{path, is_dir}]`. A negative depth is `fs_bad_args`. |
+| `FS.delete(path)`                  | File or empty dir; a non-empty dir is `fs_not_empty`. |
 | `FS.mkdir(path)`                   | Recursive (mkdir -p). |
 | `FS.copy(src, dst)`                | Returns bytes copied. |
 
@@ -189,6 +189,7 @@ and composes naturally with `with_capability` from
 | `fs_permission`   | OS reported `EACCES`. |
 | `fs_exists`       | `write_with(opts={no_overwrite: true})` against an existing file. |
 | `fs_binary`       | `FS.read` on a file that's binary by heuristic. |
+| `fs_not_empty`    | `FS.delete` on a directory that still has entries. |
 | `fs_io`           | Any other IO error. |
 | `fs_bad_args`     | Wrong argument shape. |
 | `fs_no_session`   | `write_tracked` outside `with_session`. |

@@ -76,7 +76,7 @@ func (p *TimeProvider) Methods() map[string]interpreter.Value {
 			}
 			t, err := time.Parse(layout.V, s.V)
 			if err != nil {
-				return &interpreter.IntVal{V: 0}, nil
+				return interpreter.MakeErrResult("time_parse_failed", "Time.parse: "+err.Error()), nil
 			}
 			return &interpreter.IntVal{V: t.Unix()}, nil
 		}},

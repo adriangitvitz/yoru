@@ -299,7 +299,7 @@ func TestChecker_MultipleEffectsAllRequired(t *testing.T) {
 	checkOK(t, `
 fn save(data: String) -> Bool effect [HTTP, DB] {
 	HTTP.post(data)
-	DB.insert(data)
+	DB.exec(data)
 }
 `)
 }
@@ -314,7 +314,7 @@ func TestChecker_EffectSetUnionInBlock(t *testing.T) {
 	checkOK(t, `
 fn both(x: String) -> String effect [HTTP, DB] {
 	let a = HTTP.get(x)
-	DB.insert(a)
+	DB.exec(a)
 }
 `)
 }

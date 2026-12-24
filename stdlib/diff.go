@@ -1,6 +1,8 @@
 package stdlib
 
 import (
+	"strings"
+
 	"github.com/adriangitvitz/yoru/interpreter"
 	"github.com/pmezard/go-difflib/difflib"
 )
@@ -53,8 +55,8 @@ func (p *DiffProvider) unifiedNamed(args []interpreter.Value) (interpreter.Value
 
 func renderUnified(a, b, path string) (string, error) {
 	return difflib.GetUnifiedDiffString(difflib.UnifiedDiff{
-		A:        difflib.SplitLines(a),
-		B:        difflib.SplitLines(b),
+		A:        diffLines(a),
+		B:        diffLines(b),
 		FromFile: "a/" + path,
 		ToFile:   "b/" + path,
 		Context:  3,
@@ -75,4 +77,17 @@ func diffErr(kind, message string) interpreter.Value {
 			},
 		},
 	}
+}
+
+func diffLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	lines := strings.SplitAfter(s, "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	} else {
+		lines[len(lines)-1] += "\n"
+	}
+	return lines
 }

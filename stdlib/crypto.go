@@ -66,7 +66,7 @@ func (p *CryptoProvider) Methods() map[string]interpreter.Value {
 			}
 			decoded, err := base64.RawURLEncoding.DecodeString(data.V)
 			if err != nil {
-				return &interpreter.StringVal{V: ""}, nil
+				return interpreter.MakeErrResult("crypto_bad_input", "Crypto.base64url_decode: "+err.Error()), nil
 			}
 			return &interpreter.StringVal{V: string(decoded)}, nil
 		}},
@@ -92,6 +92,9 @@ func (p *CryptoProvider) Methods() map[string]interpreter.Value {
 			n, ok := args[0].(*interpreter.IntVal)
 			if !ok {
 				return nil, fmt.Errorf("Crypto.random_hex() argument must be Int")
+			}
+			if n.V < 0 || n.V > 1<<20 {
+				return interpreter.MakeErrResult("crypto_bad_input", fmt.Sprintf("Crypto.random_hex: n must be between 0 and %d, got %d", 1<<20, n.V)), nil
 			}
 			buf := make([]byte, n.V)
 			if _, err := rand.Read(buf); err != nil {

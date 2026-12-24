@@ -969,20 +969,16 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		if len(e.Elements) == 0 {
 			return &UnknownType{}
 		}
-		var elemType Type
-		for _, el := range e.Elements {
-			elemType = c.inferExprType(el)
-		}
-		return &ListType{Element: elemType}
+		return &ListType{Element: c.listElementType(e)}
 	case *parser.IndexExpression:
-		c.inferExprType(e.Left)
+		left := c.inferExprType(e.Left)
 		c.inferExprType(e.Index)
-		return TypeUnknown
+		return elementTypeOf(left)
 	case *parser.ForInExpression:
-		c.inferExprType(e.Iterable)
+		iterType := c.inferExprType(e.Iterable)
 		c.pushScope()
 		if e.Variable != "_" {
-			c.scope.define(e.Variable, &Binding{Type: TypeUnknown, Capability: "ref", Mutable: true})
+			c.scope.define(e.Variable, &Binding{Type: elementTypeOf(iterType), Capability: "ref", Mutable: true})
 		}
 		bodyType := c.checkBlock(e.Body)
 		c.popScope()
@@ -1051,6 +1047,9 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 		return TypeBool
 	case "??":
 		if t, ok := c.unwrappedType(leftType); ok {
+			if isConcrete(t) && isConcrete(rightType) && !sameType(t, rightType) {
+				c.addError(fmt.Sprintf("fallback of '??' must be %s, got %s", t.TypeName(), rightType.TypeName()))
+			}
 			return t
 		}
 		if isConcrete(leftType) {
@@ -1338,10 +1337,80 @@ func (c *Checker) checkAssignment(expr *parser.AssignmentExpression) Type {
 		case "-=":
 			c.checkOperands("-=", "-", b.Type, valueType)
 		}
+	case *parser.IndexExpression:
+		c.checkIndexAssignment(target, expr.Operator, valueType)
 	case *parser.FieldAccessExpression:
 		c.inferExprType(target)
 	}
 	return TypeVoid
+}
+
+func (c *Checker) checkIndexAssignment(target *parser.IndexExpression, op string, valueType Type) {
+	root := parser.Expression(target)
+	for {
+		ix, ok := root.(*parser.IndexExpression)
+		if !ok {
+			break
+		}
+		root = ix.Left
+	}
+	if ident, ok := root.(*parser.Identifier); ok {
+		if b, found := c.scope.lookup(ident.Value); found && !b.Mutable {
+			c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", ident.Value))
+			return
+		}
+	}
+	elem := c.inferExprType(target)
+	switch op {
+	case "=":
+		if isConcrete(elem) && isConcrete(valueType) && !sameType(elem, valueType) {
+			c.addError(fmt.Sprintf("type mismatch: expected %s, got %s", elem.TypeName(), valueType.TypeName()))
+		}
+	case "+=":
+		c.checkOperands("+=", "+", elem, valueType)
+	case "-=":
+		c.checkOperands("-=", "-", elem, valueType)
+	}
+}
+
+func elementTypeOf(t Type) Type {
+	switch v := t.(type) {
+	case *ListType:
+		if v.Element != nil {
+			return v.Element
+		}
+	case *BuiltinType:
+		if v == TypeString {
+			return TypeString
+		}
+	}
+	return TypeUnknown
+}
+
+func (c *Checker) listElementType(lit *parser.ListLiteral) Type {
+	var want Type
+	for _, el := range lit.Elements {
+		var t Type
+		if spread, ok := el.(*parser.SpreadExpression); ok {
+			t = elementTypeOf(c.inferExprType(spread.Value))
+		} else {
+			t = c.inferExprType(el)
+		}
+		if !isConcrete(t) {
+			continue
+		}
+		if want == nil {
+			want = t
+			continue
+		}
+		if !sameType(want, t) {
+			return TypeUnknown
+		}
+	}
+	if want == nil {
+		return TypeUnknown
+	}
+	return want
 }
 
 func (c *Checker) checkSpawn(expr *parser.SpawnExpression) Type {

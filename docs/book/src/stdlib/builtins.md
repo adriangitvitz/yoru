@@ -41,22 +41,22 @@ let h = sqrt(pow(3.0, 2.0) + pow(4.0, 2.0))   // 5.0
 | `map(xs, f)`          | Apply `f` to each element.          |
 | `filter(xs, pred)`    | Keep elements where `pred(x)` is true. |
 | `reduce(xs, init, f)` | Fold left.                          |
-| `sort(xs)`            | Return a sorted copy.               |
+| `sort(xs)`            | Sorted copy; elements must all be `Int`, `Float` or `String`. |
 | `reverse(xs)`         | Return a reversed copy.             |
 | `flatten(xss)`        | Concatenate a list of lists.        |
 | `zip(a, b)`           | Pair elements from two lists.       |
 | `range(n)`            | `[0, 1, ..., n-1]`. |
 | `range(lo, hi)`       | `[lo, lo+1, ..., hi-1]`. Empty if `hi <= lo`. |
 | `contains(xs, v)`     | Whether `xs` contains `v`.          |
-| `find(xs, pred)`      | First element matching `pred`.      |
+| `find(xs, pred)`      | `Option.Some(first match)` or `Option.None`. |
 | `index_of(xs, v)`     | Index of `v` or `-1`.               |
 | `join(xs, sep)`       | Join a list of strings.             |
-| `repeat(v, n)`        | List of `v` repeated `n` times.     |
 
 ## Strings
 
 `uppercase`, `lowercase`, `trim`, `split`, `replace`, `starts_with`,
-`ends_with`, `contains`, `index_of`, `char_at`.
+`ends_with`, `contains`, `index_of`, `char_at`, `repeat(s, n)` (the string
+`s` repeated `n` times). Positions and lengths count code points.
 
 `replace_regex(content, pattern, replacement)` — regex find/replace.
 `pattern` is a Go regexp. `replacement` may use `$1`, `$2`, … to
@@ -83,7 +83,8 @@ return a new map (the original is unchanged):
 - `m.get(k)`, `m.has(k)`
 - `m.set(k, v)` → new map with `k`/`v` (overwrite or insert)
 - `m.delete(k)` → new map without `k`
-- `m.keys()`, `m.values()`, `m.entries()`, `m.size()`
+- `m.keys()`, `m.values()`, `m.entries()` (insertion order), `m.size()`
+- `m[k]` reads like `m.get(k)`; on a `mut` binding `m[k] = v` is `m = m.set(k, v)`
 
 There is also a top-level helper `contains_key(m, k)` that mirrors
 `m.has(k)`.

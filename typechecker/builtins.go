@@ -89,6 +89,15 @@ func sameAsFirst(args []Type) Type {
 	return TypeUnknown
 }
 
+func optionOfElement(args []Type) Type {
+	if len(args) > 0 {
+		if l, ok := args[0].(*ListType); ok && isConcrete(l.Element) {
+			return &BuiltinType{Name: "Option[" + l.Element.TypeName() + "]"}
+		}
+	}
+	return TypeUnknown
+}
+
 func sig(ret func([]Type) Type, params ...Type) builtinSig {
 	return builtinSig{params: params, required: len(params), ret: ret}
 }
@@ -129,4 +138,5 @@ var builtinSigs = map[string]builtinSig{
 	"min":         {params: []Type{anyT, anyT}, required: 2, ret: sameAsFirst, sameTypeArgs: true},
 	"max":         {params: []Type{anyT, anyT}, required: 2, ret: sameAsFirst, sameTypeArgs: true},
 	"range":       {params: []Type{TypeInt, TypeInt}, required: 1, ret: returns(intList)},
+	"find":        sig(optionOfElement, anyT, anyT),
 }

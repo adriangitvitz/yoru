@@ -255,6 +255,14 @@ func makeOkResult(v Value) *EnumVal {
 	}
 }
 
+func makeSomeResult(v Value) *EnumVal {
+	return &EnumVal{TypeName: "Option", Variant: "Some", Fields: map[string]Value{"value": v}}
+}
+
+func makeNoneResult() *EnumVal {
+	return &EnumVal{TypeName: "Option", Variant: "None", Fields: map[string]Value{}}
+}
+
 func MakeOkResult(v Value) *EnumVal {
 	return makeOkResult(v)
 }

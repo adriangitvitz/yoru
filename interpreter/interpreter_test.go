@@ -2711,14 +2711,12 @@ func TestInterp_Builtin_Sort_Strings(t *testing.T) {
 
 func TestInterp_Builtin_Find_Match(t *testing.T) {
 	src := `find([1, 2, 3, 4], fn(x: Int) -> Bool { x > 2 })`
-	assert.Equal(t, int64(3), evalInt(t, src))
+	assert.Equal(t, "Option.Some(value: 3)", evalOK(t, src).Inspect())
 }
 
 func TestInterp_Builtin_Find_NoMatch(t *testing.T) {
 	src := `find([1, 2, 3], fn(x: Int) -> Bool { x > 10 })`
-	v := evalOK(t, src)
-	_, ok := v.(*NilVal)
-	assert.True(t, ok)
+	assert.Equal(t, "Option.None", evalOK(t, src).Inspect())
 }
 
 func TestInterp_Builtin_Flatten(t *testing.T) {
@@ -2820,7 +2818,7 @@ func TestInterp_Builtin_MathE(t *testing.T) {
 
 func TestInterp_Map_New(t *testing.T) {
 	src := `let m = Map.new()
-m.size`
+m.size()`
 	assert.Equal(t, int64(0), evalInt(t, src))
 }
 
@@ -2912,7 +2910,7 @@ mut m = Map.new()
 m = m.set("a", 1)
 m = m.set("b", 2)
 m = m.set("c", 3)
-m.size
+m.size()
 `
 	assert.Equal(t, int64(3), evalInt(t, src))
 }

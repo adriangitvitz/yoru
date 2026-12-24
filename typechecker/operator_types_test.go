@@ -89,7 +89,7 @@ func TestChecker_ComparisonWithNil_IsAllowed(t *testing.T) {
 }
 
 func TestChecker_OperandOfUnknownType_IsAllowed(t *testing.T) {
-	checkOK(t, "fn main() {\n  let xs = [1, 2]\n  let a = xs[0] + 1\n  let b = \"n=\" + xs[1]\n}")
+	checkOK(t, "fn main() {\n  let m = Map.of(\"a\", 1)\n  let a = m.get(\"a\") + 1\n  let b = \"n=\" + m.get(\"a\")\n}")
 }
 
 func TestChecker_IntExpressionResultTypeFeedsLaterChecks(t *testing.T) {

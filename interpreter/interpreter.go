@@ -1235,7 +1235,11 @@ func (interp *Interpreter) registerBuiltins() {
 		var result []Value
 		for _, elem := range list.Elements {
 			v := interp.applyCallback(args[1], []Value{elem})
-			if b, ok := v.(*BoolVal); ok && b.V {
+			b, ok := v.(*BoolVal)
+			if !ok {
+				return nil, fmt.Errorf("filter() predicate must return Bool, got %s", v.Type())
+			}
+			if b.V {
 				result = append(result, elem)
 			}
 		}
@@ -1265,16 +1269,17 @@ func (interp *Interpreter) registerBuiltins() {
 		}
 		copied := make([]Value, len(list.Elements))
 		copy(copied, list.Elements)
-		sort.Slice(copied, func(i, j int) bool {
-			if a, ok := copied[i].(*IntVal); ok {
-				if b, ok := copied[j].(*IntVal); ok {
-					return a.V < b.V
-				}
-			}
-			if a, ok := copied[i].(*StringVal); ok {
-				if b, ok := copied[j].(*StringVal); ok {
-					return a.V < b.V
-				}
+		if err := checkSortable(copied); err != nil {
+			return nil, err
+		}
+		sort.SliceStable(copied, func(i, j int) bool {
+			switch a := copied[i].(type) {
+			case *IntVal:
+				return a.V < copied[j].(*IntVal).V
+			case *FloatVal:
+				return a.V < copied[j].(*FloatVal).V
+			case *StringVal:
+				return a.V < copied[j].(*StringVal).V
 			}
 			return false
 		})
@@ -1291,10 +1296,10 @@ func (interp *Interpreter) registerBuiltins() {
 		for _, elem := range list.Elements {
 			v := interp.applyCallback(args[1], []Value{elem})
 			if b, ok := v.(*BoolVal); ok && b.V {
-				return elem, nil
+				return makeSomeResult(elem), nil
 			}
 		}
-		return &NilVal{}, nil
+		return makeNoneResult(), nil
 	}})
 	interp.env.Set("flatten", &BuiltinVal{Name: "flatten", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
@@ -1426,7 +1431,7 @@ func (interp *Interpreter) registerBuiltins() {
 				for i := 0; i < len(args); i += 2 {
 					k, ok := args[i].(*StringVal)
 					if !ok {
-						return nil, fmt.Errorf("expected String key for Map.of, got %T at position %d", args[i], i)
+						return nil, fmt.Errorf("expected String key for Map.of, got %s at position %d", args[i].Type(), i)
 					}
 					if _, exists := m.Entries[k.V]; !exists {
 						m.Order = append(m.Order, k.V)
@@ -2401,6 +2406,24 @@ func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {
 	return &NilVal{}
 }
 
+func checkSortable(elems []Value) error {
+	if len(elems) == 0 {
+		return nil
+	}
+	first := elems[0].Type()
+	switch elems[0].(type) {
+	case *IntVal, *FloatVal, *StringVal:
+	default:
+		return fmt.Errorf("sort() requires elements of one type (Int, Float or String), got %s", first)
+	}
+	for _, e := range elems[1:] {
+		if e.Type() != first {
+			return fmt.Errorf("sort() requires elements of one type (Int, Float or String), got %s and %s", first, e.Type())
+		}
+	}
+	return nil
+}
+
 func hexProblem(s string) string {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -2540,27 +2563,19 @@ func (interp *Interpreter) evalSend(expr *parser.InfixExpression) Value {
 func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Value {
 	val := interp.evalExpression(expr.Value)
 
-	switch target := expr.Left.(type) {
-	case *parser.Identifier:
-		newVal := val
+	compute := func(cur Value) Value {
 		switch expr.Operator {
-		case "+=", "-=":
-			cur, ok := interp.env.Get(target.Value)
-			if !ok {
-				panic(fmt.Sprintf("runtime error: undefined variable '%s'", target.Value))
-			}
-			if expr.Operator == "+=" {
-				newVal = interp.addValues(cur, val)
-			} else {
-				newVal = interp.subValues(cur, val)
-			}
+		case "+=":
+			return interp.addValues(cur, val)
+		case "-=":
+			return interp.subValues(cur, val)
 		}
-		switch interp.env.Assign(target.Value, newVal) {
-		case assignImmutable:
-			panic(fmt.Sprintf("runtime error: cannot assign to immutable binding '%s'", target.Value))
-		case assignUndefined:
-			panic(fmt.Sprintf("runtime error: undefined variable '%s'", target.Value))
-		}
+		return val
+	}
+
+	switch target := expr.Left.(type) {
+	case *parser.Identifier, *parser.IndexExpression:
+		interp.updatePlace(target, compute)
 	case *parser.FieldAccessExpression:
 		leftVal := interp.evalExpression(target.Left)
 		if selfProxy, ok := leftVal.(*actorSelf); ok {
@@ -2583,6 +2598,65 @@ func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Val
 	}
 
 	return val
+}
+
+func (interp *Interpreter) updatePlace(target parser.Expression, compute func(Value) Value) {
+	switch t := target.(type) {
+	case *parser.Identifier:
+		cur, ok := interp.env.Get(t.Value)
+		if !ok {
+			panic(fmt.Sprintf("runtime error: undefined variable '%s'", t.Value))
+		}
+		switch interp.env.Assign(t.Value, compute(cur)) {
+		case assignImmutable:
+			panic(fmt.Sprintf("runtime error: cannot assign to immutable binding '%s'", t.Value))
+		case assignUndefined:
+			panic(fmt.Sprintf("runtime error: undefined variable '%s'", t.Value))
+		}
+	case *parser.IndexExpression:
+		interp.updatePlace(t.Left, func(container Value) Value {
+			return withElement(container, interp.evalExpression(t.Index), compute)
+		})
+	default:
+		panic("runtime error: invalid assignment target")
+	}
+}
+
+func withElement(container, idx Value, compute func(Value) Value) Value {
+	switch c := container.(type) {
+	case *ListVal:
+		i, ok := idx.(*IntVal)
+		if !ok {
+			panic(fmt.Sprintf("runtime error: list index must be Int, got %s", idx.Type()))
+		}
+		if i.V < 0 || i.V >= int64(len(c.Elements)) {
+			panic(fmt.Sprintf("runtime error: list index %d out of range (len %d)", i.V, len(c.Elements)))
+		}
+		elems := make([]Value, len(c.Elements))
+		copy(elems, c.Elements)
+		elems[i.V] = compute(elems[i.V])
+		return &ListVal{Elements: elems}
+	case *MapVal:
+		k, ok := idx.(*StringVal)
+		if !ok {
+			panic(fmt.Sprintf("runtime error: map key must be String, got %s", idx.Type()))
+		}
+		cur, exists := c.Entries[k.V]
+		if !exists {
+			cur = &NilVal{}
+		}
+		entries := make(map[string]Value, len(c.Entries)+1)
+		for kk, vv := range c.Entries {
+			entries[kk] = vv
+		}
+		entries[k.V] = compute(cur)
+		order := append([]string(nil), c.Order...)
+		if !exists {
+			order = append(order, k.V)
+		}
+		return &MapVal{Entries: entries, Order: order}
+	}
+	panic(fmt.Sprintf("runtime error: cannot assign to an element of %s", container.Type()))
 }
 
 func (interp *Interpreter) addValues(a, b Value) Value {
@@ -3208,9 +3282,11 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 				return &ListVal{Elements: elems}, nil
 			}}
 		case "size":
-			return &IntVal{V: int64(len(mv.Entries))}
+			return &BuiltinVal{Name: "Map.size", Fn: func(args []Value) (Value, error) {
+				return &IntVal{V: int64(len(mv.Entries))}, nil
+			}}
 		}
-		return &NilVal{}
+		panic(fmt.Sprintf("runtime error: Map has no method '%s'", expr.Field))
 	}
 
 	if tv, ok := left.(*ToolVal); ok {
@@ -3522,12 +3598,23 @@ func indexValue(left, idx Value) Value {
 	}
 	if str, ok := left.(*StringVal); ok {
 		if i, ok := idx.(*IntVal); ok {
-			if i.V >= 0 && int(i.V) < len(str.V) {
-				return &StringVal{V: string(str.V[i.V])}
+			runes := []rune(str.V)
+			if i.V >= 0 && int(i.V) < len(runes) {
+				return &StringVal{V: string(runes[i.V])}
 			}
 			return makeErrResult("index_out_of_bounds",
-				fmt.Sprintf("string index %d out of range (len %d)", i.V, len(str.V)))
+				fmt.Sprintf("string index %d out of range (len %d)", i.V, len(runes)))
 		}
+	}
+	if mv, ok := left.(*MapVal); ok {
+		k, ok := idx.(*StringVal)
+		if !ok {
+			panic(fmt.Sprintf("runtime error: map key must be String, got %s", idx.Type()))
+		}
+		if v, exists := mv.Entries[k.V]; exists {
+			return v
+		}
+		return &NilVal{}
 	}
 	if bv, ok := left.(*BytesVal); ok {
 		if i, ok := idx.(*IntVal); ok {
@@ -3640,7 +3727,10 @@ func (interp *Interpreter) evalForIn(expr *parser.ForInExpression) Value {
 	iterable := interp.evalExpression(expr.Iterable)
 	list, ok := iterable.(*ListVal)
 	if !ok {
-		panic("runtime error: for-in requires a list")
+		if _, isMap := iterable.(*MapVal); isMap {
+			panic("runtime error: for-in requires a list, got Map (iterate m.keys() or m.entries())")
+		}
+		panic("runtime error: for-in requires a list, got " + iterable.Type())
 	}
 
 	var result Value = &NilVal{}
@@ -3699,12 +3789,15 @@ func (interp *Interpreter) evalLetDestructure(stmt *parser.LetDestructureStateme
 		panic("runtime error: list destructuring requires a list value, got " + val.Type())
 	}
 
+	named := len(stmt.Pattern.Names)
+	if stmt.Pattern.RestName != "" && len(list.Elements) < named {
+		panic(fmt.Sprintf("runtime error: list destructuring expects at least %d elements, got %d", named, len(list.Elements)))
+	}
+	if stmt.Pattern.RestName == "" && len(list.Elements) != named {
+		panic(fmt.Sprintf("runtime error: list destructuring expects %d elements, got %d", named, len(list.Elements)))
+	}
 	for i, name := range stmt.Pattern.Names {
-		if i < len(list.Elements) {
-			interp.env.SetImmutable(name, list.Elements[i])
-		} else {
-			interp.env.SetImmutable(name, &NilVal{})
-		}
+		interp.env.SetImmutable(name, list.Elements[i])
 	}
 
 	if stmt.Pattern.RestName != "" {

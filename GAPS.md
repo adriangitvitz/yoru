@@ -621,6 +621,26 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `check`. `typechecker/builtins.go` now has signatures (arity,
       parameter types, return type) for the pure core builtins; others
       stay name-only. Tests `typechecker/builtin_sigs_test.go`.
+- [x] **Collections: silent no-ops and `nil`s.** (found and fixed
+      2026-12-23) `zs[0] = 5` was accepted and did
+      nothing → on a `mut` binding it rebinds to a copy with the element
+      replaced (nested and `+=` too; `let` is an error; out of range is a
+      runtime error); `m[k] = v` likewise. `m["k"]` read `nil` even for a
+      present key → reads like `m.get`. `m.size()` (as the book shows)
+      crashed because `size` was a field → method; an unknown map method
+      returned `nil` → runtime error. `sort` silently left Floats unsorted
+      and mixed lists in place → sorts Int/Float/String, errors otherwise.
+      `find` returned `nil` on no match → `Option`. `filter` treated a
+      non-Bool predicate result as false → runtime error. `let [x, y, z]
+      = [1]` bound `nil`s and extra elements were dropped → exact arity
+      (at least, with `...rest`). String indexing `s[i]` was byte-based →
+      code points. `Map.of(1, …)` printed a Go type name. Checker: `xs[i]`
+      and `for x in xs` now carry the element type, index assignment
+      checks mutability and element type, `find` is `Option[T]`, and a
+      `??` fallback must match the unwrapped type. Mixed-type list
+      literals stay legal (SQL parameters) with an unknown element type.
+      Tests `interpreter/collections_test.go`,
+      `typechecker/collections_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

@@ -11,7 +11,7 @@ import (
 
 func TestCLI_Run_Panic_ShowsPositionAndSnippet(t *testing.T) {
 	src := "let x = 1\n" +
-		"mut y = [2][0]\n" +
+		"mut y = Map.of(\"k\", 2).get(\"k\")\n" +
 		"y += true\n"
 	path := filepath.Join(t.TempDir(), "boom.yr")
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
@@ -20,7 +20,7 @@ func TestCLI_Run_Panic_ShowsPositionAndSnippet(t *testing.T) {
 	assert.Equal(t, 3, r.exitCode)
 	assert.Contains(t, r.stderr, "boom.yr:3:1", "stderr must name file:line:col, got: %s", r.stderr)
 	assert.Contains(t, r.stderr, "y += true", "stderr must show the offending source line")
-	assert.Contains(t, r.stderr, "mut y = [2][0]", "stderr must show one context line above")
+	assert.Contains(t, r.stderr, "mut y = Map.of(\"k\", 2).get(\"k\")", "stderr must show one context line above")
 	assert.Contains(t, r.stderr, "cannot apply '+=' to Int and Bool", "original runtime error text must survive")
 }
 
@@ -40,7 +40,7 @@ func TestCLI_Run_PanicInsideExpression_ShowsStatementPosition(t *testing.T) {
 }
 
 func TestCLI_Run_PanicMessage_PreservesRuntimeErrorText(t *testing.T) {
-	src := "mut a = [[1, 2]][0]\n" +
+	src := "mut a = Map.of(\"k\", [1, 2]).get(\"k\")\n" +
 		"a += \"nope\"\n"
 	path := filepath.Join(t.TempDir(), "msg.yr")
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
@@ -65,7 +65,7 @@ func TestCLI_Run_PanicOnFirstLine_OmitsContextAbove(t *testing.T) {
 func TestCLI_Run_PanicInsideMain_ShowsInnerStatementPosition(t *testing.T) {
 	src := "fn main() {\n" +
 		"  println(\"start\")\n" +
-		"  let v = [true][0]\n" +
+		"  let v = Map.of(\"k\", true).get(\"k\")\n" +
 		"  println(1 + v)\n" +
 		"}\n"
 	path := filepath.Join(t.TempDir(), "inmain.yr")
@@ -79,7 +79,7 @@ func TestCLI_Run_PanicInsideMain_ShowsInnerStatementPosition(t *testing.T) {
 
 func TestCLI_Run_PanicInNestedFunction_ShowsCalleeStatement(t *testing.T) {
 	src := "fn inner(x: Int) -> Int {\n" +
-		"  let v = [\"s\"][0]\n" +
+		"  let v = Map.of(\"k\", \"s\").get(\"k\")\n" +
 		"  x + v\n" +
 		"}\n" +
 		"fn main() {\n" +
@@ -100,7 +100,7 @@ func TestCLI_Run_PanicAfterCallReturns_ShowsCallerStatement(t *testing.T) {
 		"  a\n" +
 		"}\n" +
 		"fn main() {\n" +
-		"  let v = [true][0]\n" +
+		"  let v = Map.of(\"k\", true).get(\"k\")\n" +
 		"  println(helper() + v)\n" +
 		"}\n"
 	path := filepath.Join(t.TempDir(), "after.yr")

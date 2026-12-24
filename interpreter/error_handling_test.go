@@ -27,36 +27,20 @@ func assertErrResult(t *testing.T, v Value, wantKind string) {
 	}
 }
 
-func Test_DivByZero_Int_ReturnsErrResult(t *testing.T) {
-	v := evalOK(t, `10 / 0`)
-	assertErrResult(t, v, "div_by_zero")
+func Test_DivByZero_Int_IsARuntimeError(t *testing.T) {
+	evalPanicExactly(t, "let b = 0\n10 / b", "runtime error: integer division by zero")
 }
 
-func Test_ModByZero_Int_ReturnsErrResult(t *testing.T) {
-	v := evalOK(t, `10 % 0`)
-	assertErrResult(t, v, "div_by_zero")
+func Test_ModByZero_Int_IsARuntimeError(t *testing.T) {
+	evalPanicExactly(t, "let b = 0\n10 % b", "runtime error: integer modulo by zero")
 }
 
-func Test_DivByZero_Float_ReturnsErrResult(t *testing.T) {
-	v := evalOK(t, `1.0 / 0.0`)
-	assertErrResult(t, v, "div_by_zero")
+func Test_DivByZero_Float_IsARuntimeError(t *testing.T) {
+	evalPanicExactly(t, "let b = 0.0\n1.0 / b", "runtime error: float division by zero")
 }
 
-func Test_DivByZero_PropagatesThroughQuestionOp(t *testing.T) {
-	src := `
-fn safe_div(a: Int, b: Int) -> Result[Int, Error] {
-  let x = (a / b)?
-  Ok(x + 1)
-}
-safe_div(10, 0)
-`
-	v := evalOK(t, src)
-	assertErrResult(t, v, "div_by_zero")
-}
-
-func Test_DivByZero_CanBeRecoveredWithCoalesce(t *testing.T) {
-	src := `(10 / 0) ?? 99`
-	assert.Equal(t, int64(99), evalInt(t, src))
+func Test_DivByZero_InsideAFunction_StopsTheProgram(t *testing.T) {
+	evalPanicExactly(t, "fn avg(total: Int, n: Int) -> Int { total / n }\navg(10, 0)", "runtime error: integer division by zero")
 }
 
 func Test_DivByNonZero_StillReturnsInt(t *testing.T) {

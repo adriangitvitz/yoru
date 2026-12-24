@@ -10,9 +10,8 @@ func TestInterp_FloatModulo(t *testing.T) {
 	assert.Equal(t, 1.5, evalFloat(t, `7.5 % 2.0`))
 }
 
-func TestInterp_FloatModuloByZero_IsDivByZeroErr(t *testing.T) {
-	assert.Equal(t, "Result.Err(error: Error { kind: div_by_zero, message: float modulo by zero })",
-		evalOK(t, `7.5 % 0.0`).Inspect())
+func TestInterp_FloatModuloByZero_IsARuntimeError(t *testing.T) {
+	evalPanicExactly(t, "let b = 0.0\n7.5 % b", "runtime error: float modulo by zero")
 }
 
 func TestInterp_FloatLessOrEqual(t *testing.T) {

@@ -39,12 +39,12 @@ func TestInterp_Binary_NilPlusInt_Panics(t *testing.T) {
 }
 
 func TestInterp_Binary_ResultMinusResult_Panics(t *testing.T) {
-	evalPanicExactly(t, `(1 / 0) - (2 / 0)`, "runtime error: cannot apply '-' to Result and Result")
+	evalPanicExactly(t, `parse_int("a") - parse_int("b")`, "runtime error: cannot apply '-' to Result and Result")
 }
 
 func TestInterp_Binary_IntDivByZeroResult_PlusOne_Panics(t *testing.T) {
 	evalPanicExactly(t, `
-let x = 1 / 0
+let x = parse_int("x")
 x + 1
 `, "runtime error: cannot apply '+' to Result and Int")
 }

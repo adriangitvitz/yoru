@@ -99,7 +99,8 @@ type error. Convert explicitly with `float(n)`, `int(x)` or `round(x)`.
 | `to_string(5.0)` | `5.0` | a whole `Float` keeps its `.0` |
 | `int("12abc")` | runtime error | the whole string must be a number |
 | `9223372036854775807 + 1` | runtime error | `integer overflow in '+'` |
-| `1 / 0` | `Result.Err` with kind `div_by_zero` | division by zero is a value, not a crash |
+| `n / 0`, `n % 0` | rejected by `yoru check` | `division by zero` / `modulo by zero` when the divisor is a literal zero |
+| `n / d` with `d == 0` | runtime error | `integer division by zero` (`float division by zero` for Floats); check `d` first |
 
 ## Effects in the signature
 

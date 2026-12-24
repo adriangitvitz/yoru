@@ -1291,6 +1291,16 @@ func (c *Checker) isGlobalCallable(name string) bool {
 	return isFn || knownBuiltins[name]
 }
 
+func isZeroLiteral(e parser.Expression) bool {
+	switch n := e.(type) {
+	case *parser.IntegerLiteral:
+		return n.Value == 0
+	case *parser.FloatLiteral:
+		return n.Value == 0
+	}
+	return false
+}
+
 func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 	if expr.Operator == "<-" {
 		c.checkSendExpression(expr)
@@ -1302,6 +1312,11 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 
 	switch expr.Operator {
 	case "+", "-", "*", "/", "%":
+		if expr.Operator == "/" || expr.Operator == "%" {
+			if isZeroLiteral(expr.Right) {
+				c.addError(map[string]string{"/": "division by zero", "%": "modulo by zero"}[expr.Operator])
+			}
+		}
 		if !c.checkOperands(expr.Operator, expr.Operator, leftType, rightType) {
 			return TypeUnknown
 		}

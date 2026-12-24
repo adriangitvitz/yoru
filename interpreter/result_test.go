@@ -29,8 +29,8 @@ func TestTry_OnOptionNone_ReturnsNone(t *testing.T) {
 }
 
 func TestTry_ErrOutOfNonResultFunction_Panics(t *testing.T) {
-	src := "fn safe_div(a: Int, b: Int) -> Int {\n  let q = (a / b)?\n  q + 1\n}\nsafe_div(1, 0)"
-	evalPanicExactly(t, src, "runtime error: '?' cannot propagate Err out of 'safe_div' (it returns Int): div_by_zero: integer division by zero")
+	src := "fn first(xs: List[Int]) -> Int {\n  let v = xs[0]?\n  v + 1\n}\nfirst([])"
+	evalPanicExactly(t, src, "runtime error: '?' cannot propagate Err out of 'first' (it returns Int): index_out_of_bounds: list index 0 out of range (len 0)")
 }
 
 func TestTry_ErrOutOfMain_Panics(t *testing.T) {

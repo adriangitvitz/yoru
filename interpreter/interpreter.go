@@ -2398,7 +2398,7 @@ func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {
 		return &IntVal{V: checkedMul(l, r)}
 	case "/":
 		if r == 0 {
-			return makeErrResult("div_by_zero", "integer division by zero")
+			panic("runtime error: integer division by zero")
 		}
 		if l == math.MinInt64 && r == -1 {
 			panic(intOverflow("/"))
@@ -2406,7 +2406,7 @@ func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {
 		return &IntVal{V: l / r}
 	case "%":
 		if r == 0 {
-			return makeErrResult("div_by_zero", "integer modulo by zero")
+			panic("runtime error: integer modulo by zero")
 		}
 		return &IntVal{V: l % r}
 	case "<":
@@ -2525,12 +2525,12 @@ func (interp *Interpreter) evalFloatInfix(op string, l, r float64) Value {
 		return &FloatVal{V: l * r}
 	case "/":
 		if r == 0 {
-			return makeErrResult("div_by_zero", "float division by zero")
+			panic("runtime error: float division by zero")
 		}
 		return &FloatVal{V: l / r}
 	case "%":
 		if r == 0 {
-			return makeErrResult("div_by_zero", "float modulo by zero")
+			panic("runtime error: float modulo by zero")
 		}
 		return &FloatVal{V: math.Mod(l, r)}
 	case "<":

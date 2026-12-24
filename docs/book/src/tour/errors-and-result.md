@@ -33,7 +33,6 @@ provider documents its own family):
 
 | Source | Kind |
 |--------|------|
-| Integer divide-by-zero | `div_by_zero` |
 | List / string / bytes index out of range | `index_out_of_bounds` |
 | `actor.ask(...)` timed out | `ask_timeout` |
 | Sending to a stopped actor (mailbox closed) | `actor_stopped` |
@@ -58,25 +57,37 @@ value — so the enclosing function must itself return `Result` or
 `Option`:
 
 ```yoru
-fn safe_div(a: Int, b: Int) -> Result[Int, Error] {
-  let q = (a / b)?     // div_by_zero propagates out as Err
-  Ok(q + 1)
+fn first_plus_one(xs: List[Int]) -> Result[Int, Error] {
+  let v = xs[0]?       // index_out_of_bounds propagates out as Err
+  Ok(v + 1)
 }
 ```
 
 `yoru check` rejects `?` on a `Result` or `Option` inside a function that
 returns something else (`'?' needs 'bad' to return Result or Option, but
 it returns Int`) and at the top level (`'?' used outside a function`).
-Where the checker cannot see the type — integer division, for instance,
-is typed `Int` — the runtime enforces the same rule: an `Err` reaching
-the end of a function that does not return `Result` stops the program
-with `'?' cannot propagate Err out of 'safe_div' (it returns Int):
-div_by_zero: integer division by zero` instead of handing an `Err` to a
-caller that expects an `Int`. A lambda without a declared return type
+Where the checker cannot see the type, the runtime enforces the same
+rule: an `Err` reaching the end of a function that does not return
+`Result` stops the program with `'?' cannot propagate Err out of 'first'
+(it returns Int): index_out_of_bounds: list index 0 out of range (len 0)`
+instead of handing an `Err` to a caller that expects an `Int`. A lambda without a declared return type
 propagates freely.
 
-The `?` operator passes plain (non-`Result`) values through unchanged,
-which is what makes inline arithmetic with `?` ergonomic.
+The `?` operator passes plain (non-`Result`) values through unchanged.
+
+Division is not one of the operations that return a `Result`: `a / b`
+is an `Int`, and a zero divisor stops the program (`integer division by
+zero`), the same way integer overflow does. When a zero divisor is an
+expected input, check it and return the error yourself:
+
+```yoru
+fn safe_div(a: Int, b: Int) -> Result[Int, Error] {
+  if b == 0 {
+    return Err(Error { kind: "div_by_zero", message: "divisor is zero" })
+  }
+  Ok(a / b)
+}
+```
 
 ## The `??` operator
 

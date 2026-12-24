@@ -789,7 +789,12 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       checker (only names, arity and String/Int arguments are checked).
 - [ ] **JSON.get** returns nil for a missing key and for a non-object
       first argument alike.
-- [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
+- [x] **Division by zero is typed as `Int` but evaluates to `Result`.**
+      (closed 2026-12-23: `/` and `%` by zero are a runtime error —
+      `integer division by zero`, `float modulo by zero`, … — like integer
+      overflow, so `a / b` really is an `Int`; `yoru check` rejects a
+      literal zero divisor. Tests `interpreter/error_handling_test.go`,
+      `typechecker/division_test.go`.)
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as
       `Int`, so `let x: Int = 1 / 0` passes `check`, `x` holds a

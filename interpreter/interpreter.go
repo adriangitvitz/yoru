@@ -2785,7 +2785,10 @@ func (interp *Interpreter) evalMatch(expr *parser.MatchExpression) Value {
 			cond := interp.evalExpression(arm.Guard)
 			interp.env = prev
 			b, ok := cond.(*BoolVal)
-			if !ok || !b.V {
+			if !ok {
+				panic(fmt.Sprintf("runtime error: match guard must be Bool, got %s", cond.Type()))
+			}
+			if !b.V {
 				continue
 			}
 			interp.env = NewEnclosedEnvironment(prev)
@@ -2874,6 +2877,10 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 		if decl, ok := interp.enumDecls[ev.TypeName]; ok {
 			for _, variant := range decl.Variants {
 				if variant.Name == ev.Variant {
+					if len(pat.Bindings) > len(variant.Fields) {
+						panic(fmt.Sprintf("runtime error: pattern '%s' binds %d fields but variant '%s.%s' has %d",
+							pat.Value, len(pat.Bindings), ev.TypeName, ev.Variant, len(variant.Fields)))
+					}
 					for i, binding := range pat.Bindings {
 						if i < len(variant.Fields) {
 							fieldName := variant.Fields[i].Name
@@ -3135,8 +3142,10 @@ func bindArguments(fn *FunctionVal, names []string, args []Value) map[string]Val
 
 func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) Value {
 	if ident, ok := expr.Left.(*parser.Identifier); ok {
-		if _, isEnum := interp.enumDecls[ident.Value]; isEnum {
-			return &EnumVal{TypeName: ident.Value, Variant: expr.Field}
+		if decl, isEnum := interp.enumDecls[ident.Value]; isEnum {
+			if _, shadowed := interp.env.Get(ident.Value); !shadowed {
+				return interp.evalEnumConstructionFor(decl, expr.Field, nil)
+			}
 		}
 	}
 
@@ -3912,28 +3921,63 @@ func (interp *Interpreter) evalSuper() Value {
 }
 
 func (interp *Interpreter) evalEnumConstruction(typeName, variant string, callArgs []parser.CallArg) Value {
-	fields := make(map[string]Value)
-
 	decl, ok := interp.enumDecls[typeName]
 	if !ok {
-		return &EnumVal{TypeName: typeName, Variant: variant, Fields: fields}
+		return &EnumVal{TypeName: typeName, Variant: variant, Fields: make(map[string]Value)}
 	}
+	return interp.evalEnumConstructionFor(decl, variant, callArgs)
+}
 
-	for _, v := range decl.Variants {
-		if v.Name == variant {
-			for i, arg := range callArgs {
-				val := interp.evalExpression(arg.Value)
-				if arg.Name != "" {
-					fields[arg.Name] = val
-				} else if i < len(v.Fields) {
-					fields[v.Fields[i].Name] = val
-				}
-			}
+func (interp *Interpreter) evalEnumConstructionFor(decl *parser.EnumDecl, variant string, callArgs []parser.CallArg) Value {
+	var v *parser.EnumVariant
+	for i := range decl.Variants {
+		if decl.Variants[i].Name == variant {
+			v = &decl.Variants[i]
 			break
 		}
 	}
-
-	return &EnumVal{TypeName: typeName, Variant: variant, Fields: fields}
+	if v == nil {
+		panic(fmt.Sprintf("runtime error: enum '%s' has no variant '%s'", decl.Name, variant))
+	}
+	qualified := decl.Name + "." + variant
+	if len(callArgs) > len(v.Fields) {
+		panic(fmt.Sprintf("runtime error: variant '%s' expects %d fields, got %d", qualified, len(v.Fields), len(callArgs)))
+	}
+	fields := make(map[string]Value, len(v.Fields))
+	for i, arg := range callArgs {
+		val := interp.evalExpression(arg.Value)
+		name := arg.Name
+		if name == "" {
+			name = v.Fields[i].Name
+		}
+		fields[name] = val
+	}
+	declared := make(map[string]bool, len(v.Fields))
+	for _, f := range v.Fields {
+		declared[f.Name] = true
+	}
+	for _, arg := range callArgs {
+		if arg.Name != "" && !declared[arg.Name] {
+			panic(fmt.Sprintf("runtime error: variant '%s' has no field '%s'", qualified, arg.Name))
+		}
+	}
+	for _, f := range v.Fields {
+		val, ok := fields[f.Name]
+		if !ok {
+			if f.Default != nil {
+				fields[f.Name] = interp.evalExpression(f.Default)
+				continue
+			}
+			panic(fmt.Sprintf("runtime error: variant '%s' is missing field '%s'", qualified, f.Name))
+		}
+		switch f.TypeExpr {
+		case "Int", "Float", "String", "Bool":
+			if val.Type() != f.TypeExpr {
+				panic(fmt.Sprintf("runtime error: field '%s' of '%s': expected %s, got %s", f.Name, qualified, f.TypeExpr, val.Type()))
+			}
+		}
+	}
+	return &EnumVal{TypeName: decl.Name, Variant: variant, Fields: fields}
 }
 
 func (interp *Interpreter) evalPipeline(name string) Value {

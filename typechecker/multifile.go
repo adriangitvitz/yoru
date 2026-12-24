@@ -46,4 +46,21 @@ func (c *Checker) inheritPrelude(prelude *Checker, allowShadow bool) {
 	for name, fx := range prelude.knownFnEffects {
 		c.knownFnEffects[name] = fx
 	}
+	for name, d := range prelude.objectDecls {
+		c.objectDecls[name] = d
+	}
+	for name, d := range prelude.enumDecls {
+		c.enumDecls[name] = d
+	}
+	for name, d := range prelude.protocols {
+		c.protocols[name] = d
+	}
+	for target, methods := range prelude.implMethods {
+		if c.implMethods[target] == nil {
+			c.implMethods[target] = make(map[string]*parser.FnDecl)
+		}
+		for name, m := range methods {
+			c.implMethods[target][name] = m
+		}
+	}
 }

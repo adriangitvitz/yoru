@@ -105,6 +105,7 @@ type Checker struct {
 	knownEffects map[string]bool
 
 	objectDecls map[string]*parser.ObjectDecl
+	enumDecls   map[string]*parser.EnumDecl
 	implMethods map[string]map[string]*parser.FnDecl
 	protocols   map[string]*parser.ProtocolDecl
 }
@@ -146,6 +147,7 @@ func NewChecker() *Checker {
 		handledEffects:     make(map[string]bool),
 		knownEffects:       defaultKnownEffects(),
 		objectDecls:        make(map[string]*parser.ObjectDecl),
+		enumDecls:          make(map[string]*parser.EnumDecl),
 		implMethods:        make(map[string]map[string]*parser.FnDecl),
 		protocols:          make(map[string]*parser.ProtocolDecl),
 	}
@@ -277,6 +279,7 @@ func (c *Checker) collectEnumDecl(decl *parser.EnumDecl) {
 		return
 	}
 	c.globalTypes[decl.Name] = &EnumType{Name: decl.Name, Variants: make(map[string][]Type)}
+	c.enumDecls[decl.Name] = decl
 }
 
 func (c *Checker) collectFnDecl(decl *parser.FnDecl) {
@@ -1054,7 +1057,9 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 
 	switch expr.Operator {
 	case "+", "-", "*", "/", "%":
-		c.checkOperands(expr.Operator, expr.Operator, leftType, rightType)
+		if !c.checkOperands(expr.Operator, expr.Operator, leftType, rightType) {
+			return TypeUnknown
+		}
 		if leftType != nil && leftType != TypeVoid {
 			return leftType
 		}
@@ -1121,18 +1126,19 @@ func firstTypeArg(args string) string {
 	return strings.TrimSpace(args)
 }
 
-func (c *Checker) checkOperands(shown, op string, left, right Type) {
+func (c *Checker) checkOperands(shown, op string, left, right Type) bool {
 	if !isConcrete(left) || !isConcrete(right) {
-		return
+		return true
 	}
 	if (op == "==" || op == "!=") && (left == TypeNil || right == TypeNil) {
-		return
+		return true
 	}
 	if sameType(left, right) && operatorAccepts(op, left) {
-		return
+		return true
 	}
 	c.addError(fmt.Sprintf("operator '%s' cannot be applied to %s and %s",
 		shown, left.TypeName(), right.TypeName()))
+	return false
 }
 
 func isConcrete(t Type) bool {
@@ -1287,6 +1293,9 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		c.recordEffect(ns.Name)
 		return TypeUnknown
 	}
+	if decl := c.enumDeclFor(fa.Left); decl != nil {
+		return c.checkVariantConstruction(decl, fa.Field, args, argTypes)
+	}
 	obj, ok := leftType.(*ObjectType)
 	if !ok {
 		return TypeUnknown
@@ -1404,7 +1413,80 @@ func (c *Checker) checkImplDecl(decl *parser.ImplDecl) {
 	}
 }
 
+func (c *Checker) enumDeclFor(e parser.Expression) *parser.EnumDecl {
+	ident, ok := e.(*parser.Identifier)
+	if !ok {
+		return nil
+	}
+	if _, shadowed := c.scope.lookup(ident.Value); shadowed {
+		return nil
+	}
+	return c.enumDecls[ident.Value]
+}
+
+func (c *Checker) variantOf(decl *parser.EnumDecl, name string) *parser.EnumVariant {
+	for i := range decl.Variants {
+		if decl.Variants[i].Name == name {
+			return &decl.Variants[i]
+		}
+	}
+	return nil
+}
+
+func (c *Checker) checkVariantConstruction(decl *parser.EnumDecl, variant string, args []parser.CallArg, argTypes []Type) Type {
+	enumType := c.globalTypes[decl.Name]
+	v := c.variantOf(decl, variant)
+	if v == nil {
+		c.addError(fmt.Sprintf("enum '%s' has no variant '%s'", decl.Name, variant))
+		return enumType
+	}
+	qualified := decl.Name + "." + variant
+	if len(args) > len(v.Fields) {
+		c.addError(fmt.Sprintf("variant '%s' expects %d fields, got %d", qualified, len(v.Fields), len(args)))
+		return enumType
+	}
+	declared := make(map[string]int, len(v.Fields))
+	for i, f := range v.Fields {
+		declared[f.Name] = i
+	}
+	given := make(map[string]Type, len(args))
+	for _, a := range args {
+		if _, ok := declared[a.Name]; a.Name != "" && !ok {
+			c.addError(fmt.Sprintf("variant '%s' has no field '%s'", qualified, a.Name))
+			return enumType
+		}
+	}
+	for i, a := range args {
+		name := a.Name
+		if name == "" {
+			name = v.Fields[i].Name
+		}
+		var t Type = TypeUnknown
+		if i < len(argTypes) && argTypes[i] != nil {
+			t = argTypes[i]
+		}
+		given[name] = t
+	}
+	for _, f := range v.Fields {
+		got, ok := given[f.Name]
+		if !ok {
+			if f.Default == nil {
+				c.addError(fmt.Sprintf("variant '%s' is missing field '%s'", qualified, f.Name))
+			}
+			continue
+		}
+		want := c.resolveType(f.TypeExpr)
+		if want != nil && isConcrete(want) && isConcrete(got) && !fieldAccepts(want, got) {
+			c.addError(fmt.Sprintf("field '%s' of '%s': expected %s, got %s", f.Name, qualified, want.TypeName(), got.TypeName()))
+		}
+	}
+	return enumType
+}
+
 func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
+	if decl := c.enumDeclFor(expr.Left); decl != nil {
+		return c.checkVariantConstruction(decl, expr.Field, nil, nil)
+	}
 	leftType := c.inferExprType(expr.Left)
 	if leftType == nil || leftType == TypeVoid {
 		if ident, ok := expr.Left.(*parser.Identifier); ok && len(ident.Value) > 0 && ident.Value[0] >= 'A' && ident.Value[0] <= 'Z' {
@@ -1637,43 +1719,228 @@ func (c *Checker) checkIf(expr *parser.IfExpression) Type {
 	return consType
 }
 
-func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
-	c.inferExprType(expr.Subject)
+type variantSet struct {
+	name   string
+	order  []string
+	fields map[string][]Type
+}
 
-	var resultType Type
+func (c *Checker) variantSetFor(t Type) *variantSet {
+	if et, ok := t.(*EnumType); ok {
+		decl, known := c.enumDecls[et.Name]
+		if !known {
+			return nil
+		}
+		vs := &variantSet{name: decl.Name, fields: map[string][]Type{}}
+		for _, v := range decl.Variants {
+			vs.order = append(vs.order, v.Name)
+			types := make([]Type, len(v.Fields))
+			for i, f := range v.Fields {
+				types[i] = c.resolveType(f.TypeExpr)
+				if types[i] == nil {
+					types[i] = TypeUnknown
+				}
+			}
+			vs.fields[v.Name] = types
+		}
+		return vs
+	}
+	name := ""
+	switch tt := t.(type) {
+	case *BuiltinType:
+		name = tt.Name
+	case *GenericType:
+		name = tt.TypeName()
+	default:
+		return nil
+	}
+	args := func(prefix string) []Type {
+		inner := strings.TrimSuffix(strings.TrimPrefix(name, prefix), "]")
+		var out []Type
+		for _, part := range splitTopLevel(inner) {
+			rt := c.resolveType(part)
+			if rt == nil {
+				rt = TypeUnknown
+			}
+			out = append(out, rt)
+		}
+		return out
+	}
+	switch {
+	case strings.HasPrefix(name, "Result[") && strings.HasSuffix(name, "]"):
+		a := args("Result[")
+		okT, errT := Type(TypeUnknown), Type(TypeUnknown)
+		if len(a) > 0 {
+			okT = a[0]
+		}
+		if len(a) > 1 {
+			errT = a[1]
+		}
+		return &variantSet{name: "Result", order: []string{"Ok", "Err"}, fields: map[string][]Type{"Ok": {okT}, "Err": {errT}}}
+	case strings.HasPrefix(name, "Option[") && strings.HasSuffix(name, "]"):
+		a := args("Option[")
+		someT := Type(TypeUnknown)
+		if len(a) > 0 {
+			someT = a[0]
+		}
+		return &variantSet{name: "Option", order: []string{"Some", "None"}, fields: map[string][]Type{"Some": {someT}, "None": {}}}
+	}
+	return nil
+}
+
+func splitTopLevel(s string) []string {
+	var parts []string
+	depth, start := 0, 0
+	for i, r := range s {
+		switch r {
+		case '[':
+			depth++
+		case ']':
+			depth--
+		case ',':
+			if depth == 0 {
+				parts = append(parts, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	return append(parts, strings.TrimSpace(s[start:]))
+}
+
+func isBindingName(name string) bool {
+	return name != "" && name[0] >= 'a' && name[0] <= 'z' && name != "true" && name != "false"
+}
+
+func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
+	subject := c.inferExprType(expr.Subject)
+	vs := c.variantSetFor(subject)
+
+	covered := map[string]bool{}
+	catchAll := false
+	var armTypes []Type
 	for _, arm := range expr.Arms {
 		c.pushScope()
-		for _, name := range arm.Pattern.Bindings {
-			c.scope.define(name, &Binding{Type: TypeUnknown, Capability: "ref"})
+		pat := arm.Pattern
+		variant := pat.Value
+		if i := strings.LastIndex(variant, "."); i >= 0 {
+			variant = variant[i+1:]
 		}
-		if arm.Pattern.Kind == "object_destructure" {
-			for _, of := range arm.Pattern.ObjectFields {
-				if of.Subpattern == nil {
-					c.scope.define(of.Field, &Binding{Type: TypeUnknown, Capability: "ref"})
-				} else if of.Subpattern.Kind == "identifier" && of.Subpattern.Value != "" {
-					first := of.Subpattern.Value[0]
-					if first >= 'a' && first <= 'z' && of.Subpattern.Value != "_" {
-						c.scope.define(of.Subpattern.Value, &Binding{Type: TypeUnknown, Capability: "ref"})
+		unguarded := arm.Guard == nil
+		switch pat.Kind {
+		case "wildcard":
+			catchAll = catchAll || unguarded
+		case "identifier":
+			if isBindingName(pat.Value) {
+				c.scope.define(pat.Value, &Binding{Type: orUnknown(subject), Capability: "ref"})
+				catchAll = catchAll || unguarded
+			} else if vs != nil && isUppercase(variant) {
+				if _, ok := vs.fields[variant]; !ok {
+					c.addError(fmt.Sprintf("%s has no variant '%s'", vs.name, variant))
+				} else if unguarded {
+					covered[variant] = true
+				}
+			}
+		case "destructure":
+			var fieldTypes []Type
+			if vs != nil {
+				ft, ok := vs.fields[variant]
+				if !ok {
+					c.addError(fmt.Sprintf("%s has no variant '%s'", vs.name, variant))
+				} else if len(pat.Bindings) > len(ft) {
+					c.addError(fmt.Sprintf("pattern '%s' binds %d fields but variant '%s.%s' has %d", pat.Value, len(pat.Bindings), vs.name, variant, len(ft)))
+				} else {
+					fieldTypes = ft
+					if unguarded {
+						covered[variant] = true
 					}
 				}
 			}
-		}
-		if arm.Pattern.Kind == "identifier" && arm.Pattern.Value != "" {
-			first := arm.Pattern.Value[0]
-			if first >= 'a' && first <= 'z' && arm.Pattern.Value != "true" && arm.Pattern.Value != "false" {
-				c.scope.define(arm.Pattern.Value, &Binding{Type: TypeUnknown, Capability: "ref"})
+			for i, name := range pat.Bindings {
+				var t Type = TypeUnknown
+				if i < len(fieldTypes) {
+					t = fieldTypes[i]
+				}
+				c.scope.define(name, &Binding{Type: t, Capability: "ref"})
+			}
+		case "object_destructure":
+			_, declared := c.objectDecls[pat.Value]
+			for _, of := range pat.ObjectFields {
+				var ft Type = TypeUnknown
+				if declared {
+					t, found := c.lookupField(pat.Value, of.Field, map[string]bool{})
+					if !found {
+						c.addError(fmt.Sprintf("%s has no field '%s'", pat.Value, of.Field))
+					} else {
+						ft = t
+					}
+				}
+				if of.Subpattern == nil {
+					c.scope.define(of.Field, &Binding{Type: ft, Capability: "ref"})
+				} else if of.Subpattern.Kind == "identifier" && isBindingName(of.Subpattern.Value) {
+					c.scope.define(of.Subpattern.Value, &Binding{Type: ft, Capability: "ref"})
+				}
 			}
 		}
 		if arm.Guard != nil {
-			c.inferExprType(arm.Guard)
+			gt := c.inferExprType(arm.Guard)
+			if isConcrete(gt) && gt != TypeBool {
+				c.addError(fmt.Sprintf("match guard must be Bool, got %s", gt.TypeName()))
+			}
 		}
-		armType := c.inferExprType(arm.Body)
+		armTypes = append(armTypes, c.inferExprType(arm.Body))
 		c.popScope()
-		if resultType == nil && armType != nil {
-			resultType = armType
+	}
+
+	if vs != nil && !catchAll {
+		var missing []string
+		for _, v := range vs.order {
+			if !covered[v] {
+				missing = append(missing, v)
+			}
+		}
+		if len(missing) > 0 {
+			c.addError(fmt.Sprintf("non-exhaustive match on %s: missing %s", vs.name, strings.Join(missing, ", ")))
 		}
 	}
-	return resultType
+	return c.unifyArmTypes(armTypes)
+}
+
+func orUnknown(t Type) Type {
+	if t == nil || t == TypeVoid {
+		return TypeUnknown
+	}
+	return t
+}
+
+func (c *Checker) unifyArmTypes(types []Type) Type {
+	var result Type
+	sawUnknown, sawVoid, sawNil := false, false, false
+	for _, t := range types {
+		switch {
+		case t == nil || t == TypeVoid:
+			sawVoid = true
+		case t == TypeNil:
+			sawNil = true
+		case !isConcrete(t):
+			sawUnknown = true
+		case result == nil:
+			result = t
+		case !sameType(result, t):
+			c.addError(fmt.Sprintf("match arms have different types: %s and %s", result.TypeName(), t.TypeName()))
+			return TypeUnknown
+		}
+	}
+	switch {
+	case sawVoid:
+		return TypeVoid
+	case sawUnknown || (sawNil && result != nil):
+		return TypeUnknown
+	case result != nil:
+		return result
+	case sawNil:
+		return TypeNil
+	}
+	return TypeUnknown
 }
 
 func (c *Checker) checkObjectLiteral(expr *parser.ObjectLiteral) Type {

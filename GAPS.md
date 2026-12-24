@@ -652,6 +652,14 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       bare "stopped before replying". All loud now, field assignment is
       value semantics on `mut`. Tests `interpreter/objects_test.go`,
       `typechecker/objects_test.go`.
+- [x] **Enums and match: promised exhaustiveness never checked.** (found
+      and fixed 2026-12-23) The book said a
+      forgotten variant is a compile error; nothing checked it, so the
+      program panicked at run time. Constructions accepted unknown
+      variants, unknown/missing/wrongly typed fields; a typo'd variant
+      pattern silently never matched; pattern bindings were untyped; a
+      non-Bool guard counted as false; arm types were never compared.
+      Tests `interpreter/enums_test.go`, `typechecker/enums_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

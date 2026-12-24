@@ -19,9 +19,9 @@ fn main() {
   for _ in range(10) {
     c <- Increment
   }
-  let count = c.ask(GetCount)?
+  let count = c.ask(GetCount) ?? -1
   println("Count: " + to_string(count))
   c <- Reset
-  let after = c.ask(GetCount)?
+  let after = c.ask(GetCount) ?? -1
   println("After reset: " + to_string(after))
 }

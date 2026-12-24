@@ -119,7 +119,10 @@ func (a *Actor) evalReceive(rb *parser.ReceiveBlock, args map[string]Value) Valu
 
 	result := child.evalBlock(rb.Body)
 	if rs, ok := result.(*ReturnSignal); ok {
-		return rs.Value
+		result = rs.Value
+	}
+	if rb.ReturnType == "" {
+		return &NilVal{}
 	}
 	return result
 }

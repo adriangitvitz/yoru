@@ -494,7 +494,7 @@ fn main() {
 	let u = User { id: "1", name: "Alice" }
 	let msg = greet(u)
 	let g = spawn Greeter()
-	g <- SetGreeting
+	g <- SetGreeting(g: msg)
 }
 `)
 }

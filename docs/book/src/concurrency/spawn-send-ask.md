@@ -38,9 +38,9 @@ match e.ask(Say(msg: "hello")) {
 }
 
 // or, inside a function returning Result, just propagate:
-fn echo(e, msg: String) -> String {
+fn echo(e: Echo, msg: String) -> Result[String, Error] {
   let reply = e.ask(Say(msg: msg))?
-  reply
+  Ok(reply)
 }
 ```
 

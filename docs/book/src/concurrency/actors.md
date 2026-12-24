@@ -41,9 +41,23 @@ let c = spawn Counter()
 c <- Increment             // fire-and-forget
 c <- Add(n: 5)
 
-let n = c.ask(GetCount)?   // blocking ask + propagate timeout via ?
-println(to_string(n))      // 6
+let n = c.ask(GetCount) ?? 0   // blocking ask; 0 if it fails
+println(to_string(n))          // 6
 ```
+
+Messages are checked against the actor's `receive` blocks, both by
+`yoru check` and at run time:
+
+| Mistake | Error |
+| --- | --- |
+| a message the actor does not receive | `actor Counter has no receive 'Nope'` |
+| a wrong number of arguments | `message 'Add' expects 1 argument, got 2` |
+| a missing argument (`c <- Add`) | `message 'Add' is missing argument 'n'` |
+| an argument of the wrong type | `argument 'n' of message 'Add': expected Int, got String` |
+
+Arguments can be named (`Add(n: 5)`) or positional (`Add(5)`). When the
+target's type is unknown to the checker (a parameter typed `Actor`), it
+still reports a message no actor declares (`undefined message 'Nope'`).
 
 | Op | Direction | Blocking? | Return |
 |----|-----------|-----------|--------|
@@ -53,10 +67,10 @@ println(to_string(n))      // 6
 `.ask` returns a symmetric `Result`. Three idiomatic ways to consume it:
 
 ```yoru,ignore
-// 1. `?` propagates the timeout up — clean inside any function returning Result.
-fn current(c) -> Int {
+// 1. `?` propagates the failure up — inside a function returning Result.
+fn current(c: Counter) -> Result[Int, Error] {
   let n = c.ask(GetCount)?
-  n
+  Ok(n)
 }
 
 // 2. `??` supplies a fallback at the call site.
@@ -71,7 +85,13 @@ match c.ask(GetCount) {
 
 If the actor's `receive` body itself returns a `Result`, `.ask` passes
 it through without double-wrapping — so `actor.ask(M)` is always the
-same `Result` shape callers expect.
+same `Result` shape callers expect. The checker types `c.ask(GetCount)`
+as `Result[Int, Error]` from the receive's `-> Int`, so `?` and `??`
+give an `Int`. Asking a receive that declares no reply type waits for
+the message to be processed and returns `Ok(nil)`.
+
+`?` cannot be used at the top level of a script or in `main()` (which
+returns nothing); use `??` or `match` there.
 
 ## The Isolated Turn Principle
 

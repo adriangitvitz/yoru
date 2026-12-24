@@ -43,13 +43,13 @@ fn main() {
 
   mut done = 0
   for _ in range(100) {
-    done = collector.ask(IsDone)
+    done = collector.ask(IsDone) ?? 0
     if done == 1 {
     }
   }
 
-  let total = collector.ask(GetTotal)
-  let count = collector.ask(GetCount)
+  let total = collector.ask(GetTotal) ?? 0
+  let count = collector.ask(GetCount) ?? 0
   println("Processed " + to_string(count) + " jobs")
   println("Sum of squares: " + to_string(total))
 }

@@ -362,9 +362,20 @@ func (c *Checker) collectActorDecl(decl *parser.ActorDecl) {
 		rt := &ReceiveType{
 			Params:     make(map[string]Type),
 			ReturnType: c.resolveType(rb.ReturnType),
+			Signature:  &FnType{Name: rb.MessageType, Kind: "message"},
+			ReplyType:  rb.ReturnType,
 		}
 		for _, p := range rb.Params {
-			rt.Params[p.Name] = c.resolveType(p.TypeExpr)
+			pt := c.resolveType(p.TypeExpr)
+			rt.Params[p.Name] = pt
+			if pt == nil {
+				pt = TypeUnknown
+			}
+			rt.Signature.Params = append(rt.Signature.Params, pt)
+			rt.Signature.ParamNames = append(rt.Signature.ParamNames, p.Name)
+			if p.Default == nil {
+				rt.Signature.Required++
+			}
 		}
 		actor.Receives[rb.MessageType] = rt
 		c.messages[rb.MessageType] = true
@@ -1327,8 +1338,12 @@ func (c *Checker) inferCall(expr *parser.CallExpression) Type {
 }
 
 func (c *Checker) checkCallArgs(name string, ft *FnType, args []parser.CallArg, argTypes []Type) {
+	who, of := "function '"+name+"'", "'"+name+"'"
+	if ft.Kind == "message" {
+		who, of = "message '"+name+"'", "message '"+name+"'"
+	}
 	if len(args) > len(ft.ParamNames) || (len(args) < ft.Required && !hasNamedArg(args)) {
-		c.addError(fmt.Sprintf("function '%s' expects %s, got %d", name, arityText(ft), len(args)))
+		c.addError(fmt.Sprintf("%s expects %s, got %d", who, arityText(ft), len(args)))
 		return
 	}
 	supplied := make(map[string]bool, len(args))
@@ -1337,7 +1352,7 @@ func (c *Checker) checkCallArgs(name string, ft *FnType, args []parser.CallArg, 
 		if arg.Name != "" {
 			idx = slices.Index(ft.ParamNames, arg.Name)
 			if idx < 0 {
-				c.addError(fmt.Sprintf("function '%s' has no parameter '%s'", name, arg.Name))
+				c.addError(fmt.Sprintf("%s has no parameter '%s'", who, arg.Name))
 				continue
 			}
 			label = "'" + arg.Name + "'"
@@ -1350,18 +1365,18 @@ func (c *Checker) checkCallArgs(name string, ft *FnType, args []parser.CallArg, 
 			_, isEnum := got.(*EnumType)
 			_, gotProto := got.(*ProtocolType)
 			if (isObj || isEnum) && !gotProto && !c.implements(got, pt.Name, map[string]bool{}) {
-				c.addError(fmt.Sprintf("argument %s of '%s': %s does not implement %s", label, name, got.TypeName(), pt.Name))
+				c.addError(fmt.Sprintf("argument %s of %s: %s does not implement %s", label, of, got.TypeName(), pt.Name))
 			}
 			continue
 		}
 		if isConcrete(want) && isConcrete(argTypes[i]) && !sameType(want, argTypes[i]) {
-			c.addError(fmt.Sprintf("argument %s of '%s': expected %s, got %s",
-				label, name, want.TypeName(), argTypes[i].TypeName()))
+			c.addError(fmt.Sprintf("argument %s of %s: expected %s, got %s",
+				label, of, want.TypeName(), argTypes[i].TypeName()))
 		}
 	}
 	for i := 0; i < ft.Required; i++ {
 		if !supplied[ft.ParamNames[i]] && hasNamedArg(args) {
-			c.addError(fmt.Sprintf("function '%s' is missing argument '%s'", name, ft.ParamNames[i]))
+			c.addError(fmt.Sprintf("%s is missing argument '%s'", who, ft.ParamNames[i]))
 		}
 	}
 }
@@ -1439,6 +1454,9 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 			return TypeUnknown
 		}
 		return c.checkMethodInvocation(m, typeName, fa.Field, args, argTypes)
+	}
+	if fa.Field == "ask" && len(args) == 1 && c.actorFor(leftType) != nil {
+		return c.checkActorMessage(leftType, args[0].Value)
 	}
 	if c.reportFieldOnValueWithoutFields(leftType, fa.Field) {
 		return TypeUnknown
@@ -2546,12 +2564,99 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %ss", n, word)
 }
 
+func (c *Checker) actorFor(t Type) *ActorType {
+	switch at := t.(type) {
+	case *TagType:
+		return c.globalActors[at.ActorName]
+	case *ActorType:
+		return at
+	}
+	return nil
+}
+
+func (c *Checker) checkActorMessage(target Type, msgExpr parser.Expression) Type {
+	var name string
+	var args []parser.CallArg
+	bare := false
+	switch m := msgExpr.(type) {
+	case *parser.Identifier:
+		if _, local := c.scope.lookup(m.Value); local || !isUppercase(m.Value) {
+			c.inferExprType(m)
+			return TypeUnknown
+		}
+		name, bare = m.Value, true
+	case *parser.CallExpression:
+		ident, ok := m.Function.(*parser.Identifier)
+		if !ok || !isUppercase(ident.Value) {
+			return c.inferExprType(m)
+		}
+		if _, local := c.scope.lookup(ident.Value); local {
+			return c.inferExprType(m)
+		}
+		if _, fn := c.globalFns[ident.Value]; fn {
+			return c.inferExprType(m)
+		}
+		name, args = ident.Value, m.Args
+	default:
+		c.inferExprType(msgExpr)
+		return TypeUnknown
+	}
+	argTypes := make([]Type, len(args))
+	for i, a := range args {
+		argTypes[i] = c.inferExprType(a.Value)
+	}
+	var rt *ReceiveType
+	if actor := c.actorFor(target); actor != nil {
+		rt = actor.Receives[name]
+		if rt == nil {
+			c.addError(fmt.Sprintf("actor %s has no receive '%s'", actor.Name, name))
+			return TypeUnknown
+		}
+	} else {
+		if !c.messages[name] {
+			c.addError(fmt.Sprintf("undefined message '%s'", name))
+			return TypeUnknown
+		}
+		var found []*ReceiveType
+		for _, a := range c.globalActors {
+			if r, ok := a.Receives[name]; ok {
+				found = append(found, r)
+			}
+		}
+		if len(found) != 1 {
+			return TypeUnknown
+		}
+		rt = found[0]
+	}
+	if bare {
+		if rt.Signature.Required > 0 {
+			c.addError(fmt.Sprintf("message '%s' is missing argument '%s'", name, rt.Signature.ParamNames[0]))
+		}
+	} else {
+		c.checkCallArgs(name, rt.Signature, args, argTypes)
+	}
+	switch {
+	case rt.ReplyType == "":
+		return TypeUnknown
+	case strings.HasPrefix(rt.ReplyType, "Result"):
+		if t := c.resolveType(rt.ReplyType); t != nil {
+			return t
+		}
+		return TypeUnknown
+	}
+	if t := c.resolveType(fmt.Sprintf("Result[%s, Error]", rt.ReplyType)); t != nil {
+		return t
+	}
+	return TypeUnknown
+}
+
 func (c *Checker) checkSendExpression(expr *parser.InfixExpression) {
-	c.inferExprType(expr.Left)
+	target := c.inferExprType(expr.Left)
 
 	if ident, ok := expr.Right.(*parser.Identifier); ok {
 		b, found := c.scope.lookup(ident.Value)
 		if !found {
+			c.checkActorMessage(target, expr.Right)
 			return
 		}
 		if b.Capability == "iso" {
@@ -2568,7 +2673,7 @@ func (c *Checker) checkSendExpression(expr *parser.InfixExpression) {
 		}
 		return
 	}
-	c.inferExprType(expr.Right)
+	c.checkActorMessage(target, expr.Right)
 }
 
 func (c *Checker) recordEffect(effect string) {

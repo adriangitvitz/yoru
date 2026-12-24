@@ -703,6 +703,15 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       call later failed as `cannot call a value of type Nil`. Tests
       `typechecker/custom_effects_test.go`,
       `interpreter/custom_effects_test.go`.
+- [x] **Actor messages: unchecked and silently dropped.** (found and
+      fixed 2026-12-23) `c <- Nope` was dropped
+      and `c.ask(Nope)` returned `Ok(nil)`; `c <- Add(5)` bound the value
+      to an empty name so the receive saw no `n`; wrong argument types
+      crashed inside the actor; `.ask` was untyped, so
+      `benchmarks/expressiveness/worker_pool/pool.yr` compared a Result
+      with 1 forever and printed `Processed Result.Ok(value: 10) jobs`.
+      Tests `interpreter/actor_messages_test.go`,
+      `typechecker/actor_messages_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

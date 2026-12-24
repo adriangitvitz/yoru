@@ -2556,27 +2556,71 @@ func (interp *Interpreter) evalSend(expr *parser.InfixExpression) Value {
 		return &NilVal{}
 	}
 
-	msg := ActorMessage{Args: make(map[string]Value)}
+	msg := interp.buildActorMessage(ref, expr.Right)
+	ref.Mailbox <- msg
+	return &NilVal{}
+}
 
-	switch r := expr.Right.(type) {
+func (interp *Interpreter) buildActorMessage(ref *ActorRef, msgExpr parser.Expression) ActorMessage {
+	msg := ActorMessage{Args: make(map[string]Value)}
+	var callArgs []parser.CallArg
+	switch r := msgExpr.(type) {
 	case *parser.Identifier:
 		msg.Method = r.Value
 	case *parser.CallExpression:
 		if ident, ok := r.Function.(*parser.Identifier); ok {
 			msg.Method = ident.Value
 		}
-		for _, arg := range r.Args {
-			val := interp.evalExpression(arg.Value)
-			if arg.Name != "" {
-				msg.Args[arg.Name] = val
-			} else {
-				msg.Args[arg.Name] = val
-			}
+		callArgs = r.Args
+	}
+	decl, isActor := interp.actorDecls[ref.Name]
+	if !isActor {
+		for _, arg := range callArgs {
+			msg.Args[arg.Name] = interp.evalExpression(arg.Value)
+		}
+		return msg
+	}
+	var rb *parser.ReceiveBlock
+	for i := range decl.Receives {
+		if decl.Receives[i].MessageType == msg.Method {
+			rb = &decl.Receives[i]
+			break
 		}
 	}
-
-	ref.Mailbox <- msg
-	return &NilVal{}
+	if rb == nil {
+		panic(fmt.Sprintf("runtime error: actor %s has no receive '%s'", decl.Name, msg.Method))
+	}
+	if len(callArgs) > len(rb.Params) {
+		panic(fmt.Sprintf("runtime error: message '%s' expects %s, got %d", msg.Method, fmt.Sprintf("%d %s", len(rb.Params), plural(len(rb.Params), "argument", "arguments")), len(callArgs)))
+	}
+	for i, arg := range callArgs {
+		name := arg.Name
+		if name == "" {
+			name = rb.Params[i].Name
+		}
+		idx := slices.IndexFunc(rb.Params, func(p parser.Param) bool { return p.Name == name })
+		if idx < 0 {
+			panic(fmt.Sprintf("runtime error: message '%s' has no parameter '%s'", msg.Method, name))
+		}
+		v := interp.evalExpression(arg.Value)
+		switch want := rb.Params[idx].TypeExpr; want {
+		case "Int", "Float", "String", "Bool":
+			if v.Type() != want {
+				panic(fmt.Sprintf("runtime error: argument '%s' of message '%s': expected %s, got %s", name, msg.Method, want, v.Type()))
+			}
+		}
+		msg.Args[name] = v
+	}
+	for _, p := range rb.Params {
+		if _, ok := msg.Args[p.Name]; ok {
+			continue
+		}
+		if p.Default == nil {
+			panic(fmt.Sprintf("runtime error: message '%s' is missing argument '%s'", msg.Method, p.Name))
+		}
+		msg.Args[p.Name] = interp.evalExpression(p.Default)
+	}
+	return msg
 }
 
 func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Value {
@@ -3656,28 +3700,11 @@ func (interp *Interpreter) resolveFieldOnDelegate(obj *ObjectVal, field string, 
 }
 
 func (interp *Interpreter) evalActorAskFromAST(ref *ActorRef, callArgs []parser.CallArg) Value {
-	msg := ActorMessage{
-		Args:    make(map[string]Value),
-		ReplyCh: make(chan Value, 1),
-	}
-
+	msg := ActorMessage{Args: make(map[string]Value)}
 	if len(callArgs) > 0 {
-		argExpr := callArgs[0].Value
-		switch a := argExpr.(type) {
-		case *parser.Identifier:
-			msg.Method = a.Value
-		case *parser.CallExpression:
-			if ident, ok := a.Function.(*parser.Identifier); ok {
-				msg.Method = ident.Value
-			}
-			for _, arg := range a.Args {
-				val := interp.evalExpression(arg.Value)
-				if arg.Name != "" {
-					msg.Args[arg.Name] = val
-				}
-			}
-		}
+		msg = interp.buildActorMessage(ref, callArgs[0].Value)
 	}
+	msg.ReplyCh = make(chan Value, 1)
 
 	if sendErr := safeMailboxSend(ref.Mailbox, msg); sendErr != nil {
 		return makeErrResult("actor_stopped", "actor mailbox is closed")

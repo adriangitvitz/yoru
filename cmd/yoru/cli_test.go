@@ -273,7 +273,7 @@ fn main() {
 	c <- Increment
 	c <- Increment
 	c <- Increment
-	let n = c.ask(GetCount)?
+	let n = c.ask(GetCount) ?? -1
 	println(to_string(n))
 }
 `)

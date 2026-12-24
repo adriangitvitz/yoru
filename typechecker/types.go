@@ -33,6 +33,7 @@ type FnType struct {
 	Required   int
 	ReturnType Type
 	Effects    []string
+	Kind       string
 }
 
 func (f *FnType) TypeName() string { return "Function" }
@@ -48,6 +49,8 @@ func (a *ActorType) TypeName() string { return a.Name }
 type ReceiveType struct {
 	Params     map[string]Type
 	ReturnType Type
+	Signature  *FnType
+	ReplyType  string
 }
 
 type ListType struct {

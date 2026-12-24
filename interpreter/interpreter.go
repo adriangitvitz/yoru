@@ -1909,7 +1909,7 @@ func (interp *Interpreter) enterConstructFrame(kind, name string, declared []str
 }
 
 func (interp *Interpreter) CallGovernedHandler(fn *FunctionVal, args map[string]Value, service string, declared []string) (Value, error) {
-	child := interp.cloneForChild(NewEnclosedEnvironment(fn.Env))
+	child := interp.cloneForChild(newCallEnv(fn))
 	child.registerBuiltins()
 	defer child.enterConstructFrame("service", service, declared)()
 
@@ -1970,7 +1970,7 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 		bound := bindArguments(f, make([]string, len(args)), args)
 		callerLine, callerCol := interp.curPosition()
 		prev := interp.env
-		interp.env = NewEnclosedEnvironment(f.Env)
+		interp.env = newCallEnv(f)
 		if f.Self != nil {
 			interp.env.SetImmutable("self", f.Self)
 		}
@@ -2607,6 +2607,8 @@ func (interp *Interpreter) updatePlace(target parser.Expression, compute func(Va
 		switch interp.env.Assign(t.Value, compute(cur)) {
 		case assignImmutable:
 			panic(fmt.Sprintf("runtime error: cannot assign to immutable binding '%s'", t.Value))
+		case assignCaptured:
+			panic(fmt.Sprintf("runtime error: cannot assign to captured binding '%s' inside a closure", t.Value))
 		case assignUndefined:
 			panic(fmt.Sprintf("runtime error: undefined variable '%s'", t.Value))
 		}
@@ -3054,7 +3056,7 @@ func BuiltinNames() []string {
 }
 
 func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallArg, args []Value) Value {
-	fnEnv := NewEnclosedEnvironment(fn.Env)
+	fnEnv := newCallEnv(fn)
 
 	if fn.Self != nil {
 		fnEnv.SetImmutable("self", fn.Self)
@@ -4148,7 +4150,7 @@ func (interp *Interpreter) applyTransform(items []Value, txFn Value) []Value {
 func (interp *Interpreter) callTransformFn(fn Value, arg Value) Value {
 	switch f := fn.(type) {
 	case *FunctionVal:
-		child := interp.inheritingChild(NewEnclosedEnvironment(f.Env))
+		child := interp.inheritingChild(newCallEnv(f))
 		if len(f.Params) > 0 {
 			child.env.Set(f.Params[0].Name, arg)
 		}
@@ -4856,7 +4858,7 @@ func (interp *Interpreter) Env() *Environment {
 }
 
 func (interp *Interpreter) CallFunctionWithValues(fn *FunctionVal, args map[string]Value) (Value, error) {
-	child := interp.cloneForChild(NewEnclosedEnvironment(fn.Env))
+	child := interp.cloneForChild(newCallEnv(fn))
 	child.registerBuiltins()
 
 	for _, param := range fn.Params {

@@ -104,13 +104,14 @@ type Checker struct {
 
 	knownEffects map[string]bool
 
-	objectDecls map[string]*parser.ObjectDecl
-	enumDecls   map[string]*parser.EnumDecl
-	loopDepth   int
-	fnCtx       *fnContext
-	messages    map[string]bool
-	implMethods map[string]map[string]*parser.FnDecl
-	protocols   map[string]*parser.ProtocolDecl
+	objectDecls  map[string]*parser.ObjectDecl
+	enumDecls    map[string]*parser.EnumDecl
+	loopDepth    int
+	fnCtx        *fnContext
+	messages     map[string]bool
+	closureScope *Scope
+	implMethods  map[string]map[string]*parser.FnDecl
+	protocols    map[string]*parser.ProtocolDecl
 }
 
 func defaultKnownEffects() map[string]bool {
@@ -126,13 +127,14 @@ func defaultKnownEffects() map[string]bool {
 var ambientEffects = map[string]bool{"FS": true}
 
 var builtinTypes = map[string]Type{
-	"Int":    TypeInt,
-	"Float":  TypeFloat,
-	"String": TypeString,
-	"Bool":   TypeBool,
-	"Nil":    TypeNil,
-	"Void":   TypeVoid,
-	"Bytes":  &BuiltinType{Name: "Bytes"},
+	"Int":      TypeInt,
+	"Float":    TypeFloat,
+	"String":   TypeString,
+	"Bool":     TypeBool,
+	"Nil":      TypeNil,
+	"Void":     TypeVoid,
+	"Bytes":    &BuiltinType{Name: "Bytes"},
+	"Function": &BuiltinType{Name: "Function"},
 }
 
 func NewChecker() *Checker {
@@ -866,6 +868,9 @@ func (c *Checker) checkLetStatement(stmt *parser.LetStatement) Type {
 
 	c.checkLetValueIso(stmt.Value)
 
+	if lam, ok := stmt.Value.(*parser.LambdaExpression); ok && stmt.TypeExpr == "" {
+		c.scope.define(stmt.Name, &Binding{Type: c.lambdaSignature(lam), Capability: capOrDefault(stmt.Capability)})
+	}
 	valueType := c.inferExprType(stmt.Value)
 	cap := capOrDefault(stmt.Capability)
 
@@ -1084,6 +1089,9 @@ func (c *Checker) inferIdentifier(ident *parser.Identifier) Type {
 	}
 	b, ok := c.scope.lookup(ident.Value)
 	if !ok {
+		if ft, isFn := c.globalFns[ident.Value]; isFn {
+			return ft
+		}
 		if isUppercase(ident.Value) || c.isGlobalCallable(ident.Value) {
 			return TypeUnknown
 		}
@@ -1240,9 +1248,16 @@ func (c *Checker) inferCall(expr *parser.CallExpression) Type {
 
 	switch fn := expr.Function.(type) {
 	case *parser.Identifier:
-		if _, local := c.scope.lookup(fn.Value); local {
+		if b, local := c.scope.lookup(fn.Value); local {
+			if ft, ok := b.Type.(*FnType); ok {
+				c.checkCallArgs(fn.Value, ft, expr.Args, argTypes)
+				if ft.ReturnType != nil {
+					return ft.ReturnType
+				}
+			}
 			return TypeUnknown
 		}
+		c.checkCallbackArity(fn.Value, argTypes)
 		if ft, ok := c.globalFns[fn.Value]; ok {
 			c.checkCallArgs(fn.Value, ft, expr.Args, argTypes)
 			return c.inferFnCall(fn.Value)
@@ -1656,6 +1671,10 @@ func (c *Checker) checkAssignment(expr *parser.AssignmentExpression) Type {
 			c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", target.Value))
 			return TypeVoid
 		}
+		if c.capturedByClosure(target.Value) {
+			c.addError(fmt.Sprintf("cannot assign to captured binding '%s' inside a closure", target.Value))
+			return TypeVoid
+		}
 		switch expr.Operator {
 		case "=":
 			if b.Type != TypeVoid && valueType != TypeVoid && !typesMatch(b.Type, valueType) {
@@ -1694,6 +1713,10 @@ func (c *Checker) checkPlaceAssignment(target parser.Expression, op string, valu
 	}
 	switch r := root.(type) {
 	case *parser.Identifier:
+		if c.capturedByClosure(r.Value) {
+			c.addError(fmt.Sprintf("cannot assign to captured binding '%s' inside a closure", r.Value))
+			return
+		}
 		if b, found := c.scope.lookup(r.Value); found && !b.Mutable {
 			if _, isActor := b.Type.(*ActorType); !(isActor && r.Value == "self") {
 				c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", r.Value))
@@ -2167,26 +2190,94 @@ func (c *Checker) checkLiteralAgainstDecl(decl *parser.ObjectDecl, expr *parser.
 	}
 }
 
+func (c *Checker) lambdaSignature(expr *parser.LambdaExpression) *FnType {
+	ft := &FnType{Name: "<lambda>"}
+	if expr.ReturnType != "" {
+		ft.ReturnType = c.resolveType(expr.ReturnType)
+	}
+	for _, p := range expr.Params {
+		t := c.resolveType(p.TypeExpr)
+		if t == nil {
+			t = TypeUnknown
+		}
+		ft.Params = append(ft.Params, t)
+		ft.ParamNames = append(ft.ParamNames, p.Name)
+		if p.Default == nil {
+			ft.Required++
+		}
+	}
+	return ft
+}
+
 func (c *Checker) checkLambda(expr *parser.LambdaExpression) Type {
 	c.pushScope()
 	defer c.popScope()
+	prevClosure := c.closureScope
+	c.closureScope = c.scope
+	defer func() { c.closureScope = prevClosure }()
 	prevLoop := c.loopDepth
 	c.loopDepth = 0
 	defer func() { c.loopDepth = prevLoop }()
+	sig := c.lambdaSignature(expr)
 	prevCtx := c.fnCtx
-	c.fnCtx = &fnContext{lambda: true, ret: c.resolveType(expr.ReturnType), declaredRet: expr.ReturnType}
+	c.fnCtx = &fnContext{lambda: true, ret: sig.ReturnType, declaredRet: expr.ReturnType}
 	defer func() { c.fnCtx = prevCtx }()
-	for _, p := range expr.Params {
+	for i, p := range expr.Params {
 		c.scope.define(p.Name, &Binding{
-			Type:       c.resolveType(p.TypeExpr),
+			Type:       sig.Params[i],
 			Capability: capOrDefault(p.Capability),
 		})
 	}
 	bodyType := c.checkBlock(expr.Body)
-	if expr.ReturnType != "" {
-		return c.resolveType(expr.ReturnType)
+	if sig.ReturnType != nil {
+		if isConcrete(sig.ReturnType) && isConcrete(bodyType) && !diverges(expr.Body) && !typesMatch(sig.ReturnType, bodyType) {
+			c.addError(fmt.Sprintf("return type mismatch: expected %s, got %s", sig.ReturnType.TypeName(), bodyType.TypeName()))
+		}
+	} else if bodyType != nil && bodyType != TypeVoid {
+		sig.ReturnType = bodyType
 	}
-	return bodyType
+	return sig
+}
+
+func (c *Checker) capturedByClosure(name string) bool {
+	if c.closureScope == nil {
+		return false
+	}
+	for s := c.scope; s != nil; s = s.parent {
+		if _, ok := s.bindings[name]; ok {
+			return false
+		}
+		if s == c.closureScope {
+			break
+		}
+	}
+	_, ok := c.scope.lookup(name)
+	return ok
+}
+
+var callbackArity = map[string]struct{ idx, arity int }{
+	"map": {1, 1}, "filter": {1, 1}, "find": {1, 1}, "reduce": {2, 2},
+}
+
+func (c *Checker) checkCallbackArity(name string, argTypes []Type) {
+	spec, ok := callbackArity[name]
+	if !ok || spec.idx >= len(argTypes) {
+		return
+	}
+	ft, ok := argTypes[spec.idx].(*FnType)
+	if !ok || ft.Name == "" {
+		return
+	}
+	if ft.Required > spec.arity || len(ft.ParamNames) < spec.arity {
+		c.addError(fmt.Sprintf("callback of '%s' takes %s, got a function of %d", name, plural(spec.arity, "argument"), len(ft.ParamNames)))
+	}
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("1 %s", word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
 
 func (c *Checker) checkSendExpression(expr *parser.InfixExpression) {

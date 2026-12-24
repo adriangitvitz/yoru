@@ -70,8 +70,9 @@ func TestChecker_ReassignMut_IsAllowed(t *testing.T) {
 	checkOK(t, "fn main() {\n  mut x = 1\n  x = 2\n  x += 3\n  x -= 1\n}")
 }
 
-func TestChecker_ReassignMutFromClosure_IsAllowed(t *testing.T) {
-	checkOK(t, "fn main() {\n  mut n = 0\n  let bump = fn() { n = n + 1 }\n}")
+func TestChecker_ReassignMutFromClosure_IsError(t *testing.T) {
+	checkErrorsExactly(t, "fn main() {\n  mut n = 0\n  let bump = fn() { n = n + 1 }\n}",
+		"cannot assign to captured binding 'n' inside a closure")
 }
 
 func TestChecker_ReassignTopLevelMutFromFunction_IsAllowed(t *testing.T) {

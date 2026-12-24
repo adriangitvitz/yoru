@@ -679,6 +679,14 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       do not exist passed check; non-tail `return` values were never
       checked. Tests `interpreter/result_test.go`,
       `typechecker/result_test.go`.
+- [x] **Lambdas: untyped function values, closures mutating parents.**
+      (found and fixed 2026-12-23) A lambda's
+      static type was its return type, so `let n: Int = f` passed; calls
+      through local lambdas were never checked; a declared lambda return
+      type was ignored; closures reassigned parent bindings despite the
+      book; `Function` (used by the docs) was an unknown type; a
+      `let`-bound lambda could not recurse under the checker. Tests
+      `interpreter/closures_test.go`, `typechecker/lambdas_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

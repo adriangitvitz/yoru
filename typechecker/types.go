@@ -35,12 +35,7 @@ type FnType struct {
 	Effects    []string
 }
 
-func (f *FnType) TypeName() string {
-	if f.ReturnType != nil {
-		return f.ReturnType.TypeName()
-	}
-	return "Void"
-}
+func (f *FnType) TypeName() string { return "Function" }
 
 type ActorType struct {
 	Name     string

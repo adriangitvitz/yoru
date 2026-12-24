@@ -6,6 +6,7 @@ type Environment struct {
 	store     map[string]Value
 	immutable map[string]bool
 	outer     *Environment
+	closure   bool
 }
 
 type assignOutcome int
@@ -14,6 +15,7 @@ const (
 	assigned assignOutcome = iota
 	assignUndefined
 	assignImmutable
+	assignCaptured
 )
 
 func NewEnvironment() *Environment {
@@ -47,14 +49,27 @@ func (e *Environment) SetImmutable(name string, val Value) Value {
 	return val
 }
 
+func newCallEnv(fn *FunctionVal) *Environment {
+	env := NewEnclosedEnvironment(fn.Env)
+	env.closure = fn.Name == "<lambda>"
+	return env
+}
+
 func (e *Environment) Assign(name string, val Value) assignOutcome {
+	crossed := false
 	for env := e; env != nil; env = env.outer {
 		if _, ok := env.store[name]; ok {
 			if env.immutable[name] {
 				return assignImmutable
 			}
+			if crossed {
+				return assignCaptured
+			}
 			env.store[name] = val
 			return assigned
+		}
+		if env.closure {
+			crossed = true
 		}
 	}
 	return assignUndefined

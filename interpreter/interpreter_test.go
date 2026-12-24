@@ -1211,7 +1211,7 @@ agent BadAgent {
 }
 42
 `
-	evalError(t, src, "undeclared tool 'NonExistentTool'")
+	evalError(t, src, "agent 'BadAgent': tool 'NonExistentTool' is not declared")
 }
 
 func TestInterp_ForbiddenBuiltin_DefaultMessage(t *testing.T) {

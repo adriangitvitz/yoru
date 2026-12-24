@@ -138,9 +138,42 @@ func (interp *Interpreter) scriptSteps(decl *parser.EvalDecl) ([]agent.ScriptSte
 	return steps, nil
 }
 
+func chatFailure(reply Value) (kind, message string, failed bool) {
+	ev, ok := reply.(*EnumVal)
+	if !ok || ev.TypeName != "Result" || ev.Variant != "Err" {
+		return "", "", false
+	}
+	errObj, _ := ev.Fields["error"].(*ObjectVal)
+	if errObj == nil {
+		return "", reply.Inspect(), true
+	}
+	return errObj.Fields["kind"].Inspect(), errObj.Fields["message"].Inspect(), true
+}
+
 func (interp *Interpreter) checkExpectations(decl *parser.EvalDecl, reply Value, trail *audit.Trail, calls *effectCallLog) []string {
 	var failures []string
+	kind, message, failed := chatFailure(reply)
+	expectsError := false
 	for _, e := range decl.Expect {
+		if e.Key != "error" {
+			continue
+		}
+		expectsError = true
+		want := interp.evalExpression(e.Value).Inspect()
+		switch {
+		case !failed:
+			failures = append(failures, fmt.Sprintf("expected the chat to fail with %q; it succeeded", want))
+		case kind != want:
+			failures = append(failures, fmt.Sprintf("expected the chat to fail with %q; it failed with %s: %s", want, kind, message))
+		}
+	}
+	if failed && !expectsError {
+		failures = append(failures, fmt.Sprintf("chat failed: %s: %s", kind, message))
+	}
+	for _, e := range decl.Expect {
+		if e.Key == "error" || (e.Key == "reply" && failed) {
+			continue
+		}
 		if msg := interp.checkExpectation(e, reply, trail, calls); msg != "" {
 			failures = append(failures, msg)
 		}

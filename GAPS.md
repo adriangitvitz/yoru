@@ -732,6 +732,13 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `typechecker/tool_calls_test.go`, `tool/defaults_test.go`.
 - [ ] **Built-in effect operations unchecked statically.** `DB.execute`
       (no such operation) passes `yoru check` and fails at run time.
+- [x] **Agents/evals: failures that passed.** (found and fixed
+      2026-12-23) An eval whose chat failed still
+      passed when it had no `reply:` expectation; script call arguments,
+      undeclared agent tools and `.chat` result types were unchecked — the
+      last hid a bug in `examples/realworld/agent_service.yr`, whose
+      catch-all match arm stored the whole Result in a String field.
+      Tests `interpreter/eval_errors_test.go`, `typechecker/agents_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

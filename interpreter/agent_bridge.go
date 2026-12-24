@@ -558,7 +558,7 @@ func runAgent(
 		if err != nil {
 			releaseFailure()
 			if strings.Contains(err.Error(), "agent_output_invalid") {
-				msg.ReplyCh <- makeErrResult("agent_output_invalid", err.Error())
+				msg.ReplyCh <- makeErrResult("agent_output_invalid", strings.TrimPrefix(err.Error(), "agent_output_invalid: "))
 			} else {
 				msg.ReplyCh <- makeErrResult("agent_error", err.Error())
 			}

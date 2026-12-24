@@ -55,7 +55,7 @@ fn main() {
 
 ## `supervise_agents` — agent-only convenience
 
-```yoru
+```yoru,ignore
 agent HistoryAgent     { model: "anthropic/claude-sonnet-4.5" system: "..." tools: [WikiSummary] }
 agent FinanceAgent     { model: "anthropic/claude-sonnet-4.5" system: "..." tools: [FxQuote] }
 agent SynthesizerAgent { model: "anthropic/claude-sonnet-4.5" system: "..." tools: [] }

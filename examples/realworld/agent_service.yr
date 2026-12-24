@@ -62,7 +62,7 @@ fn research(req: Request, body: Object) -> Response {
 
   match reply {
     Err(e) => bad_request("agent failed: " + to_string(e))
-    text => ok(ResearchResult { topic: topic, summary: text })
+    Ok(text) => ok(ResearchResult { topic: topic, summary: text })
   }
 }
 

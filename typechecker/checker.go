@@ -267,6 +267,7 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 		case *parser.AgentDecl:
 			c.globalActors[s.Name] = &ActorType{Name: s.Name}
 			c.globalAgents[s.Name] = s
+			c.globalTypes[s.Name] = c.globalActors[s.Name]
 		case *parser.MCPImportDecl:
 			for _, t := range s.Tools {
 				c.globalTools[s.Name+"."+t.Name] = &parser.ToolDecl{
@@ -731,6 +732,11 @@ func (c *Checker) authorizedEffects(capNames []string, onUndeclared func(string)
 func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 	if decl.DeprecatedBudgetTokens {
 		c.warnings = append(c.warnings, fmt.Sprintf("agent '%s': budget_tokens is deprecated: it is the per-request max_tokens; use max_tokens, or budget { tokens: N } for a cumulative cap", decl.Name))
+	}
+	for _, toolName := range decl.Tools {
+		if _, ok := c.globalTools[toolName]; !ok {
+			c.addError(fmt.Sprintf("agent '%s': tool '%s' is not declared", decl.Name, toolName))
+		}
 	}
 	if decl.Budget != nil && decl.Budget.FallbackAgent != "" {
 		if _, ok := c.globalActors[decl.Budget.FallbackAgent]; !ok {
@@ -1552,6 +1558,21 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		if _, local := c.scope.lookup(id.Value); !local && !c.isKnownRunTarget(id.Value) {
 			c.unknownRuns = append(c.unknownRuns, id.Value)
 			return TypeUnknown
+		}
+	}
+	if fa.Field == "chat" {
+		if actor := c.actorFor(leftType); actor != nil {
+			if agentDecl, isAgent := c.globalAgents[actor.Name]; isAgent {
+				degradable := (agentDecl.Circuit != nil && (agentDecl.Circuit.FallbackAgent != "" || agentDecl.Circuit.FallbackCached != "")) ||
+					(agentDecl.Budget != nil && agentDecl.Budget.FallbackAgent != "")
+				if len(agentDecl.Outputs) > 0 || degradable {
+					return TypeUnknown
+				}
+				if t := c.resolveType("Result[String, Error]"); t != nil {
+					return t
+				}
+				return TypeUnknown
+			}
 		}
 	}
 	if fa.Field == "ask" && len(args) == 1 && c.actorFor(leftType) != nil {
@@ -2982,7 +3003,7 @@ func (c *Checker) toolAllowsFlowOn(tool *parser.ToolDecl, ns string) bool {
 	return false
 }
 
-var evalExpectations = map[string]bool{"reply": true, "calls": true, "never": true, "denied_flows": true, "trail": true}
+var evalExpectations = map[string]bool{"reply": true, "calls": true, "never": true, "denied_flows": true, "trail": true, "error": true}
 
 func (c *Checker) checkEvalDecl(decl *parser.EvalDecl) {
 	agentDecl, ok := c.globalAgents[decl.Agent]
@@ -3005,6 +3026,18 @@ func (c *Checker) checkEvalDecl(decl *parser.EvalDecl) {
 		}
 		if step.Tool != "" && !tools[step.Tool] {
 			c.addError(fmt.Sprintf("eval '%s': script step %d: agent '%s' has no tool '%s'", decl.Name, i+1, decl.Agent, step.Tool))
+			continue
+		}
+		if tool, ok := c.globalTools[step.Tool]; ok && step.Tool != "" && tool.Inputs != nil {
+			argTypes := make([]Type, len(step.Args))
+			for j, a := range step.Args {
+				argTypes[j] = c.inferExprType(a.Value)
+			}
+			before := len(c.errors)
+			c.checkToolRunArgs(tool, step.Args, argTypes)
+			for j := before; j < len(c.errors); j++ {
+				c.errors[j] = fmt.Sprintf("eval '%s': script step %d: %s", decl.Name, i+1, c.errors[j])
+			}
 		}
 	}
 	for _, e := range decl.Expect {

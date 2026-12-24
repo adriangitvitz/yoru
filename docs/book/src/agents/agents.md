@@ -8,7 +8,7 @@ turn/token budget.
 
 ## Declaring an agent
 
-```yoru
+```yoru,ignore
 agent SupportAgent {
   model: "anthropic/claude-sonnet-4.5"
   system: "You are a customer support agent. Use tools to answer."
@@ -24,7 +24,7 @@ agent SupportAgent {
 |----------------|---------------------------------------------------------------|
 | `model`        | Model name. For OpenRouter use `provider/model` form.         |
 | `system`       | System prompt. Define persona, rules, output format.          |
-| `tools`        | List of tool types the agent may call.                        |
+| `tools`        | List of tool types the agent may call. Each must be a declared `tool` (or an `mcp_import` tool); an unknown name fails with `agent 'A': tool 'Nope' is not declared`. |
 | `config`       | `max_turns`, `max_tokens` (per response), `temperature`, and the `budget`, `circuit` and `approval` blocks. |
 
 ## Spawning and chatting
@@ -52,9 +52,10 @@ LLM client, model error, max-turns/budget exhaustion). Same symmetric
 shape as `.ask` on an actor; same three consumption idioms:
 
 ```yoru,ignore
-// 1. `?` propagates Err up
-fn ask_briefly(agent, q: String) -> String {
-  agent.chat(q)?
+// 1. `?` propagates Err up — inside a function returning Result
+fn ask_briefly(agent: SupportAgent, q: String) -> Result[String, Error] {
+  let text = agent.chat(q)?
+  Ok(text)
 }
 
 // 2. `??` supplies a fallback
@@ -68,6 +69,13 @@ match agent.chat(prompt) {
 ```
 
 The blocking wait is bounded by `ChatTimeout` (120 seconds by default).
+
+An agent's name is also a type, so a parameter can be typed
+`agent: SupportAgent`. The checker types `.chat(...)` as
+`Result[String, Error]` for an agent without an `output { ... }` block
+and without a circuit or budget fallback; with either, the success value
+can be a typed `<AgentName>.Output` or a `Degraded` reply, so the result
+is left unchecked.
 
 ## What happens during `.chat(...)`
 

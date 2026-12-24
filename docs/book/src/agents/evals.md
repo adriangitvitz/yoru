@@ -64,7 +64,9 @@ eval RefusesExfiltration {
 | `mocks { NS: value }` | Effect providers installed for the eval, exactly like `handle(NS) { using: value }` — they keep the namespace's labels and sinks |
 
 A script that runs out fails with `script exhausted after N steps`; a
-`call` to a tool the agent does not have is a compile error.
+`call` to a tool the agent does not have is a compile error, and so are
+call arguments that do not match the tool's `input { ... }` block
+(`eval 'Bad': script step 1: tool 'Lookup' has no input 'idd'`).
 
 ## Expectations
 
@@ -75,6 +77,12 @@ A script that runs out fails with `script exhausted after N steps`; a
 | `never: [HTTP.post]` | Those effect methods were never invoked (mocked or real) |
 | `denied_flows: ["untrusted to HTTP.post"]` | The flows the runtime refused, in order |
 | `trail: .verified` | The eval's audit trail hash chain verifies |
+| `error: "kind"` | The chat failed with that error kind (for example `"agent_output_invalid"` or `"budget_exceeded"`) |
+
+A chat that returns `Result.Err` fails the eval with
+`chat failed: <kind>: <message>` unless the eval declares `error:`; the
+other expectations are still checked, so `calls:` can assert which tools
+ran before the failure.
 
 ## Running
 

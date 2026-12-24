@@ -276,6 +276,29 @@ func (interp *Interpreter) LastPosition() (line, col int, ok bool) {
 	return interp.curLine, interp.curCol, true
 }
 
+func (interp *Interpreter) curPosition() (int, int) {
+	if interp.curPosMu == nil {
+		return 0, 0
+	}
+	interp.curPosMu.Lock()
+	defer interp.curPosMu.Unlock()
+	return interp.curLine, interp.curCol
+}
+
+func statementLineCol(stmt parser.Statement) (int, int) {
+	switch s := stmt.(type) {
+	case *parser.ExpressionStatement:
+		return s.Token.Line, s.Token.Col
+	case *parser.LetStatement:
+		return s.Token.Line, s.Token.Col
+	case *parser.MutStatement:
+		return s.Token.Line, s.Token.Col
+	case *parser.ReturnStatement:
+		return s.Token.Line, s.Token.Col
+	}
+	return nodeLineCol(stmt)
+}
+
 func nodeLineCol(n parser.Node) (int, int) {
 	if n == nil {
 		return 0, 0
@@ -1891,6 +1914,7 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 			return f.caller.applyCallback(f, args)
 		}
 		bound := bindArguments(f, make([]string, len(args)), args)
+		callerLine, callerCol := interp.curPosition()
 		prev := interp.env
 		interp.env = NewEnclosedEnvironment(f.Env)
 		if f.Self != nil {
@@ -1905,6 +1929,7 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 		}
 		result := interp.evalBlock(f.Body)
 		interp.env = prev
+		interp.setCurPosition(callerLine, callerCol)
 		if rs, ok := result.(*ReturnSignal); ok {
 			return rs.Value
 		}
@@ -2560,6 +2585,9 @@ func (interp *Interpreter) evalBlock(block *parser.BlockExpression) Value {
 	}
 	var result Value = &NilVal{}
 	for _, stmt := range block.Statements {
+		if line, col := statementLineCol(stmt); line > 0 {
+			interp.setCurPosition(line, col)
+		}
 		result = interp.evalStatement(stmt)
 		switch result.(type) {
 		case *ReturnSignal, *BreakSignal, *ContinueSignal:
@@ -2847,6 +2875,7 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 		names[i] = a.Name
 	}
 	bound := bindArguments(fn, names, args)
+	callerLine, callerCol := interp.curPosition()
 	prev := interp.env
 	interp.env = fnEnv
 	for _, param := range callableParams(fn) {
@@ -2858,6 +2887,7 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 	}
 	result := interp.evalBlock(fn.Body)
 	interp.env = prev
+	interp.setCurPosition(callerLine, callerCol)
 
 	if rs, ok := result.(*ReturnSignal); ok {
 		return rs.Value

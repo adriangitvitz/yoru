@@ -585,6 +585,14 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       function`. Three import tests and `export_demo/main.yr` asserted
       the old `nil` for hidden names and now assert the error. Tests
       `interpreter/undefined_call_test.go`.
+- [x] **Runtime errors inside a function report `file:1:1`.** (found
+      and fixed 2026-12-23) Position was tracked
+      per top-level statement only, so any panic inside `main()` or a
+      callee pointed at line 1 with an empty snippet. `evalBlock` now
+      records each statement's position and a call restores the caller's
+      position on normal return (not on panic, so the innermost statement
+      is reported). Tests `cmd/yoru/panic_position_test.go`. Limit: a
+      panic inside an imported file still prints the main file's name.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

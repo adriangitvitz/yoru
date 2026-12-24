@@ -61,3 +61,53 @@ func TestCLI_Run_PanicOnFirstLine_OmitsContextAbove(t *testing.T) {
 	assert.Contains(t, r.stderr, "first.yr:1:1")
 	assert.NotContains(t, r.stderr, " | \n", "no phantom context line above line 1")
 }
+
+func TestCLI_Run_PanicInsideMain_ShowsInnerStatementPosition(t *testing.T) {
+	src := "fn main() {\n" +
+		"  println(\"start\")\n" +
+		"  let v = [true][0]\n" +
+		"  println(1 + v)\n" +
+		"}\n"
+	path := filepath.Join(t.TempDir(), "inmain.yr")
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+
+	r := runYoru(t, []string{"run", path}, "")
+	assert.Equal(t, 3, r.exitCode)
+	assert.Contains(t, r.stderr, "inmain.yr:4:3", "position of the failing statement inside main, got: %s", r.stderr)
+	assert.Contains(t, r.stderr, "println(1 + v)")
+}
+
+func TestCLI_Run_PanicInNestedFunction_ShowsCalleeStatement(t *testing.T) {
+	src := "fn inner(x: Int) -> Int {\n" +
+		"  let v = [\"s\"][0]\n" +
+		"  x + v\n" +
+		"}\n" +
+		"fn main() {\n" +
+		"  println(inner(1))\n" +
+		"}\n"
+	path := filepath.Join(t.TempDir(), "nested.yr")
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+
+	r := runYoru(t, []string{"run", path}, "")
+	assert.Equal(t, 3, r.exitCode)
+	assert.Contains(t, r.stderr, "nested.yr:3:3", "position inside the callee, got: %s", r.stderr)
+	assert.Contains(t, r.stderr, "x + v")
+}
+
+func TestCLI_Run_PanicAfterCallReturns_ShowsCallerStatement(t *testing.T) {
+	src := "fn helper() -> Int {\n" +
+		"  let a = 1\n" +
+		"  a\n" +
+		"}\n" +
+		"fn main() {\n" +
+		"  let v = [true][0]\n" +
+		"  println(helper() + v)\n" +
+		"}\n"
+	path := filepath.Join(t.TempDir(), "after.yr")
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+
+	r := runYoru(t, []string{"run", path}, "")
+	assert.Equal(t, 3, r.exitCode)
+	assert.Contains(t, r.stderr, "after.yr:7:3", "position of the caller statement, got: %s", r.stderr)
+	assert.Contains(t, r.stderr, "println(helper() + v)")
+}

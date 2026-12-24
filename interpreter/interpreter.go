@@ -1901,7 +1901,7 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 			if !ok {
 				val = interp.evalExpression(p.Default)
 			}
-			interp.env.Set(p.Name, val)
+			interp.env.SetImmutable(p.Name, val)
 		}
 		result := interp.evalBlock(f.Body)
 		interp.env = prev
@@ -1941,7 +1941,7 @@ func (interp *Interpreter) evalStatement(stmt parser.Statement) Value {
 			return rs
 		}
 		val = interp.maybeCoerceByLetAnnotation(s.TypeExpr, val)
-		interp.env.Set(s.Name, val)
+		interp.env.SetImmutable(s.Name, val)
 		return val
 	case *parser.MutStatement:
 		val := interp.evalExpression(s.Value)
@@ -2431,17 +2431,24 @@ func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Val
 
 	switch target := expr.Left.(type) {
 	case *parser.Identifier:
+		newVal := val
 		switch expr.Operator {
-		case "=":
-			interp.env.Update(target.Value, val)
-		case "+=":
-			cur, _ := interp.env.Get(target.Value)
-			newVal := interp.addValues(cur, val)
-			interp.env.Update(target.Value, newVal)
-		case "-=":
-			cur, _ := interp.env.Get(target.Value)
-			newVal := interp.subValues(cur, val)
-			interp.env.Update(target.Value, newVal)
+		case "+=", "-=":
+			cur, ok := interp.env.Get(target.Value)
+			if !ok {
+				panic(fmt.Sprintf("runtime error: undefined variable '%s'", target.Value))
+			}
+			if expr.Operator == "+=" {
+				newVal = interp.addValues(cur, val)
+			} else {
+				newVal = interp.subValues(cur, val)
+			}
+		}
+		switch interp.env.Assign(target.Value, newVal) {
+		case assignImmutable:
+			panic(fmt.Sprintf("runtime error: cannot assign to immutable binding '%s'", target.Value))
+		case assignUndefined:
+			panic(fmt.Sprintf("runtime error: undefined variable '%s'", target.Value))
 		}
 	case *parser.FieldAccessExpression:
 		leftVal := interp.evalExpression(target.Left)
@@ -2821,7 +2828,7 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 		if !ok {
 			val = interp.evalExpression(param.Default)
 		}
-		fnEnv.Set(param.Name, val)
+		fnEnv.SetImmutable(param.Name, val)
 	}
 	result := interp.evalBlock(fn.Body)
 	interp.env = prev

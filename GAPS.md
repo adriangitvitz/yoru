@@ -458,7 +458,12 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `tour/bindings-and-functions.md`). `Binding.Mutable` is written by
       `checkMutStatement` and never read; `checkAssignment` rejects only
       the `val` reference capability. The runtime `Environment.Update`
-      has no notion of mutability either.
+      has no notion of mutability either. (runtime half fixed
+      2026-12-23: `let` and parameters are stored immutable;
+      `=`/`+=`/`-=` on them panic `runtime error: cannot assign to
+      immutable binding '<name>'`, and assigning an undefined name panics
+      `runtime error: undefined variable '<name>'` instead of doing
+      nothing; tests `interpreter/runtime_mutability_test.go`.)
 - [x] **Assignment ignores the binding's type.** (fixed 2026-11-17:
       `=` must match the binding type; tests
       `typechecker/assignment_type_test.go`) `mut n: Int = 1` then

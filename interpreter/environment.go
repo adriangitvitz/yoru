@@ -3,9 +3,18 @@ package interpreter
 import "strings"
 
 type Environment struct {
-	store map[string]Value
-	outer *Environment
+	store     map[string]Value
+	immutable map[string]bool
+	outer     *Environment
 }
+
+type assignOutcome int
+
+const (
+	assigned assignOutcome = iota
+	assignUndefined
+	assignImmutable
+)
 
 func NewEnvironment() *Environment {
 	return &Environment{store: make(map[string]Value)}
@@ -25,7 +34,30 @@ func (e *Environment) Get(name string) (Value, bool) {
 
 func (e *Environment) Set(name string, val Value) Value {
 	e.store[name] = val
+	delete(e.immutable, name)
 	return val
+}
+
+func (e *Environment) SetImmutable(name string, val Value) Value {
+	e.store[name] = val
+	if e.immutable == nil {
+		e.immutable = make(map[string]bool)
+	}
+	e.immutable[name] = true
+	return val
+}
+
+func (e *Environment) Assign(name string, val Value) assignOutcome {
+	for env := e; env != nil; env = env.outer {
+		if _, ok := env.store[name]; ok {
+			if env.immutable[name] {
+				return assignImmutable
+			}
+			env.store[name] = val
+			return assigned
+		}
+	}
+	return assignUndefined
 }
 
 func (e *Environment) Update(name string, val Value) bool {

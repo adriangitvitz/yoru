@@ -74,8 +74,13 @@ type error: function 'page' expects 1 to 2 arguments, got 3
 ```
 
 Calls the checker cannot see through (a lambda stored in a binding, a
-callback passed to `map`) are checked when they run and stop the program
-with the same text prefixed by `runtime error:`. The runtime also refuses
+callback passed to `map`, a handler an effect provider calls) are checked
+when they run and stop the program with the same text prefixed by
+`runtime error:`. That covers the argument count and, for parameters
+declared `Int`, `Float`, `String` or `Bool`, the type of each value:
+`runtime error: argument 's' of '<lambda>': expected String, got Int`.
+Leave a parameter untyped (`fn report(label: String, r)`) when it really
+takes any value, such as a tool result that may be `Result.Err`. The runtime also refuses
 to reassign a `let`, read an undefined name, or apply an operator to
 operands of different types, so a mistake never turns into a silent
 `nil`.

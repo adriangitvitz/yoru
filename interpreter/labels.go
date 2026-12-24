@@ -2,6 +2,7 @@ package interpreter
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/adriangitvitz/yoru/audit"
 	"github.com/adriangitvitz/yoru/flow"
@@ -401,8 +402,8 @@ func labelRemover(name string, remove Label) *BuiltinVal {
 			return makeErrResult("label_reason_required", name+"(value, reason) takes 2 arguments"), nil
 		}
 		reason, ok := args[1].(*StringVal)
-		if !ok || reason.V == "" {
-			return makeErrResult("label_reason_required", name+" requires a non-empty String reason"), nil
+		if !ok || strings.TrimSpace(reason.V) == "" {
+			return makeErrResult("label_reason_required", name+" requires a non-blank String reason"), nil
 		}
 		return stripLabels(args[0], remove), nil
 	}}

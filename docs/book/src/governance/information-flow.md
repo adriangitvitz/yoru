@@ -87,8 +87,11 @@ the webhook body. A `when:` skip, `on_timeout: .approve` or a transport
 error endorses nothing.
 
 **3. The `Label` effect.** `Label.endorse(v, reason)` removes `untrusted`;
-`Label.declassify(v, reason)` removes `private`. The reason is mandatory
-(`label_reason_required`), `Label` must be declared like any effect, and
+`Label.declassify(v, reason)` removes `private`. The reason is mandatory:
+`yoru check` rejects a missing, empty or blank literal reason
+(`Label.endorse needs a non-empty reason`), and a reason that is blank at
+run time returns `Result.Err{kind: "label_reason_required"}` instead of the
+value. `Label` must be declared like any effect, and
 every call is trailed with its reason.
 
 ```yoru

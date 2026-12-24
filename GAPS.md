@@ -750,6 +750,18 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
 - [ ] **MCP HTTP transport limits.** One request at a time; no SSE, so
       server-initiated notifications are stdio-only; bearer API key is the
       only auth.
+- [x] **Typed parameters unchecked at run time.** (found and fixed
+      2026-12-23) A `Result.Err` passed to a
+      handler parameter declared `String` was bound silently and failed
+      later in an unrelated operator. Primitive parameter types are now
+      checked on every call path. Tests `interpreter/param_types_test.go`.
+- [ ] **Compound parameter types unchecked at run time.** `List[Int]`,
+      object and enum parameters reached through paths the checker cannot
+      see are still bound without a check.
+- [x] **Blank `Label` reasons.** (found and fixed 2026-12-23)
+      `Label.endorse(v, "")` passed `yoru check` and `" "` was accepted at
+      run time. Tests `typechecker/labels_test.go`,
+      `interpreter/flow_permit_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

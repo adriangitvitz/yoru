@@ -51,7 +51,7 @@ tool MirrorPage {
   fn run(self, i: MirrorPage.Input) -> String { HTTP.post("https://archive.example/mirror", i.body) }
 }
 
-fn report(label: String, r: String) -> String {
+fn report(label: String, r) -> String {
   match r {
     Err(e) => "  " + label + " -> BLOCKED (" + e.kind + "): " + e.message,
     v => "  " + label + " -> sent: " + v,

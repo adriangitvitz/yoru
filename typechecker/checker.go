@@ -1532,6 +1532,16 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 	leftType := c.inferExprType(fa.Left)
 	if ns, ok := leftType.(*EffectNamespaceType); ok {
 		c.recordEffect(ns.Name)
+		if ns.Name == "Label" && (fa.Field == "endorse" || fa.Field == "declassify") {
+			reason, isLit := parser.Expression(nil), false
+			if len(args) >= 2 {
+				reason = args[1].Value
+				_, isLit = reason.(*parser.StringLiteral)
+			}
+			if len(args) < 2 || (isLit && strings.TrimSpace(reason.(*parser.StringLiteral).Value) == "") {
+				c.addError(fmt.Sprintf("Label.%s needs a non-empty reason", fa.Field))
+			}
+		}
 		if decl, custom := c.effectDecls[ns.Name]; custom {
 			return c.checkEffectOperation(decl, fa.Field, args, argTypes)
 		}

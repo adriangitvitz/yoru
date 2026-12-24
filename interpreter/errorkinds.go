@@ -41,7 +41,7 @@ var AgentBridgeErrorKinds = []ErrorKind{
 	{"flow_denied", "interpreter.checkSink (effect sink in a governed construct)", false,
 		"An untrusted value reached a write/egress sink, or a private value reached an egress sink, inside a governed construct; the provider was not called."},
 	{"label_reason_required", "interpreter.labelProvider (Label.endorse / Label.declassify)", false,
-		"Label.endorse or Label.declassify was called without a non-empty String reason; the label was not removed."},
+		"Label.endorse or Label.declassify was called without a non-blank String reason; the label was not removed."},
 	{"llm_not_configured", "spawnDeadAgent", false,
 		"No LLM client installed: set OPENROUTER_API_KEY or ANTHROPIC_API_KEY (embedders: Interpreter.SetLLMClient)."},
 	{"loop_detected", "agent_bridge.runAgent (agent budget repeat_limit)", false,

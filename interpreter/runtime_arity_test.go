@@ -53,7 +53,7 @@ func TestInterp_Call_PositionalThenNamed_Bind(t *testing.T) {
 }
 
 func TestInterp_Call_ExplicitNilIsNotReplacedByDefault(t *testing.T) {
-	v, err := NewInterpreter().EvalSourceRaw("fn f(x: Int = 5) { x }\nf(nil)")
+	v, err := NewInterpreter().EvalSourceRaw("fn f(x: Option[Int] = 5) { x }\nf(nil)")
 	assert.NoError(t, err)
 	assert.Equal(t, &NilVal{}, v.LastValue)
 }

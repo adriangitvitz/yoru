@@ -30,7 +30,7 @@ func TestCall_UserFunctionNamedArgument_IsEvaluatedOnce(t *testing.T) {
 }
 
 func TestCall_ArgumentEvaluatingToNil_IsEvaluatedOnce(t *testing.T) {
-	_, calls := countingEval(t, "fn id(x: Int) -> Int { x }\nid(IO.echo())")
+	_, calls := countingEval(t, "fn id(x: Option[Int]) -> Option[Int] { x }\nid(IO.echo())")
 	assert.Equal(t, 1, calls)
 }
 
@@ -50,7 +50,7 @@ tool Ping {
   effect: [HTTP]
   fn run(self, i: Ping.Input) -> String { HTTP.post("x", i.msg) }
 }
-fn report(r: String) -> String { r }
+fn report(r) { r }
 report(Ping.run(msg: "hi"))
 `)
 

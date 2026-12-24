@@ -3237,7 +3237,16 @@ func bindArguments(fn *FunctionVal, names []string, args []Value) map[string]Val
 		bound[name] = args[i]
 	}
 	for _, p := range params {
-		if _, ok := bound[p.Name]; ok || p.Default != nil {
+		if v, ok := bound[p.Name]; ok {
+			switch p.TypeExpr {
+			case "Int", "Float", "String", "Bool":
+				if v.Type() != p.TypeExpr {
+					panic(fmt.Sprintf("runtime error: argument '%s' of '%s': expected %s, got %s", p.Name, fn.Name, p.TypeExpr, v.Type()))
+				}
+			}
+			continue
+		}
+		if p.Default != nil {
 			continue
 		}
 		if named {

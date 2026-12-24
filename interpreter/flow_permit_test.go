@@ -206,3 +206,8 @@ func TestFlow_ErrorKindRegistry_HasLabelReasonRequired(t *testing.T) {
 	_, ok := ErrorKindLookup("label_reason_required")
 	assert.True(t, ok)
 }
+
+func TestFlow_LabelEndorse_BlankReason_IsRefused(t *testing.T) {
+	v := evalWithBindings(t, `Label.endorse(u, "  ")`, map[string]Value{"u": untrustedStr("x")})
+	assertErrResult(t, v, "label_reason_required")
+}

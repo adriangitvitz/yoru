@@ -3225,6 +3225,7 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 			if method, exists := obj.Fields[expr.Field]; exists {
 				return interp.flowWrapMethod(ns.Name, expr.Field, method)
 			}
+			panic(fmt.Sprintf("runtime error: handler for effect '%s' has no operation '%s'", ns.Name, expr.Field))
 		}
 		return &NilVal{}
 	}

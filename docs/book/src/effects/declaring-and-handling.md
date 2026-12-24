@@ -22,7 +22,24 @@ fn forward(id: String) -> String effect [DB, HTTP] {
 The compiler computes the effect set of every call site and either:
 
 - **succeeds** if the caller's declared effects cover the callee's, or
-- **errors** with the missing effect names.
+- **errors** with the missing effect names
+  (`effect 'Log' used but not declared`).
+
+Declaring an effect the body never uses is also an error
+(`effect 'DB' declared but never used`), so the list stays exact. The
+effects of a lambda count toward the function that contains it, and so
+do the declared effects of every method the function calls.
+
+Where effects may run:
+
+- A function must declare every effect its body (and its lambdas and
+  callees) uses, unless a `handle` block around the use handles it.
+- `main()` follows the same rule: `fn main() { Log.info("x") }` fails
+  with `unhandled effect 'Log': main() must have no unhandled effects`;
+  write `fn main() effect [Log] { ... }`.
+- Top-level statements of a script run with the installed providers
+  (`yoru run` installs the stdlib ones), so a top-level `Log.info(...)`
+  needs no declaration.
 
 ## Declaring a custom effect
 
@@ -32,6 +49,11 @@ effect Metrics {
   observe(name: String, v: Float) -> Void
 }
 ```
+
+Calls to a declared effect are checked against its operations: an
+operation it does not declare (`effect 'Metrics' has no operation
+'bogus'`), a wrong number of arguments or a wrong argument type is a
+type error, and the call has the operation's declared return type.
 
 Business code uses it without knowing where metrics actually go:
 
@@ -66,8 +88,42 @@ let collected = handle(Metrics) {
 assert(collected.count("orders.received") == 1)
 ```
 
-The body runs with the alternative implementation. Outside the `handle`
-block, the original (or no) implementation applies.
+The body runs with the alternative implementation, and the value of the
+`handle` expression is the value of its body. Outside the `handle`
+block, the original (or no) implementation applies; calling a custom
+effect with no handler installed fails with
+`effect 'Metrics' used but no handler installed`.
+
+A handler can be any object whose fields are the operations. When it is
+written inline as a record literal, `yoru check` verifies it supplies
+exactly the effect's operations (`handler for 'Metrics' is missing
+operation 'observe'`, `handler for 'Metrics' has no operation 'reset'`);
+at run time, calling an operation the handler lacks fails with
+`handler for effect 'Metrics' has no operation 'count'`.
+
+```yoru
+effect Metrics {
+  count(name: String, n: Int) -> Void
+}
+
+fn handle_order() -> Int effect [Metrics] {
+  Metrics.count("orders.received", 1)
+  42
+}
+
+fn run_with_sink() -> Int {
+  handle(Metrics) {
+    using: { count: fn(name: String, n: Int) => println(name + " " + to_string(n)) }
+  } in {
+    handle_order()
+  }
+}
+
+println(run_with_sink())   // prints "orders.received 1", then 42
+```
+
+`run_with_sink` declares no effects: the `handle` block handles
+`Metrics` for everything inside it.
 
 ## Effect propagation in practice
 

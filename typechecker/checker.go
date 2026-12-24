@@ -112,6 +112,7 @@ type Checker struct {
 	closureScope *Scope
 	selfType     Type
 	implsOf      map[string]map[string]bool
+	effectDecls  map[string]*parser.EffectDecl
 	implMethods  map[string]map[string]*parser.FnDecl
 	protocols    map[string]*parser.ProtocolDecl
 }
@@ -166,6 +167,7 @@ func NewChecker() *Checker {
 		enumDecls:          make(map[string]*parser.EnumDecl),
 		messages:           make(map[string]bool),
 		implsOf:            make(map[string]map[string]bool),
+		effectDecls:        make(map[string]*parser.EffectDecl),
 		implMethods:        make(map[string]map[string]*parser.FnDecl),
 		protocols:          make(map[string]*parser.ProtocolDecl),
 	}
@@ -268,6 +270,7 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 			}
 		case *parser.EffectDecl:
 			c.knownEffects[s.Name] = true
+			c.effectDecls[s.Name] = s
 		case *parser.ProtocolDecl:
 			c.protocols[s.Name] = s
 		case *parser.ImplDecl:
@@ -1421,6 +1424,9 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 	leftType := c.inferExprType(fa.Left)
 	if ns, ok := leftType.(*EffectNamespaceType); ok {
 		c.recordEffect(ns.Name)
+		if decl, custom := c.effectDecls[ns.Name]; custom {
+			return c.checkEffectOperation(decl, fa.Field, args, argTypes)
+		}
 		return TypeUnknown
 	}
 	if decl := c.enumDeclFor(fa.Left); decl != nil {
@@ -2005,6 +2011,59 @@ func (c *Checker) checkSpawn(expr *parser.SpawnExpression) Type {
 	return &TagType{ActorName: actorName}
 }
 
+func (c *Checker) checkEffectOperation(decl *parser.EffectDecl, op string, args []parser.CallArg, argTypes []Type) Type {
+	for _, o := range decl.Operations {
+		if o.Name != op {
+			continue
+		}
+		ft := &FnType{Name: o.Name}
+		for _, p := range o.Params {
+			t := c.resolveType(p.TypeExpr)
+			if t == nil {
+				t = TypeUnknown
+			}
+			ft.Params = append(ft.Params, t)
+			ft.ParamNames = append(ft.ParamNames, p.Name)
+			if p.Default == nil {
+				ft.Required++
+			}
+		}
+		c.checkCallArgs(o.Name, ft, args, argTypes)
+		if o.ReturnType == "" || o.ReturnType == "Void" {
+			return TypeUnknown
+		}
+		if rt := c.resolveType(o.ReturnType); rt != nil {
+			return rt
+		}
+		return TypeUnknown
+	}
+	c.addError(fmt.Sprintf("effect '%s' has no operation '%s'", decl.Name, op))
+	return TypeUnknown
+}
+
+func (c *Checker) checkHandlerLiteral(decl *parser.EffectDecl, handler parser.Expression) {
+	lit, ok := handler.(*parser.ObjectLiteral)
+	if !ok || lit.Name != "" {
+		return
+	}
+	given := map[string]bool{}
+	for _, f := range lit.Fields {
+		given[f.Name] = true
+	}
+	ops := map[string]bool{}
+	for _, o := range decl.Operations {
+		ops[o.Name] = true
+		if !given[o.Name] {
+			c.addError(fmt.Sprintf("handler for '%s' is missing operation '%s'", decl.Name, o.Name))
+		}
+	}
+	for _, f := range lit.Fields {
+		if !ops[f.Name] {
+			c.addError(fmt.Sprintf("handler for '%s' has no operation '%s'", decl.Name, f.Name))
+		}
+	}
+}
+
 func (c *Checker) checkHandle(expr *parser.HandleExpression) Type {
 	if !c.knownEffects[expr.EffectName] {
 		c.addError(fmt.Sprintf("unknown effect '%s'", expr.EffectName))
@@ -2012,6 +2071,9 @@ func (c *Checker) checkHandle(expr *parser.HandleExpression) Type {
 	}
 
 	c.inferExprType(expr.Handler)
+	if decl, custom := c.effectDecls[expr.EffectName]; custom {
+		c.checkHandlerLiteral(decl, expr.Handler)
+	}
 
 	prevHandled := c.handledEffects
 	newHandled := make(map[string]bool)

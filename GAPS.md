@@ -696,6 +696,13 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       the caller; `Type.method()` for a self-less method was unsupported;
       unknown types in signatures were not reported. Tests
       `typechecker/protocols_test.go`, `interpreter/protocols_test.go`.
+- [x] **Custom effects: operations unchecked.** (found and fixed
+      2026-12-23) `Metrics.bogus()`,
+      `Metrics.count("x")` and `Metrics.count(1, 2)` all passed the
+      checker; a handler literal missing an operation was accepted and the
+      call later failed as `cannot call a value of type Nil`. Tests
+      `typechecker/custom_effects_test.go`,
+      `interpreter/custom_effects_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

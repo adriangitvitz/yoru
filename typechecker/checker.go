@@ -2,8 +2,8 @@ package typechecker
 
 import (
 	"fmt"
-	"slices"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -98,9 +98,9 @@ type Checker struct {
 	globalTools        map[string]*parser.ToolDecl
 	globalAgents       map[string]*parser.AgentDecl
 	globalCapabilities map[string]*parser.CapabilityDecl
-	preludeOwned  map[string]bool
-	bodyHasReturn bool
-	hostGlobals   []string
+	preludeOwned       map[string]bool
+	bodyHasReturn      bool
+	hostGlobals        []string
 
 	knownEffects map[string]bool
 }
@@ -197,7 +197,6 @@ func (c *Checker) Check(prog *parser.Program) *CheckResult {
 	c.checkBodies(prog)
 	return &CheckResult{Errors: c.errors, Warnings: c.warnings}
 }
-
 
 func (c *Checker) collectDeclarations(prog *parser.Program) {
 	for _, stmt := range prog.Statements {
@@ -310,7 +309,6 @@ func (c *Checker) collectActorDecl(decl *parser.ActorDecl) {
 	c.globalTypes[decl.Name] = actor
 	c.globalActors[decl.Name] = actor
 }
-
 
 func (c *Checker) checkBodies(prog *parser.Program) {
 	for _, name := range c.hostGlobals {
@@ -500,7 +498,6 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 	c.currentFnEffects = prevFnEffects
 	c.bodyHasReturn = prevReturn
 }
-
 
 func (c *Checker) checkGovernedFnBody(fn *parser.FnDecl, declared []string, ef effectErrors) map[string]bool {
 	used := map[string]bool{}
@@ -911,7 +908,6 @@ func (c *Checker) checkReturnStatement(stmt *parser.ReturnStatement) Type {
 	return TypeVoid
 }
 
-
 func (c *Checker) inferExprType(expr parser.Expression) Type {
 	if expr == nil {
 		return TypeVoid
@@ -1168,6 +1164,9 @@ func (c *Checker) inferCall(expr *parser.CallExpression) Type {
 			c.checkCallArgs(fn.Value, ft, expr.Args, argTypes)
 			return c.inferFnCall(fn.Value)
 		}
+		if bs, ok := builtinSigs[fn.Value]; ok {
+			return c.checkBuiltinCall(fn.Value, bs, expr.Args, argTypes)
+		}
 		if !knownBuiltins[fn.Value] && !isUppercase(fn.Value) {
 			c.addError(fmt.Sprintf("undefined function '%s'", fn.Value))
 		}
@@ -1208,6 +1207,24 @@ func (c *Checker) checkCallArgs(name string, ft *FnType, args []parser.CallArg, 
 			c.addError(fmt.Sprintf("function '%s' is missing argument '%s'", name, ft.ParamNames[i]))
 		}
 	}
+}
+
+func (c *Checker) checkBuiltinCall(name string, bs builtinSig, args []parser.CallArg, argTypes []Type) Type {
+	if len(args) < bs.required || len(args) > len(bs.params) {
+		ft := &FnType{ParamNames: make([]string, len(bs.params)), Required: bs.required}
+		c.addError(fmt.Sprintf("function '%s' expects %s, got %d", name, arityText(ft), len(args)))
+		return bs.ret(argTypes)
+	}
+	for i, want := range bs.params {
+		if i >= len(argTypes) {
+			break
+		}
+		if isConcrete(want) && isConcrete(argTypes[i]) && !sameType(want, argTypes[i]) {
+			c.addError(fmt.Sprintf("argument %d of '%s': expected %s, got %s",
+				i+1, name, want.TypeName(), argTypes[i].TypeName()))
+		}
+	}
+	return bs.ret(argTypes)
 }
 
 func hasNamedArg(args []parser.CallArg) bool {
@@ -1455,7 +1472,6 @@ func (c *Checker) checkLambda(expr *parser.LambdaExpression) Type {
 	return bodyType
 }
 
-
 func (c *Checker) checkSendExpression(expr *parser.InfixExpression) {
 	c.inferExprType(expr.Left)
 
@@ -1480,7 +1496,6 @@ func (c *Checker) checkSendExpression(expr *parser.InfixExpression) {
 	}
 	c.inferExprType(expr.Right)
 }
-
 
 func (c *Checker) recordEffect(effect string) {
 	if c.handledEffects[effect] {
@@ -1563,7 +1578,6 @@ func sameEffectSet(a, b []string) bool {
 	}
 	return true
 }
-
 
 func capOrDefault(cap string) string {
 	if cap == "" {

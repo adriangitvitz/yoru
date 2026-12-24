@@ -65,7 +65,7 @@ func evalRuntimeError(t *testing.T, src string, wantSubstring string) {
 		require.NotNil(t, r, "expected runtime panic containing %q", wantSubstring)
 		assert.Contains(t, fmt.Sprintf("%v", r), wantSubstring)
 	}()
-	_, _ = EvalSource(src)
+	_, _ = NewInterpreter().EvalSourceRaw(src)
 }
 
 func TestInterp_IntLiteral(t *testing.T) {
@@ -2408,7 +2408,7 @@ b
 func TestInterp_BuiltinError_LenNoArgs_Panics(t *testing.T) {
 	src := `len()`
 	assert.Panics(t, func() {
-		_, _ = EvalSource(src)
+		_, _ = NewInterpreter().EvalSourceRaw(src)
 	}, "expected panic for len() with no args")
 }
 

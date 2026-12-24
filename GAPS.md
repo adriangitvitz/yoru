@@ -603,6 +603,24 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       unwrapped type; tests `typechecker/unwrap_types_test.go`. The three
       audit benchmarks were also broken since Session 42 made tool
       effects mandatory; their tool now declares `effect: []`.
+- [x] **Primitive builtins: no fallible parse, Int-only math, byte-indexed
+      strings, silent `nil`.** (found and fixed 2026-12-23) `int("abc")` could only abort the program, so untrusted
+      input had no graceful path → new `parse_int(s)` / `parse_float(s)`
+      return `Result` (`Err{kind: parse_failed}`). `abs`/`min`/`max`
+      rejected `Float` → accept two Ints or two Floats (mixed is an
+      error); `abs` of the minimum Int overflowed silently → `integer
+      overflow in 'abs'`. `len`, `char_at`, `index_of` and `slice` counted
+      bytes, so `char_at("ñandú", 1)` returned half a code point → they
+      count Unicode code points. `char_at` out of range returned `nil` →
+      runtime error. `Bytes.new(-1)` leaked Go's `makeslice` message →
+      `Bytes.new() size must be >= 0`. Slices clamp out-of-range bounds
+      (kept, documented). Tests `interpreter/primitives_test.go`.
+- [x] **The checker did not type builtin calls.** (found and fixed
+      2026-12-23) Builtins were a name set, so `let n: String =
+      len(xs)`, `len(a, b)`, `uppercase(1)` and `to_string(1) + 1` passed
+      `check`. `typechecker/builtins.go` now has signatures (arity,
+      parameter types, return type) for the pure core builtins; others
+      stay name-only. Tests `typechecker/builtin_sigs_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

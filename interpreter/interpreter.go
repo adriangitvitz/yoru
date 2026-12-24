@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 	"sync"
 	"time"
 
@@ -573,7 +574,7 @@ func (interp *Interpreter) registerBuiltins() {
 		case *ListVal:
 			return &IntVal{V: int64(len(v.Elements))}, nil
 		case *StringVal:
-			return &IntVal{V: int64(len(v.V))}, nil
+			return &IntVal{V: int64(utf8.RuneCountInString(v.V))}, nil
 		case *BytesVal:
 			return &IntVal{V: int64(len(v.V))}, nil
 		case *MapVal:
@@ -654,6 +655,34 @@ func (interp *Interpreter) registerBuiltins() {
 		default:
 			return nil, fmt.Errorf("int() not supported for %s", v.Type())
 		}
+	}})
+	interp.env.Set("parse_int", &BuiltinVal{Name: "parse_int", Fn: func(args []Value) (Value, error) {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("parse_int() takes 1 argument, got %d", len(args))
+		}
+		s, ok := args[0].(*StringVal)
+		if !ok {
+			return nil, fmt.Errorf("parse_int() argument must be String, got %s", args[0].Type())
+		}
+		n, err := strconv.ParseInt(s.V, 10, 64)
+		if err != nil {
+			return makeErrResult("parse_failed", fmt.Sprintf("cannot convert %q to Int", s.V)), nil
+		}
+		return makeOkResult(&IntVal{V: n}), nil
+	}})
+	interp.env.Set("parse_float", &BuiltinVal{Name: "parse_float", Fn: func(args []Value) (Value, error) {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("parse_float() takes 1 argument, got %d", len(args))
+		}
+		s, ok := args[0].(*StringVal)
+		if !ok {
+			return nil, fmt.Errorf("parse_float() argument must be String, got %s", args[0].Type())
+		}
+		f, err := strconv.ParseFloat(s.V, 64)
+		if err != nil {
+			return makeErrResult("parse_failed", fmt.Sprintf("cannot convert %q to Float", s.V)), nil
+		}
+		return makeOkResult(&FloatVal{V: f}), nil
 	}})
 	interp.env.Set("float", &BuiltinVal{Name: "float", Fn: func(args []Value) (Value, error) {
 		if len(args) != 1 {
@@ -749,29 +778,13 @@ func (interp *Interpreter) registerBuiltins() {
 		if len(args) != 2 {
 			return nil, fmt.Errorf("min() takes 2 arguments, got %d", len(args))
 		}
-		a, aOk := args[0].(*IntVal)
-		b, bOk := args[1].(*IntVal)
-		if aOk && bOk {
-			if a.V < b.V {
-				return a, nil
-			}
-			return b, nil
-		}
-		return nil, fmt.Errorf("min() requires Int arguments")
+		return pickNumber("min", args[0], args[1])
 	}})
 	interp.env.Set("max", &BuiltinVal{Name: "max", Fn: func(args []Value) (Value, error) {
 		if len(args) != 2 {
 			return nil, fmt.Errorf("max() takes 2 arguments, got %d", len(args))
 		}
-		a, aOk := args[0].(*IntVal)
-		b, bOk := args[1].(*IntVal)
-		if aOk && bOk {
-			if a.V > b.V {
-				return a, nil
-			}
-			return b, nil
-		}
-		return nil, fmt.Errorf("max() requires Int arguments")
+		return pickNumber("max", args[0], args[1])
 	}})
 	interp.env.Set("slice", &BuiltinVal{Name: "slice", Fn: func(args []Value) (Value, error) {
 		if len(args) < 2 || len(args) > 3 {
@@ -783,7 +796,8 @@ func (interp *Interpreter) registerBuiltins() {
 			if !ok {
 				return nil, fmt.Errorf("slice() second argument must be Int")
 			}
-			end := int64(len(v.V))
+			runes := []rune(v.V)
+			end := int64(len(runes))
 			if len(args) == 3 {
 				if e, ok := args[2].(*IntVal); ok {
 					end = e.V
@@ -794,13 +808,13 @@ func (interp *Interpreter) registerBuiltins() {
 			if s < 0 {
 				s = 0
 			}
-			if e > len(v.V) {
-				e = len(v.V)
+			if e > len(runes) {
+				e = len(runes)
 			}
 			if s > e {
 				return &StringVal{V: ""}, nil
 			}
-			return &StringVal{V: v.V[s:e]}, nil
+			return &StringVal{V: string(runes[s:e])}, nil
 		case *ListVal:
 			start, ok := args[1].(*IntVal)
 			if !ok {
@@ -842,10 +856,11 @@ func (interp *Interpreter) registerBuiltins() {
 		if !ok {
 			return nil, fmt.Errorf("char_at() second argument must be Int")
 		}
-		if i.V >= 0 && int(i.V) < len(s.V) {
-			return &StringVal{V: string(s.V[i.V])}, nil
+		runes := []rune(s.V)
+		if i.V < 0 || i.V >= int64(len(runes)) {
+			return nil, fmt.Errorf("char_at() index %d out of range for length %d", i.V, len(runes))
 		}
-		return &NilVal{}, nil
+		return &StringVal{V: string(runes[i.V])}, nil
 	}})
 	interp.env.Set("contains_key", &BuiltinVal{Name: "contains_key", Fn: func(args []Value) (Value, error) {
 		if len(args) != 2 {
@@ -916,13 +931,19 @@ func (interp *Interpreter) registerBuiltins() {
 		if len(args) != 1 {
 			return nil, fmt.Errorf("abs() takes 1 argument, got %d", len(args))
 		}
-		if i, ok := args[0].(*IntVal); ok {
-			if i.V < 0 {
-				return &IntVal{V: -i.V}, nil
+		switch v := args[0].(type) {
+		case *IntVal:
+			if v.V == math.MinInt64 {
+				panic(intOverflow("abs"))
 			}
-			return i, nil
+			if v.V < 0 {
+				return &IntVal{V: -v.V}, nil
+			}
+			return v, nil
+		case *FloatVal:
+			return &FloatVal{V: math.Abs(v.V)}, nil
 		}
-		return nil, fmt.Errorf("abs() requires Int argument")
+		return nil, fmt.Errorf("abs() requires Int or Float argument, got %s", args[0].Type())
 	}})
 	interp.env.Set("List", &ObjectVal{
 		TypeName: "List",
@@ -971,6 +992,9 @@ func (interp *Interpreter) registerBuiltins() {
 				n, ok := args[0].(*IntVal)
 				if !ok {
 					return nil, fmt.Errorf("Bytes.new() requires Int argument")
+				}
+				if n.V < 0 {
+					return nil, fmt.Errorf("Bytes.new() size must be >= 0, got %d", n.V)
 				}
 				return &BytesVal{V: make([]byte, n.V)}, nil
 			}},
@@ -1134,7 +1158,11 @@ func (interp *Interpreter) registerBuiltins() {
 			if !ok {
 				return nil, fmt.Errorf("index_of() second argument must be String")
 			}
-			return &IntVal{V: int64(strings.Index(v.V, sub.V))}, nil
+			byteIdx := strings.Index(v.V, sub.V)
+			if byteIdx < 0 {
+				return &IntVal{V: -1}, nil
+			}
+			return &IntVal{V: int64(utf8.RuneCountInString(v.V[:byteIdx]))}, nil
 		case *ListVal:
 			for i, elem := range v.Elements {
 				if elem.Equals(args[1]) {
@@ -2371,6 +2399,37 @@ func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {
 		return &BoolVal{V: l != r}
 	}
 	return &NilVal{}
+}
+
+func pickNumber(name string, a, b Value) (Value, error) {
+	keepFirst := func(cmp int) bool { return (name == "min") == (cmp <= 0) || cmp == 0 }
+	if ai, ok := a.(*IntVal); ok {
+		if bi, ok := b.(*IntVal); ok {
+			if keepFirst(cmpOrdered(ai.V, bi.V)) {
+				return ai, nil
+			}
+			return bi, nil
+		}
+	}
+	if af, ok := a.(*FloatVal); ok {
+		if bf, ok := b.(*FloatVal); ok {
+			if keepFirst(cmpOrdered(af.V, bf.V)) {
+				return af, nil
+			}
+			return bf, nil
+		}
+	}
+	return nil, fmt.Errorf("%s() requires two Int or two Float arguments, got %s and %s", name, a.Type(), b.Type())
+}
+
+func cmpOrdered[T int64 | float64](x, y T) int {
+	switch {
+	case x < y:
+		return -1
+	case x > y:
+		return 1
+	}
+	return 0
 }
 
 func intOverflow(op string) string {

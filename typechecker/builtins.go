@@ -37,6 +37,8 @@ var knownBuiltins = map[string]bool{
 	"no_content":           true,
 	"not_found":            true,
 	"ok":                   true,
+	"parse_float":          true,
+	"parse_int":            true,
 	"pow":                  true,
 	"print":                true,
 	"println":              true,
@@ -69,4 +71,61 @@ func KnownBuiltins() map[string]bool {
 		out[name] = true
 	}
 	return out
+}
+
+type builtinSig struct {
+	params   []Type
+	required int
+	ret      func(args []Type) Type
+}
+
+func returns(t Type) func([]Type) Type { return func([]Type) Type { return t } }
+
+func sameAsFirst(args []Type) Type {
+	if len(args) > 0 && isConcrete(args[0]) {
+		return args[0]
+	}
+	return TypeUnknown
+}
+
+func sig(ret func([]Type) Type, params ...Type) builtinSig {
+	return builtinSig{params: params, required: len(params), ret: ret}
+}
+
+var (
+	anyT        Type = nil
+	stringList       = &ListType{Element: TypeString}
+	intList          = &ListType{Element: TypeInt}
+	resultInt        = &BuiltinType{Name: "Result[Int, Error]"}
+	resultFloat      = &BuiltinType{Name: "Result[Float, Error]"}
+)
+
+var builtinSigs = map[string]builtinSig{
+	"len":         sig(returns(TypeInt), anyT),
+	"to_string":   sig(returns(TypeString), anyT),
+	"type_of":     sig(returns(TypeString), anyT),
+	"int":         sig(returns(TypeInt), anyT),
+	"float":       sig(returns(TypeFloat), anyT),
+	"parse_int":   sig(returns(resultInt), TypeString),
+	"parse_float": sig(returns(resultFloat), TypeString),
+	"uppercase":   sig(returns(TypeString), TypeString),
+	"lowercase":   sig(returns(TypeString), TypeString),
+	"trim":        sig(returns(TypeString), TypeString),
+	"split":       sig(returns(stringList), TypeString, TypeString),
+	"replace":     sig(returns(TypeString), TypeString, TypeString, TypeString),
+	"starts_with": sig(returns(TypeBool), TypeString, TypeString),
+	"ends_with":   sig(returns(TypeBool), TypeString, TypeString),
+	"char_at":     sig(returns(TypeString), TypeString, TypeInt),
+	"join":        sig(returns(TypeString), anyT, TypeString),
+	"env":         sig(returns(TypeString), TypeString),
+	"hash":        sig(returns(TypeInt), anyT),
+	"sqrt":        sig(returns(TypeFloat), anyT),
+	"pow":         sig(returns(TypeFloat), anyT, anyT),
+	"floor":       sig(returns(TypeInt), anyT),
+	"ceil":        sig(returns(TypeInt), anyT),
+	"round":       sig(returns(TypeInt), anyT),
+	"abs":         sig(sameAsFirst, anyT),
+	"min":         sig(sameAsFirst, anyT, anyT),
+	"max":         sig(sameAsFirst, anyT, anyT),
+	"range":       {params: []Type{TypeInt, TypeInt}, required: 1, ret: returns(intList)},
 }

@@ -203,11 +203,16 @@ bundle itself is broken).
 ```yoru
 let c = HTTP.client({ ca: "internal-ca.pem" })            // custom CA
 let m = HTTP.client({ ca: "ca.pem", cert: "me.pem", key: "me.key" })  // mTLS
-let resp = m.get("https://internal-api:8443/")
+let resp = match m {
+  Err(e) => e,
+  client => client.get("https://internal-api:8443/")
+}
 ```
 
 `HTTP.client(options)` returns a handle whose `get`/`post` mirror
-`HTTP.get`/`HTTP.post`. Verification failures (unknown CA, expired
+`HTTP.get`/`HTTP.post`, or `Result.Err` when the options or the
+certificate files are invalid, so the handle is used after matching the
+`Err`. Verification failures (unknown CA, expired
 certificate, hostname mismatch) surface as
 `Result.Err{kind: "http_tls_verify_failed"}` — distinct from
 `http_request_failed` because an identity failure must never be blindly

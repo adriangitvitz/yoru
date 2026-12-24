@@ -41,12 +41,12 @@ func TestJSONDecode_Typed_FieldOfWrongType_IsErr(t *testing.T) {
 }
 
 func TestJSONDecode_Typed_IntWidensToFloatField(t *testing.T) {
-	v := evalJSON(t, `object P { x: Float }`, `JSON.decode("{\"x\":2}", "P").x`)
+	v := evalJSON(t, `object P { x: Float }`, "match JSON.decode(\"{\\\"x\\\":2}\", \"P\") {\n  Err(e) => e,\n  p => p.x\n}")
 	assert.Equal(t, &interpreter.FloatVal{V: 2}, v)
 }
 
 func TestJSONDecode_Typed_OptionFieldMayBeMissing(t *testing.T) {
-	v := evalJSON(t, `object U { name: String, nick: Option[String] }`, `JSON.decode("{\"name\":\"Ada\"}", "U").nick ?? "none"`)
+	v := evalJSON(t, `object U { name: String, nick: Option[String] }`, "match JSON.decode(\"{\\\"name\\\":\\\"Ada\\\"}\", \"U\") {\n  Err(e) => e,\n  u => u.nick ?? \"none\"\n}")
 	assert.Equal(t, str("none"), v)
 }
 

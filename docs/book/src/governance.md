@@ -65,7 +65,10 @@ tool Fetch {
   output: String
   effect: [HTTP, JSON]
   fn run(self, i: Fetch.Input) -> String {
-    JSON.get(JSON.decode(HTTP.get(i.url)), "body")
+    match HTTP.get(i.url) {
+      Err(e) => Err(e),
+      resp => to_string(JSON.get(JSON.decode(resp.body) ?? nil, "body"))
+    }
   }
 }
 ```
@@ -91,7 +94,10 @@ tool Fetch {
   capability: [.WebRead]      // may also be a single `.WebRead`
   effect: [HTTP, JSON]
   fn run(self, i: Fetch.Input) -> String {
-    JSON.get(JSON.decode(HTTP.get(i.url)), "body")
+    match HTTP.get(i.url) {
+      Err(e) => Err(e),
+      resp => to_string(JSON.get(JSON.decode(resp.body) ?? nil, "body"))
+    }
   }
 }
 ```

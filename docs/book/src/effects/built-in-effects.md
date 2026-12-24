@@ -41,13 +41,145 @@ underlying client semantics into application code.
 `FS`, `Path`, `DB`, `HTTP`, `Fuzzy`, `Diff` and `Checkpoint`: a call to an
 operation that does not exist, with the wrong number of arguments, or
 with an `Int` where a `String` is expected (or the reverse) is a type
-error. The optional providers above are not checked statically.
+error, and the call's result has the type in the table below. The optional providers above are not checked statically.
 
 ```text
 DB has no operation 'execute' — use exec, query, query_one, transaction
 argument 1 of 'Crypto.sha256': expected String, got Int
 operation 'Time.format' expects 2 arguments, got 1
 ```
+
+## What each operation returns
+
+The return contract belongs to the effect namespace, and `yoru check`
+types every call with it. Many operations return the value **directly**
+on success and `Result.Err` on failure; they are typed `T | Err` (and
+`DB.query_one` is `Object | nil | Err`, because a missing row is `nil`).
+The success value is never wrapped in `Ok`.
+
+A `T | Err` value has to be handled before it is used as a `T`:
+
+```yoru
+fn status_of(url: String) -> Int effect [HTTP] {
+  match HTTP.get(url) {
+    Err(e) => 0,
+    resp => resp.status
+  }
+}
+
+fn body_or_empty(url: String) -> String effect [HTTP] {
+  let resp = HTTP.get(url) ?? HttpResponse { status: 0, headers: Map.new(), body: "" }
+  resp.body
+}
+
+fn first_name() -> Result[String, Error] effect [DB] {
+  let row = DB.query_one("SELECT * FROM users WHERE id = $1", ["1"])?
+  match row {
+    nil => Ok("nobody"),
+    r => Ok(to_string(r.name))
+  }
+}
+```
+
+- `match` narrows: after an `Err(e)` arm (and a `nil` arm), the binding
+  arm has the plain value type. An `Ok(v)` arm on an operation that
+  returns its value unwrapped is a type error (`pattern 'Ok' never
+  matches String | Err — the success value is not wrapped in Ok`),
+  because it would never match.
+- `?` removes `Err` and propagates it, so the enclosing function must
+  return `Result` or `Option`. It leaves `nil` in place.
+- `??` removes both `Err` and `nil`; the fallback must have the value
+  type.
+- Using the value before handling it is rejected: `cannot access field
+  'body' on HttpResponse | Err — handle the Err first (match, ? or ??)`,
+  `cannot index [Object] | Err — …`, `type mismatch: expected String,
+  got String | Err`.
+
+A function signature cannot name `T | Err` yet, so a function that
+returns the raw result of such an operation leaves its return type out
+or handles the `Err` first.
+
+`HttpResponse { status: Int, headers: Map[String, String], body: String }`,
+`FileSlice` and `WriteResult` are built-in object types, reserved names
+that a program cannot redeclare. `HttpResponse` is what the HTTP
+*client* returns; it is unrelated to the `Response` a service handler
+returns. At run time the real provider's value is still tagged
+`Response`; the checker compares the fields, not the tag.
+
+| Operation | Returns |
+|-----------|---------|
+| `Checkpoint.load` | `Result[Option[Any], Error]` |
+| `Checkpoint.save` | `Result[Nil, Error]` |
+| `Crypto.base64url_decode` | `String \| Err` |
+| `Crypto.base64url_encode` | `String` |
+| `Crypto.constant_time_eq` | `Bool` |
+| `Crypto.hmac_sha256` | `String` |
+| `Crypto.random_hex` | `String \| Err` |
+| `Crypto.sha256` | `String` |
+| `DB.exec` | `Int \| Err` |
+| `DB.query` | `[Object] \| Err` |
+| `DB.query_one` | `Object \| nil \| Err` |
+| `DB.transaction` | `Any \| Err` |
+| `Diff.unified` | `String \| Err` |
+| `Diff.unified_named` | `String \| Err` |
+| `FS.copy` | `Int \| Err` |
+| `FS.delete` | `Nil \| Err` |
+| `FS.exists` | `Bool` |
+| `FS.is_binary` | `Bool \| Err` |
+| `FS.list` | `[Object] \| Err` |
+| `FS.list_recursive` | `[Object] \| Err` |
+| `FS.mkdir` | `Nil \| Err` |
+| `FS.read` | `String \| Err` |
+| `FS.read_bytes` | `Bytes \| Err` |
+| `FS.read_lines` | `FileSlice \| Err` |
+| `FS.stat` | `Object \| Err` |
+| `FS.with_session` | `Any` |
+| `FS.write` | `Int \| Err` |
+| `FS.write_bytes` | `Int \| Err` |
+| `FS.write_tracked` | `Int \| Err` |
+| `FS.write_tracked_with` | `WriteResult \| Err` |
+| `FS.write_with` | `WriteResult \| Err` |
+| `Fuzzy.find_replace` | `Object \| Err` |
+| `HTTP.client` | `Object \| Err` |
+| `HTTP.get` | `HttpResponse \| Err` |
+| `HTTP.post` | `HttpResponse \| Err` |
+| `JSON.decode` | `Any \| Err` |
+| `JSON.encode` | `String \| Err` |
+| `JSON.get` | `Any` |
+| `JSON.merge` | `Object` |
+| `JSON.pretty` | `String \| Err` |
+| `Log.debug` | `Nil` |
+| `Log.error` | `Nil` |
+| `Log.error_fields` | `Nil` |
+| `Log.info` | `Nil` |
+| `Log.info_fields` | `Nil` |
+| `Log.warn` | `Nil` |
+| `Log.with` | `Nil` |
+| `Path.basename` | `String` |
+| `Path.dirname` | `String` |
+| `Path.extname` | `String` |
+| `Path.is_within` | `Bool` |
+| `Path.join` | `String` |
+| `Path.resolve` | `String \| Err` |
+| `Time.add` | `Int` |
+| `Time.format` | `String` |
+| `Time.now_iso` | `String` |
+| `Time.now_ms` | `Int` |
+| `Time.now_unix` | `Int` |
+| `Time.parse` | `Int \| Err` |
+| `Time.sleep` | `Nil` |
+
+`Any` means the checker does not know the shape (`JSON.decode` without a
+type name, `JSON.get`, `FS.with_session` and `DB.transaction`, which
+return what their callback returns). `JSON.decode(s, "User")` with a
+literal name of a declared object is typed `User | Err`.
+
+Two limits apply. An argument that does not have the declared parameter
+type makes most operations return `Result.Err{kind: "*_bad_args"}` even
+where the table shows no `Err`; when the checker knows the argument
+types, that cannot happen. And a Go provider installed with
+`InstallProvider` is trusted to keep these contracts; nothing checks its
+return values at run time.
 
 ## Declaring vs. handling
 

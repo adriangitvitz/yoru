@@ -107,3 +107,34 @@ type ProtocolType struct {
 }
 
 func (p *ProtocolType) TypeName() string { return p.Name }
+
+type FallibleType struct {
+	Value Type
+	Nil   bool
+	Err   bool
+}
+
+func (f *FallibleType) TypeName() string {
+	name := "Any"
+	if isConcrete(f.Value) || f.Value == TypeVoid {
+		name = f.Value.TypeName()
+	}
+	if f.Nil {
+		name += " | nil"
+	}
+	if f.Err {
+		name += " | Err"
+	}
+	return name
+}
+
+func (f *FallibleType) without(dropNil, dropErr bool) Type {
+	keepNil, keepErr := f.Nil && !dropNil, f.Err && !dropErr
+	if !keepNil && !keepErr {
+		if f.Value == nil {
+			return TypeUnknown
+		}
+		return f.Value
+	}
+	return &FallibleType{Value: f.Value, Nil: keepNil, Err: keepErr}
+}

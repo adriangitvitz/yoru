@@ -477,24 +477,28 @@ c.ask(GetResult) ?? 0
 
 func TestInterp_LogEffectHandler(t *testing.T) {
 	src := `
-fn log_info(msg: String) -> Int effect [Log] {
+fn log_info(msg: String) -> String effect [Log] {
 	Log.info(msg)
+	"logged"
 }
-let mock = LogMock { info: fn(msg: String) -> Int { 1 } }
+let mock = LogMock { info: fn(msg: String) { } }
 let result = handle(Log) { using: mock } in {
 	log_info("hello")
 }
 result
 `
-	assert.Equal(t, int64(1), evalInt(t, src))
+	assert.Equal(t, "logged", evalString(t, src))
 }
 
 func TestInterp_HttpEffectMock(t *testing.T) {
 	src := `
 fn ping() -> String effect [HTTP] {
-	HTTP.get("/ping")
+	match HTTP.get("/ping") {
+		Err(e) => e.message,
+		resp => resp.body
+	}
 }
-let mock = HttpMock { get: fn(path: String) -> String { "pong from " + path } }
+let mock = HttpMock { get: fn(path: String) -> HttpResponse { HttpResponse { status: 200, headers: Map.new(), body: "pong from " + path } } }
 let result = handle(HTTP) { using: mock } in {
 	ping()
 }
@@ -505,7 +509,7 @@ result
 
 func TestInterp_EffectNotInstalledPanics(t *testing.T) {
 	src := `
-fn fetch() -> String effect [HTTP] {
+fn fetch() effect [HTTP] {
 	HTTP.get("/data")
 }
 fetch()
@@ -521,14 +525,17 @@ fetch()
 func TestInterp_NestedHandlers(t *testing.T) {
 	src := `
 fn fetch_data() -> String effect [HTTP] {
-	HTTP.get("/data")
+	match HTTP.get("/data") {
+		Err(e) => e.message,
+		resp => resp.body
+	}
 }
 fn log_and_fetch() -> String effect [HTTP, Log] {
 	Log.info("fetching")
 	fetch_data()
 }
-let http_mock = HttpMock { get: fn(path: String) -> String { "data" } }
-let log_mock = LogMock { info: fn(msg: String) -> String { msg } }
+let http_mock = HttpMock { get: fn(path: String) -> HttpResponse { HttpResponse { status: 200, headers: Map.new(), body: "data" } } }
+let log_mock = LogMock { info: fn(msg: String) { } }
 let result = handle(HTTP) { using: http_mock } in {
 	handle(Log) { using: log_mock } in {
 		log_and_fetch()
@@ -541,10 +548,10 @@ result
 
 func TestInterp_HandleRestoresAfterBody(t *testing.T) {
 	src := `
-fn use_http() -> String effect [HTTP] {
+fn use_http() effect [HTTP] {
 	HTTP.get("/test")
 }
-let mock = HttpMock { get: fn(path: String) -> String { "ok" } }
+let mock = HttpMock { get: fn(path: String) -> HttpResponse { HttpResponse { status: 200, headers: Map.new(), body: "ok" } } }
 let inner = handle(HTTP) { using: mock } in {
 	use_http()
 }

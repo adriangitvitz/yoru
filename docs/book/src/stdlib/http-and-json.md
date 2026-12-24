@@ -84,21 +84,24 @@ let id   = int(to_string(JSON.get(back, "id")))
 
 ### Decoding with a type name
 
-Two forms validate against a declared `object` type and re-tag the
-resulting ObjectVal so downstream code sees the typed value:
+A second argument naming a declared `object` type validates the JSON and
+re-tags the resulting ObjectVal, so downstream code sees the typed value.
+`yoru check` types the call as `User | Err`:
 
 ```yoru
 object User { id: Int, name: String }
 
-// 1. Explicit second argument
-let a = JSON.decode("{\"id\":1,\"name\":\"Ada\"}", "User")
-
-// 2. Let-binding type annotation — equivalent to the above
-let b: User = JSON.decode("{\"id\":1,\"name\":\"Ada\"}")
+let name = match JSON.decode("{\"id\":1,\"name\":\"Ada\"}", "User") {
+  Err(e) => "invalid: " + e.message,
+  user => user.name
+}
 ```
 
-Both produce an `ObjectVal` with `TypeName="User"` and field access
-that works the same way as `User { id: 1, name: "Ada" }`.
+The success value is an `ObjectVal` with `TypeName="User"` and field
+access that works the same way as `User { id: 1, name: "Ada" }`.
+`let b: User = JSON.decode(s)` also decodes at run time, but `yoru check`
+rejects it (`type mismatch: expected User, got Any | Err`): when the JSON
+is invalid the binding would hold an `Err` under a `User` annotation.
 
 The typed form checks every declared field against the JSON and
 returns `Result.Err{kind: "json_decode_failed"}` naming the first

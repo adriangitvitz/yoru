@@ -193,7 +193,7 @@ fn main() effect [Crypto, FS] {
 
   println("=== Binary guard ===")
   let bin = workspace + "/probe.bin"
-  let png_bytes = Crypto.base64url_decode("iVBORw0KGgoAAAANSUhEUg")
+  let png_bytes = Crypto.base64url_decode("iVBORw0KGgoAAAANSUhEUg") ?? ""
   match FS.write(bin, png_bytes) {
     Err(e) => println("bin write failed: " + e.message)
     _ => {}

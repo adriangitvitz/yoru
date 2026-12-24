@@ -169,7 +169,10 @@ tool FetchRun {
   effect: [Cred, HTTP]
   fn run(self, i: FetchRun.Input) -> String {
     let tok = Cred.identity_token("https://svc.example.run.app")?
-    HTTP.get("https://svc.example.run.app/runs/" + i.run_id).body
+    match HTTP.get("https://svc.example.run.app/runs/" + i.run_id) {
+      Err(e) => e.message,
+      resp => resp.body
+    }
   }
 }
 FetchRun.run(run_id: "r")
@@ -271,7 +274,7 @@ func TestInterp_Pipeline_SourceEffect_HardFault(t *testing.T) {
 			_, _ = interp.EvalSourceInto(`
 pipeline P {
   effect: [DB, HTTP]
-  source: HTTP.get("u")
+  source: [HTTP.get("u")]
   |> sink: Collector.collect()
 }
 P.run()

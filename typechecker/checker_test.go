@@ -229,7 +229,7 @@ func TestChecker_PureFunctionNoEffects(t *testing.T) {
 }
 
 func TestChecker_FunctionDeclaredEffectValid(t *testing.T) {
-	checkOK(t, `fn fetch(url: String) -> String effect [HTTP] { HTTP.get(url) }`)
+	checkOK(t, `fn fetch(url: String) effect [HTTP] { HTTP.get(url) }`)
 }
 
 func TestChecker_UndeclaredEffectUsed(t *testing.T) {
@@ -257,8 +257,10 @@ tool FetchRun {
 	effect: [Cred, HTTP, JSON]
 	fn run(self, i: FetchRun.Input) -> String {
 		let tok = Cred.identity_token("https://svc.example.run.app")?
-		let resp = HTTP.get("https://svc.example.run.app/runs/" + i.run_id, Map.of("Authorization", "Bearer " + tok))
-		JSON.decode(resp.body, "RunEnvelope")
+		match HTTP.get("https://svc.example.run.app/runs/" + i.run_id, Map.of("Authorization", "Bearer " + tok)) {
+			Err(e) => e.message,
+			resp => JSON.pretty(resp.body) ?? resp.body
+		}
 	}
 }`)
 }
@@ -283,8 +285,8 @@ agent A {
 }
 func TestChecker_EffectPropagatesFromCallee(t *testing.T) {
 	checkOK(t, `
-fn fetch(url: String) -> String effect [HTTP] { HTTP.get(url) }
-fn get_user(id: String) -> String effect [HTTP] { fetch("/users/" + id) }
+fn fetch(url: String) effect [HTTP] { HTTP.get(url) }
+fn get_user(id: String) effect [HTTP] { fetch("/users/" + id) }
 `)
 }
 
@@ -297,7 +299,7 @@ fn get_user(id: String) -> String { fetch("/users/" + id) }
 
 func TestChecker_MultipleEffectsAllRequired(t *testing.T) {
 	checkOK(t, `
-fn save(data: String) -> Bool effect [HTTP, DB] {
+fn save(data: String) effect [HTTP, DB] {
 	HTTP.post(data)
 	DB.exec(data)
 }
@@ -312,16 +314,16 @@ fn pure(x: Int) -> Int effect [HTTP] { x + 1 }
 
 func TestChecker_EffectSetUnionInBlock(t *testing.T) {
 	checkOK(t, `
-fn both(x: String) -> String effect [HTTP, DB] {
-	let a = HTTP.get(x)
-	DB.exec(a)
+fn both(x: String) effect [HTTP, DB] {
+	let a = HTTP.get(x) ?? HttpResponse { status: 0, headers: Map.new(), body: "" }
+	DB.exec(a.body)
 }
 `)
 }
 
 func TestChecker_HandleEliminatesEffect(t *testing.T) {
 	checkOK(t, `
-fn fetch(url: String) -> String effect [HTTP] { HTTP.get(url) }
+fn fetch(url: String) effect [HTTP] { HTTP.get(url) }
 fn main() {
 	let result = handle(HTTP) { using: MockHTTP.new() } in { fetch("/test") }
 }
@@ -338,7 +340,7 @@ fn main() {
 
 func TestChecker_HandleDoesNotEliminateOtherEffects(t *testing.T) {
 	checkError(t, `
-fn both(x: String) -> String effect [HTTP, DB] {
+fn both(x: String) effect [HTTP, DB] {
 	HTTP.get(x)
 	DB.query(x)
 }
@@ -350,7 +352,7 @@ fn main() {
 
 func TestChecker_NestedHandleBlocks(t *testing.T) {
 	checkOK(t, `
-fn both(x: String) -> String effect [HTTP, DB] {
+fn both(x: String) effect [HTTP, DB] {
 	HTTP.get(x)
 	DB.query(x)
 }
@@ -366,7 +368,12 @@ fn main() {
 
 func TestChecker_HandleInFunctionStillPropagates(t *testing.T) {
 	checkOK(t, `
-fn fetch(url: String) -> String effect [HTTP] { HTTP.get(url) }
+fn fetch(url: String) -> String effect [HTTP] {
+	match HTTP.get(url) {
+		Err(e) => "",
+		r => r.body
+	}
+}
 fn safe_fetch(url: String) -> String {
 	handle(HTTP) { using: MockHTTP.new() } in { fetch(url) }
 }
@@ -1107,7 +1114,10 @@ func TestChecker_Pipeline_NoEffectDecl_Ungoverned_OK(t *testing.T) {
 	checkOK(t, `
 pipeline P {
 	source: List.of([1, 2, 3])
-	|> transform: fn(x: Int) -> String { HTTP.get("u") }
+	|> transform: fn(x: Int) -> Int {
+		HTTP.get("u")
+		x
+	}
 	|> sink: Collector.collect()
 }`)
 }
@@ -1136,7 +1146,11 @@ tool T {
 	output: String
 	capability: [.ReadOnly]
 	effect: [DB, HTTP]
-	fn run(self, i: T.Input) -> String { DB.query(HTTP.get("u")) }
+	fn run(self, i: T.Input) -> String {
+		HTTP.get("u")
+		DB.query("SELECT * FROM t")
+		"ok"
+	}
 }`, "tool 'T': effect 'HTTP' not authorized by its declared capabilities")
 }
 
@@ -1149,7 +1163,11 @@ tool T {
 	output: String
 	capability: [.Web]
 	effect: [DB, HTTP]
-	fn run(self, i: T.Input) -> String { DB.query(HTTP.get("u")) }
+	fn run(self, i: T.Input) -> String {
+		HTTP.get("u")
+		DB.query("SELECT * FROM t")
+		"ok"
+	}
 }`)
 }
 

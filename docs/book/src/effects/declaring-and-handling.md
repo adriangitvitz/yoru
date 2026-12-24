@@ -125,6 +125,63 @@ println(run_with_sink())   // prints "orders.received 1", then 42
 `run_with_sink` declares no effects: the `handle` block handles
 `Metrics` for everything inside it.
 
+### Handlers for built-in effects
+
+A handler can also replace a built-in effect such as `HTTP`, `DB` or
+`Log`, for a test or for another backend. The contract still belongs to
+the namespace: every operation the handler supplies must take the
+operation's parameters and return a value its return contract allows
+(see [What each operation returns](built-in-effects.md#what-each-operation-returns)).
+The handler may return a narrower value: an `HTTP.get` mock that always
+returns an `HttpResponse`, or always an `Err`, is valid; one that returns
+a `String` is not.
+
+```yoru
+fn fetch_user(id: String) -> String effect [HTTP] {
+  match HTTP.get("/users/" + id) {
+    Err(e) => "error: " + e.message,
+    resp => resp.body
+  }
+}
+
+fn main() {
+  let api = HttpMock {
+    get: fn(path: String) -> HttpResponse {
+      HttpResponse { status: 200, headers: Map.new(), body: "user-42" }
+    }
+  }
+  let rows = DbMock {
+    query_one: fn(sql: String, args: [String]) { nil }
+  }
+  println(handle(HTTP) { using: api } in { fetch_user("42") })
+  println(handle(DB) { using: rows } in { 1 })
+}
+```
+
+`yoru check` reports a handler that breaks the contract:
+
+```text
+handler for HTTP: 'get' returns String, but HTTP.get returns HttpResponse | Err
+handler for DB: 'query' returns [String], but DB.query returns [Object] | Err
+handler for Log: 'info' returns String, but Log.info returns Nil
+handler for DB: 'exec' takes 0 parameters, but DB.exec takes 1 to 2
+handler for Crypto: parameter 's' of 'sha256' is Int, but Crypto.sha256 passes String
+handler for Crypto: 'sha256' must be a function
+HTTP has no operation 'gett' — use client, get, post
+```
+
+Unlike a custom effect's handler, a built-in handler may be partial: it
+supplies only the operations the code under test calls, and calling one
+it lacks fails at run time (`handler for effect 'HTTP' has no operation
+'post'`) instead of reaching the real provider.
+
+The check covers handlers written as a record literal, named or not, and
+a `let` binding of one. It does not inspect a handler returned by a
+function call, nor tell `Ok(x)` from `Err(e)` inside a lambda (both are
+untyped `Result` values to the checker), nor a Go provider installed
+with `InstallProvider`. When an operation must return a different shape
+altogether, declare a custom effect with its own contract instead.
+
 ## Effect propagation in practice
 
 The most common case is **not** writing custom effects — it is wiring up

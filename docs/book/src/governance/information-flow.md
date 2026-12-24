@@ -104,7 +104,10 @@ tool PublishSummary {
     if len(i.text) > 200 {
       "rejected: summary too long"
     } else {
-      HTTP.post("https://blog.example/posts", Label.endorse(i.text, "length-checked summary"))
+      match HTTP.post("https://blog.example/posts", Label.endorse(i.text, "length-checked summary")) {
+        Err(e) => Err(e),
+        resp => resp.body
+      }
     }
   }
 }

@@ -8,7 +8,7 @@ object JWTClaims {
 
 fn jwt_sign(claims: JWTClaims, secret: String) -> String effect [Crypto, JSON] {
   let header_obj = Header { alg: "HS256", typ: "JWT" }
-  let header = Crypto.base64url_encode(JSON.encode(header_obj))
+  let header = Crypto.base64url_encode(JSON.encode(header_obj) ?? "")
   let payload_obj = Payload {
     sub:   claims.sub,
     email: claims.email,
@@ -16,7 +16,7 @@ fn jwt_sign(claims: JWTClaims, secret: String) -> String effect [Crypto, JSON] {
     exp:   claims.exp,
     iat:   claims.iat,
   }
-  let payload = Crypto.base64url_encode(JSON.encode(payload_obj))
+  let payload = Crypto.base64url_encode(JSON.encode(payload_obj) ?? "")
   let signing_input = header + "." + payload
   let sig = Crypto.base64url_encode(
     Crypto.hmac_sha256(secret, signing_input)
@@ -37,18 +37,18 @@ fn jwt_verify(token: String, secret: String) -> Option effect [Crypto, JSON, Tim
     return Option.None
   }
 
-  let payload_json = Crypto.base64url_decode(parts[1])
-  let claims = JSON.decode(payload_json)
+  let payload_json = match Crypto.base64url_decode(parts[1]) {
+    Err(e) => return Option.None,
+    text => text
+  }
+  let claims = match JSON.decode(payload_json, "JWTClaims") {
+    Err(e) => return Option.None,
+    c => c
+  }
 
   if claims.exp < Time.now_unix() { return Option.None }
 
-  Option.Some(value: JWTClaims {
-    sub:   claims.sub,
-    email: claims.email,
-    role:  claims.role,
-    exp:   claims.exp,
-    iat:   claims.iat,
-  })
+  Option.Some(value: claims)
 }
 
 fn jwt_make(sub: String, email: String, role: String,

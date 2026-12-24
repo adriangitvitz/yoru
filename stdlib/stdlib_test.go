@@ -546,8 +546,10 @@ func TestJSONDecode_TypedForm_TagsObjectWithGivenType(t *testing.T) {
 func TestJSONDecode_TypedForm_FieldAccessAfterTagging(t *testing.T) {
 	interp := newInterpWithJSON(t, `object CreateUser { name: String, age: Int }`)
 	res, err := interp.EvalSourceInto(`
-let u = JSON.decode("{\"name\":\"Ada\",\"age\":36}", "CreateUser")
-u.name
+match JSON.decode("{\"name\":\"Ada\",\"age\":36}", "CreateUser") {
+  Err(e) => e,
+  u => u.name
+}
 `)
 	require.NoError(t, err)
 	assert.Equal(t, "Ada", res.LastValue.(*interpreter.StringVal).V)

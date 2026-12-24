@@ -2,11 +2,11 @@
 fn seed() -> Int effect [DB] {
   DB.exec("CREATE TABLE IF NOT EXISTS todos (id TEXT, title TEXT, done TEXT)", [])
   DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", ["t-1", "Buy groceries", "false"])
-  DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", ["t-2", "Write tests", "false"])
+  DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", ["t-2", "Write tests", "false"]) ?? 0
 }
 
 fn count_todos() -> Int effect [DB] {
-  len(DB.query("SELECT * FROM todos", []))
+  len(DB.query("SELECT * FROM todos", []) ?? [])
 }
 
 fn main() effect [DB] {
@@ -43,7 +43,7 @@ fn main() effect [DB] {
   println("=== Error taxonomy ===")
   let bad = DB.query("THIS IS NOT SQL", [])
   match bad {
-    Ok(rows) => println("unexpected ok"),
-    Err(e) => println("query failed with kind: " + to_string(e.kind))
+    Err(e) => println("query failed with kind: " + to_string(e.kind)),
+    rows => println("unexpected ok")
   }
 }

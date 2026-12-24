@@ -2,7 +2,10 @@
 object User { id: String, name: String, email: String }
 
 fn fetch_user(id: String) -> String effect [HTTP] {
-  HTTP.get("/users/" + id)
+  match HTTP.get("/users/" + id) {
+    Err(e) => "error: " + e.message,
+    resp => if resp.status == 404 { "not found" } else { resp.body }
+  }
 }
 
 fn save_user(id: String, data: String) -> String effect [DB] {
@@ -24,13 +27,15 @@ fn sync_user(id: String) -> String effect [HTTP, DB, Log] {
 
 fn main() {
   let http_mock = HttpMock {
-    get: fn(path: String) -> String { "user-data-from-api" }
+    get: fn(path: String) -> HttpResponse {
+      HttpResponse { status: 200, headers: Map.new(), body: "user-data-from-api" }
+    }
   }
   let db_mock = DbMock {
     exec: fn(sql: String, args: [String]) -> Int { 1 }
   }
   let log_mock = LogMock {
-    info: fn(msg: String) -> String { msg }
+    info: fn(msg: String) { }
   }
 
   let result = handle(HTTP) { using: http_mock } in {
@@ -43,7 +48,9 @@ fn main() {
   println(result)
 
   let http_err = HttpMock {
-    get: fn(path: String) -> String { "not found" }
+    get: fn(path: String) -> HttpResponse {
+      HttpResponse { status: 404, headers: Map.new(), body: "" }
+    }
   }
 
   let result2 = handle(HTTP) { using: http_err } in {

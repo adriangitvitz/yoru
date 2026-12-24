@@ -319,8 +319,11 @@ func RunDBProviderConformance(t *testing.T, factory DriverFactory) {
 		interp := confInterp(t, setupDriver(t, factory))
 		v := evalLast(t, interp, `
 DB.exec("INSERT INTO nums (id, n) VALUES ($1, $2)", ["a", 42])
-let row = DB.query_one("SELECT * FROM nums WHERE id = $1", ["a"])
-row.n
+match DB.query_one("SELECT * FROM nums WHERE id = $1", ["a"]) {
+  Err(e) => e,
+  nil => nil,
+  row => row.n
+}
 `)
 		iv, ok := v.(*interpreter.IntVal)
 		require.True(t, ok, "Int column must come back as IntVal, got %T (%v)", v, v)

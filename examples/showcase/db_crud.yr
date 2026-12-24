@@ -1,6 +1,6 @@
 
 fn create_todo(id: String, title: String) -> Int effect [DB] {
-  DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", [id, title, "false"])
+  DB.exec("INSERT INTO todos (id, title, done) VALUES ($1, $2, $3)", [id, title, "false"]) ?? 0
 }
 
 fn list_todos() effect [DB] {
@@ -8,18 +8,18 @@ fn list_todos() effect [DB] {
 }
 
 fn complete_todo(id: String) -> Int effect [DB] {
-  DB.exec("UPDATE todos SET done = $1 WHERE id = $2", ["true", id])
+  DB.exec("UPDATE todos SET done = $1 WHERE id = $2", ["true", id]) ?? 0
 }
 
 fn delete_todo(id: String) -> Int effect [DB] {
-  DB.exec("DELETE FROM todos WHERE id = $1", [id])
+  DB.exec("DELETE FROM todos WHERE id = $1", [id]) ?? 0
 }
 
 fn main() {
   let db = InMemoryDB {
     exec: fn(sql: String, args: [String]) -> Int { 1 },
-    query: fn(sql: String, args: [String]) -> [String] { ["todo-1", "todo-2"] },
-    query_one: fn(sql: String, args: [String]) -> String { "todo-1" }
+    query: fn(sql: String, args: [String]) { [{ id: "todo-1" }, { id: "todo-2" }] },
+    query_one: fn(sql: String, args: [String]) { { id: "todo-1" } }
   }
 
   handle(DB) { using: db } in {

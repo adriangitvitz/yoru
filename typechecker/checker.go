@@ -49,6 +49,7 @@ type Binding struct {
 	Capability string
 	Mutable    bool
 	Consumed   bool
+	Literal    *parser.ObjectLiteral
 }
 
 type Scope struct {
@@ -99,6 +100,8 @@ type Checker struct {
 	globalAgents       map[string]*parser.AgentDecl
 	globalCapabilities map[string]*parser.CapabilityDecl
 	preludeOwned       map[string]bool
+	builtinObjects     map[string]bool
+	literalFieldTypes  map[*parser.ObjectLiteral]map[string]Type
 	bodyHasReturn      bool
 	hostGlobals        []string
 
@@ -153,7 +156,7 @@ var builtinTypes = map[string]Type{
 }
 
 func NewChecker() *Checker {
-	return &Checker{
+	c := &Checker{
 		globalTypes:        make(map[string]Type),
 		globalFns:          make(map[string]*FnType),
 		globalActors:       make(map[string]*ActorType),
@@ -163,6 +166,8 @@ func NewChecker() *Checker {
 		globalAgents:       make(map[string]*parser.AgentDecl),
 		globalCapabilities: make(map[string]*parser.CapabilityDecl),
 		preludeOwned:       make(map[string]bool),
+		builtinObjects:     make(map[string]bool),
+		literalFieldTypes:  make(map[*parser.ObjectLiteral]map[string]Type),
 		usedEffects:        make(map[string]bool),
 		handledEffects:     make(map[string]bool),
 		knownEffects:       defaultKnownEffects(),
@@ -175,6 +180,8 @@ func NewChecker() *Checker {
 		implMethods:        make(map[string]map[string]*parser.FnDecl),
 		protocols:          make(map[string]*parser.ProtocolDecl),
 	}
+	c.installBuiltinObjects()
+	return c
 }
 
 func (c *Checker) addError(msg string) {
@@ -1066,9 +1073,11 @@ func (c *Checker) checkLetStatement(stmt *parser.LetStatement) Type {
 			Capability: cap,
 		})
 	} else {
+		lit, _ := stmt.Value.(*parser.ObjectLiteral)
 		c.scope.define(stmt.Name, &Binding{
 			Type:       valueType,
 			Capability: cap,
+			Literal:    lit,
 		})
 	}
 	return TypeVoid
@@ -1189,6 +1198,12 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 	case *parser.PostfixExpression:
 		inner := c.inferExprType(e.Left)
 		if e.Operator == "?" {
+			if f, isFall := inner.(*FallibleType); isFall {
+				if f.Err {
+					c.checkTryContext()
+				}
+				return f.without(false, true)
+			}
 			if t, ok := c.unwrappedType(inner); ok {
 				c.checkTryContext()
 				return t
@@ -1226,6 +1241,10 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 	case *parser.IndexExpression:
 		left := c.inferExprType(e.Left)
 		c.inferExprType(e.Index)
+		if f, isFall := left.(*FallibleType); isFall {
+			c.addError(fmt.Sprintf("cannot index %s — %s", f.TypeName(), handleHint(f)))
+			return TypeUnknown
+		}
 		return elementTypeOf(left)
 	case *parser.ForInExpression:
 		iterType := c.inferExprType(e.Iterable)
@@ -1333,6 +1352,13 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 		}
 		return TypeBool
 	case "??":
+		if f, isFall := leftType.(*FallibleType); isFall {
+			t := orUnknown(f.Value)
+			if isConcrete(t) && isConcrete(rightType) && !sameType(t, rightType) {
+				c.addError(fmt.Sprintf("fallback of '??' must be %s, got %s", t.TypeName(), rightType.TypeName()))
+			}
+			return t
+		}
 		if t, ok := c.unwrappedType(leftType); ok {
 			if isConcrete(t) && isConcrete(rightType) && !sameType(t, rightType) {
 				c.addError(fmt.Sprintf("fallback of '??' must be %s, got %s", t.TypeName(), rightType.TypeName()))
@@ -1597,7 +1623,11 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		if decl, custom := c.effectDecls[ns.Name]; custom {
 			return c.checkEffectOperation(decl, fa.Field, args, argTypes)
 		}
-		c.checkBuiltinOperation(ns.Name, fa.Field, args, argTypes)
+		ret, _ := c.checkBuiltinOperation(ns.Name, fa.Field, args, argTypes)
+		return ret
+	}
+	if f, isFall := leftType.(*FallibleType); isFall {
+		c.addError(fmt.Sprintf("cannot call '%s' on %s — %s", fa.Field, f.TypeName(), handleHint(f)))
 		return TypeUnknown
 	}
 	if decl := c.enumDeclFor(fa.Left); decl != nil {
@@ -2058,6 +2088,10 @@ func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 		return c.checkVariantConstruction(decl, expr.Field, nil, nil)
 	}
 	leftType := c.inferExprType(expr.Left)
+	if f, isFall := leftType.(*FallibleType); isFall {
+		c.addError(fmt.Sprintf("cannot access field '%s' on %s — %s", expr.Field, f.TypeName(), handleHint(f)))
+		return TypeUnknown
+	}
 	if leftType == nil || leftType == TypeVoid {
 		if ident, ok := expr.Left.(*parser.Identifier); ok && len(ident.Value) > 0 && ident.Value[0] >= 'A' && ident.Value[0] <= 'Z' {
 			return TypeUnknown
@@ -2105,6 +2139,9 @@ func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 	}
 
 	if _, unknown := leftType.(*UnknownType); unknown {
+		return TypeUnknown
+	}
+	if _, untypedObject := leftType.(*BuiltinType); untypedObject {
 		return TypeUnknown
 	}
 
@@ -2327,6 +2364,8 @@ func (c *Checker) checkHandle(expr *parser.HandleExpression) Type {
 	c.inferExprType(expr.Handler)
 	if decl, custom := c.effectDecls[expr.EffectName]; custom {
 		c.checkHandlerLiteral(decl, expr.Handler)
+	} else if _, builtin := builtinOps[expr.EffectName]; builtin {
+		c.checkBuiltinHandler(expr.EffectName, expr.Handler)
 	}
 
 	prevHandled := c.handledEffects
@@ -2523,12 +2562,15 @@ func splitTopLevel(s string) []string {
 }
 
 func isBindingName(name string) bool {
-	return name != "" && name[0] >= 'a' && name[0] <= 'z' && name != "true" && name != "false"
+	return name != "" && name[0] >= 'a' && name[0] <= 'z' && name != "true" && name != "false" && name != "nil"
 }
 
 func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 	subject := c.inferExprType(expr.Subject)
 	vs := c.variantSetFor(subject)
+	fall, isFall := subject.(*FallibleType)
+	remaining := subject
+	wrapsNothing := isFall && isConcrete(fall.Value) && !isResultOrOption(fall.Value)
 
 	covered := map[string]bool{}
 	catchAll := false
@@ -2545,8 +2587,15 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 		case "wildcard":
 			catchAll = catchAll || unguarded
 		case "identifier":
+			if wrapsNothing && (variant == "Ok" || variant == "Some" || variant == "None") {
+				c.addError(fmt.Sprintf("pattern '%s' never matches %s — the success value is not wrapped in Ok", variant, fall.TypeName()))
+			} else if isFall && pat.Value == "nil" && unguarded {
+				if rf, still := remaining.(*FallibleType); still {
+					remaining = rf.without(true, false)
+				}
+			}
 			if isBindingName(pat.Value) {
-				c.scope.define(pat.Value, &Binding{Type: orUnknown(subject), Capability: "ref"})
+				c.scope.define(pat.Value, &Binding{Type: orUnknown(remaining), Capability: "ref"})
 				catchAll = catchAll || unguarded
 			} else if vs != nil && isUppercase(variant) {
 				if _, ok := vs.fields[variant]; !ok {
@@ -2557,6 +2606,15 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 			}
 		case "destructure":
 			var fieldTypes []Type
+			if isFall {
+				if variant == "Err" {
+					if rf, still := remaining.(*FallibleType); still && unguarded {
+						remaining = rf.without(false, true)
+					}
+				} else if wrapsNothing && (variant == "Ok" || variant == "Some") {
+					c.addError(fmt.Sprintf("pattern '%s' never matches %s — the success value is not wrapped in Ok", variant, fall.TypeName()))
+				}
+			}
 			if vs != nil {
 				ft, ok := vs.fields[variant]
 				if !ok {
@@ -2626,6 +2684,18 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 	return c.unifyBranchTypes(armTypes, "match arms")
 }
 
+func isResultOrOption(t Type) bool {
+	name := t.TypeName()
+	return strings.HasPrefix(name, "Result") || strings.HasPrefix(name, "Option")
+}
+
+func handleHint(f *FallibleType) string {
+	if f.Err {
+		return "handle the Err first (match, ? or ??)"
+	}
+	return "handle nil first (match or ??)"
+}
+
 func orUnknown(t Type) Type {
 	if t == nil || t == TypeVoid {
 		return TypeUnknown
@@ -2669,6 +2739,7 @@ func (c *Checker) checkObjectLiteral(expr *parser.ObjectLiteral) Type {
 	for _, f := range expr.Fields {
 		given[f.Name] = c.inferExprType(f.Value)
 	}
+	c.literalFieldTypes[expr] = given
 	if decl, ok := c.objectDecls[expr.Name]; ok {
 		c.checkLiteralAgainstDecl(decl, expr, given)
 	}

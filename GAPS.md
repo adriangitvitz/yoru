@@ -785,8 +785,40 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       typo'd FS option silently ignored, memory DB returned whole rows for
       unsupported selects, built-in operation calls unchecked statically.
       Tests `stdlib/input_errors_test.go`, `typechecker/builtin_ops_test.go`.
-- [ ] **Built-in operation return types** are still unknown to the
-      checker (only names, arity and String/Int arguments are checked).
+- [x] **Built-in operation return types** were unknown to the checker.
+      (closed 2026-12-24: every operation of the 11 checked namespaces has
+      a return contract in `typechecker/builtin_ops.go` — `String`,
+      `T | Err`, `Object | nil | Err`, … — that types the call, narrows
+      under `match`/`?`/`??` and rejects use before the `Err` is handled;
+      handlers that replace a built-in effect must keep the contract.
+      `stdlib/builtin_contracts_test.go` calls every real operation and
+      fails if a value falls outside its contract;
+      `doctest/return_table_test.go` keeps the book's table in step.
+      Tests `typechecker/builtin_returns_test.go`,
+      `typechecker/handler_contract_test.go`.)
+- [x] **`nil =>` in a match bound every value.** The pattern parsed as a
+      binding named `nil`, so `match 1 { nil => "none", v => "some" }`
+      returned `"none"`. (fixed 2026-12-24: it matches only `nil`; test
+      `interpreter/match_nil_pattern_test.go`.)
+- [x] **Field access on an anonymous object was typed `Void`.**
+      `fn f() -> String { let o = { a: "x" }\n o.a }` failed with `must
+      return String but body may not return a value`. (fixed 2026-12-24:
+      the field is untyped; test
+      `TestChecker_AnonymousObjectFieldIsUntypedNotVoid`.)
+- [ ] **A signature cannot name `T | Err`.** A function that returns the
+      raw result of `HTTP.get` must leave its return type out (and is then
+      `Void` to its callers) or handle the `Err` first. Needs union syntax
+      in type expressions.
+- [ ] **Each `EvalSourceInto` chunk is checked alone.** A later chunk
+      does not see objects declared by an earlier one, so
+      `JSON.decode(s, "User")` there is `Any | Err` instead of `User | Err`.
+- [ ] **Built-in contracts are not enforced at run time.** The checker
+      inspects record-literal handlers (and `let` bindings of them); a
+      handler returned by a call, `Ok` vs `Err` inside a lambda, and Go
+      providers installed with `InstallProvider` are trusted. A
+      bad-argument call can still return `Err{*_bad_args}` from an
+      operation whose contract has no `Err`. Run-time contract validation
+      is follow-up work.
 - [ ] **JSON.get** returns nil for a missing key and for a non-object
       first argument alike.
 - [x] **Division by zero is typed as `Int` but evaluates to `Result`.**

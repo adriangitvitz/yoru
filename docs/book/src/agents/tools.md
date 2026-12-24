@@ -224,7 +224,10 @@ tool ApplyPatches {
     mut content = FS.read(i.path) ?? ""
     for op in i.ops {
       content = match op {
-        PatchOp.Fuzzy(o, n, c) => Fuzzy.find_replace(content, o, n, c).result,
+        PatchOp.Fuzzy(o, n, c) => match Fuzzy.find_replace(content, o, n, c) {
+          Err(_) => content,
+          out => out.result
+        },
         PatchOp.Insert(line, text) => insert_line(content, line, text),
         PatchOp.Delete(s, e) => delete_lines(content, s, e),
       }

@@ -25,8 +25,11 @@ func TestInstallAll_DBURL_SQLiteFile_PersistsToDisk(t *testing.T) {
 	v := evalLast(t, interp, `
 DB.exec("CREATE TABLE IF NOT EXISTS notes (id TEXT, body TEXT)", [])
 DB.exec("INSERT INTO notes (id, body) VALUES ($1, $2)", ["n1", "from yoru"])
-let row = DB.query_one("SELECT * FROM notes WHERE id = $1", ["n1"])
-row.body
+match DB.query_one("SELECT * FROM notes WHERE id = $1", ["n1"]) {
+  Err(e) => e,
+  nil => nil,
+  row => row.body
+}
 `)
 	assert.Equal(t, "from yoru", v.(*interpreter.StringVal).V)
 

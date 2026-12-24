@@ -50,9 +50,10 @@ func TestHTTPClient_CustomCA_Succeeds(t *testing.T) {
 
 	interp := httpInterp(t)
 	v := evalLast(t, interp, fmt.Sprintf(`
-let c = HTTP.client({ ca: %q })
-let resp = c.get(%q)
-resp.body
+match HTTP.client({ ca: %q }) {
+  Err(e) => e,
+  c => c.get(%q).body
+}
 `, caPath, ts.URL))
 	assert.Equal(t, "tls ok", v.(*interpreter.StringVal).V)
 }
@@ -82,8 +83,10 @@ func TestHTTPClient_ExpiredCert_VerifyFails(t *testing.T) {
 
 	interp := httpInterp(t)
 	v := evalLast(t, interp, fmt.Sprintf(`
-let c = HTTP.client({ ca: %q })
-c.get(%q)
+match HTTP.client({ ca: %q }) {
+  Err(e) => e,
+  c => c.get(%q)
+}
 `, caPath, ts.URL))
 	assert.Equal(t, "http_tls_verify_failed", resultErrKind(t, v))
 	ev := v.(*interpreter.EnumVal)
@@ -103,8 +106,10 @@ func TestHTTPClient_HostnameMismatch_VerifyFails(t *testing.T) {
 
 	interp := httpInterp(t)
 	v := evalLast(t, interp, fmt.Sprintf(`
-let c = HTTP.client({ ca: %q })
-c.get(%q)
+match HTTP.client({ ca: %q }) {
+  Err(e) => e,
+  c => c.get(%q)
+}
 `, caPath, ts.URL))
 	assert.Equal(t, "http_tls_verify_failed", resultErrKind(t, v))
 }
@@ -158,16 +163,19 @@ func TestHTTPClient_MTLS_EndToEnd(t *testing.T) {
 	interp := httpInterp(t)
 
 	v := evalLast(t, interp, fmt.Sprintf(`
-let bare = HTTP.client({ ca: %q })
-bare.get(%q)
+match HTTP.client({ ca: %q }) {
+  Err(e) => e,
+  bare => bare.get(%q)
+}
 `, caPath, ts.URL))
 	assert.Equal(t, "Err", v.(*interpreter.EnumVal).Variant,
 		"mTLS server must reject a client without a certificate")
 
 	v = evalLast(t, interp, fmt.Sprintf(`
-let c = HTTP.client({ ca: %q, cert: %q, key: %q })
-let resp = c.get(%q)
-resp.body
+match HTTP.client({ ca: %q, cert: %q, key: %q }) {
+  Err(e) => e,
+  c => c.get(%q).body
+}
 `, caPath, clientCert, clientKey, ts.URL))
 	assert.Equal(t, "tls ok", v.(*interpreter.StringVal).V)
 }

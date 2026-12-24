@@ -29,7 +29,9 @@ func (c *Checker) inheritPrelude(prelude *Checker, allowShadow bool) {
 	}
 	if allowShadow {
 		for name := range prelude.globalTypes {
-			c.preludeOwned[name] = true
+			if !prelude.builtinObjects[name] {
+				c.preludeOwned[name] = true
+			}
 		}
 	}
 	for name, fn := range prelude.globalFns {

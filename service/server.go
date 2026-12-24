@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,7 @@ type Server struct {
 	tlsConfig        *tls.Config
 	Warnings         []string
 	userMetricsRoute bool
+	middlewares      []Middleware
 }
 
 func NewServer(config ServiceConfig) (*Server, error) {
@@ -69,11 +71,17 @@ func NewServer(config ServiceConfig) (*Server, error) {
 		}
 	}
 
+	mws, err := resolveMiddlewares(config.Decl.Middlewares, config.Interp)
+	if err != nil {
+		return nil, fmt.Errorf("service '%s': %w", config.Decl.Name, err)
+	}
+
 	srv := &Server{
-		router:    router,
-		config:    config,
-		openAPI:   openAPIJSON,
-		tlsConfig: tlsConfig,
+		router:      router,
+		config:      config,
+		openAPI:     openAPIJSON,
+		tlsConfig:   tlsConfig,
+		middlewares: mws,
 	}
 	for _, route := range config.Decl.Routes {
 		if route.Method == "GET" && prefix+route.Pattern == "/metrics" {
@@ -86,18 +94,19 @@ func NewServer(config ServiceConfig) (*Server, error) {
 	return srv, nil
 }
 
-func resolveMiddlewares(refs []parser.MiddlewareRef, interp *interpreter.Interpreter) []Middleware {
+func resolveMiddlewares(refs []parser.MiddlewareRef, interp *interpreter.Interpreter) ([]Middleware, error) {
 	var mws []Middleware
 	for _, ref := range refs {
-		mw := buildMiddleware(ref, interp)
-		if mw != nil {
-			mws = append(mws, mw)
+		mw, err := buildMiddleware(ref, interp)
+		if err != nil {
+			return nil, err
 		}
+		mws = append(mws, mw)
 	}
-	return mws
+	return mws, nil
 }
 
-func buildMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware {
+func buildMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) (Middleware, error) {
 	customMu.RLock()
 	factory, ok := customMiddlewares[ref.Name]
 	customMu.RUnlock()
@@ -105,29 +114,47 @@ func buildMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) 
 		return factory(ref, interp)
 	}
 
+	bare := func(mw Middleware) (Middleware, error) {
+		if ref.Method != "" {
+			return nil, fmt.Errorf("middleware %s.%s: unknown form — use %s", ref.Name, ref.Method, ref.Name)
+		}
+		return mw, nil
+	}
 	switch ref.Name {
 	case "Logger":
-		return LoggerMiddleware(func(method, path string, status int, duration time.Duration) {})
+		return bare(LoggerMiddleware(func(method, path string, status int, duration time.Duration) {}))
 	case "CORS":
 		return buildCORSMiddleware(ref, interp)
 	case "Recover":
-		return RecoverMiddleware()
+		return bare(RecoverMiddleware())
 	case "RequestID":
-		return RequestIDMiddleware()
+		return bare(RequestIDMiddleware())
 	case "Metrics":
-		return MetricsMiddleware(interp)
+		return bare(MetricsMiddleware(interp))
 	}
-	return nil
+	return nil, fmt.Errorf("unknown middleware '%s' — built-ins are CORS, JWT, Logger, Metrics, RateLimit, Recover, RequestID", ref.Name)
 }
 
 type MiddlewareFactory func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware
 
+type CheckedMiddlewareFactory func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) (Middleware, error)
+
 var (
 	customMu          sync.RWMutex
-	customMiddlewares = map[string]MiddlewareFactory{}
+	customMiddlewares = map[string]CheckedMiddlewareFactory{}
 )
 
 func RegisterMiddleware(name string, factory MiddlewareFactory) {
+	RegisterCheckedMiddleware(name, func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) (Middleware, error) {
+		mw := factory(ref, interp)
+		if mw == nil {
+			return nil, fmt.Errorf("middleware %s: factory returned no middleware", ref.Name)
+		}
+		return mw, nil
+	})
+}
+
+func RegisterCheckedMiddleware(name string, factory CheckedMiddlewareFactory) {
 	customMu.Lock()
 	defer customMu.Unlock()
 	customMiddlewares[name] = factory
@@ -139,25 +166,34 @@ func UnregisterMiddleware(name string) {
 	delete(customMiddlewares, name)
 }
 
-func buildCORSMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware {
+func buildCORSMiddleware(ref parser.MiddlewareRef, interp *interpreter.Interpreter) (Middleware, error) {
 	cfg := CORSConfig{}
+	usage := fmt.Errorf("middleware CORS.%s: unknown form — use CORS, CORS.allow_origin(String) or CORS.allow_origins([String])", ref.Method)
 	switch ref.Method {
 	case "":
 		cfg.AllowedOrigins = []string{"*"}
 	case "allow_origin":
-		if origin, ok := middlewareStringArg(ref, 0, interp); ok {
-			cfg.AllowedOrigins = []string{origin}
+		origin, ok := middlewareStringArg(ref, 0, interp)
+		if !ok || origin == "" || len(ref.Args) != 1 {
+			return nil, fmt.Errorf("middleware CORS.allow_origin needs one non-empty String origin")
 		}
+		cfg.AllowedOrigins = []string{origin}
 	case "allow_origins":
-		if list, ok := middlewareListArg(ref, 0, interp); ok {
-			for _, v := range list {
-				if s, isStr := v.(*interpreter.StringVal); isStr {
-					cfg.AllowedOrigins = append(cfg.AllowedOrigins, s.V)
-				}
-			}
+		list, ok := middlewareListArg(ref, 0, interp)
+		if !ok || len(list) == 0 || len(ref.Args) != 1 {
+			return nil, fmt.Errorf("middleware CORS.allow_origins needs one non-empty List of String origins")
 		}
+		for _, v := range list {
+			s, isStr := v.(*interpreter.StringVal)
+			if !isStr || s.V == "" {
+				return nil, fmt.Errorf("middleware CORS.allow_origins needs one non-empty List of String origins")
+			}
+			cfg.AllowedOrigins = append(cfg.AllowedOrigins, s.V)
+		}
+	default:
+		return nil, usage
 	}
-	return CORSMiddleware(cfg)
+	return CORSMiddleware(cfg), nil
 }
 
 func middlewareStringArg(ref parser.MiddlewareRef, idx int, interp *interpreter.Interpreter) (string, bool) {
@@ -184,9 +220,8 @@ func middlewareListArg(ref parser.MiddlewareRef, idx int, interp *interpreter.In
 
 func (s *Server) Handler() http.Handler {
 	handler := s.coreHandler()
-	if len(s.config.Decl.Middlewares) > 0 {
-		mws := resolveMiddlewares(s.config.Decl.Middlewares, s.config.Interp)
-		handler = Chain(handler, mws...)
+	if len(s.middlewares) > 0 {
+		handler = Chain(handler, s.middlewares...)
 	}
 	return handler
 }
@@ -209,6 +244,13 @@ func (s *Server) coreHandler() http.Handler {
 
 		match := s.router.Match(r.Method, r.URL.Path)
 		if match == nil {
+			if allowed := s.router.AllowedMethods(r.URL.Path); len(allowed) > 0 {
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("Allow", strings.Join(allowed, ", "))
+				w.WriteHeader(405)
+				_, _ = w.Write([]byte(`{"error":"method not allowed"}`))
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(404)
 			data, _ := json.Marshal(map[string]string{"error": "not found"})
@@ -236,7 +278,14 @@ func (s *Server) coreHandler() http.Handler {
 			return
 		}
 
-		args := buildHandlerArgs(r, match.Params)
+		args, badBody := buildHandlerArgs(r, match.Params, fn)
+		if badBody != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(400)
+			data, _ := json.Marshal(map[string]string{"error": badBody})
+			_, _ = w.Write(data)
+			return
+		}
 
 		result, err := s.config.Interp.CallGovernedHandler(fn, args, s.config.Decl.Name, s.config.Decl.Effects)
 		if err != nil {
@@ -301,17 +350,27 @@ func loadTLSConfig(decl *parser.ServiceDecl) (*tls.Config, error) {
 	return cfg, nil
 }
 
-func buildHandlerArgs(r *http.Request, params map[string]string) map[string]interpreter.Value {
+func buildHandlerArgs(r *http.Request, params map[string]string, fn *interpreter.FunctionVal) (map[string]interpreter.Value, string) {
 	args := make(map[string]interpreter.Value)
 	for k, v := range params {
 		args[k] = untrusted(&interpreter.StringVal{V: v})
 	}
 	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
+		wantsBody := slices.ContainsFunc(fn.Params, func(p parser.Param) bool { return p.Name == "body" })
 		body, err := ParseBody(r)
-		if err == nil && body != nil {
+		switch {
+		case !wantsBody:
+		case err != nil:
+			return nil, "invalid JSON body"
+		case body == nil:
+			return nil, "request body is required"
+		default:
+			if _, isNil := body.(*interpreter.NilVal); isNil {
+				return nil, "request body is required"
+			}
 			args["body"] = untrusted(body)
 		}
 	}
 	args["req"] = GoRequestToYoru(r)
-	return args
+	return args, ""
 }

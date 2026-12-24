@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/adriangitvitz/yoru/interpreter"
+	"github.com/adriangitvitz/yoru/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,7 +33,9 @@ func TestService_BuildHandlerArgs_BodyAndPathParamsAreUntrusted(t *testing.T) {
 	req := httptest.NewRequest("POST", "/orders/42", strings.NewReader(`{"note":"x"}`))
 	req.Header.Set("Content-Type", "application/json")
 
-	args := buildHandlerArgs(req, map[string]string{"id": "42"})
+	fn := &interpreter.FunctionVal{Params: []parser.Param{{Name: "req"}, {Name: "id"}, {Name: "body"}}}
+	args, bad := buildHandlerArgs(req, map[string]string{"id": "42"}, fn)
+	require.Empty(t, bad)
 
 	require.Contains(t, args, "body")
 	assert.Equal(t, interpreter.LabelUntrusted, interpreter.LabelsOf(args["body"]))

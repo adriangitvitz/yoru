@@ -2,6 +2,8 @@ package service
 
 import (
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 )
 
@@ -54,6 +56,28 @@ func (r *Router) Register(method, pattern, handler string) error {
 		Segments: segments,
 	})
 	return nil
+}
+
+func (r *Router) AllowedMethods(path string) []string {
+	parts := splitPath(normalizePath(path))
+	var out []string
+	for _, route := range r.routes {
+		if len(route.Segments) != len(parts) || slices.Contains(out, route.Method) {
+			continue
+		}
+		matched := true
+		for i, seg := range route.Segments {
+			if !seg.IsParam && seg.Value != parts[i] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			out = append(out, route.Method)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (r *Router) Match(method, path string) *Match {

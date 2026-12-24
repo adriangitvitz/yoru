@@ -729,14 +729,14 @@ func (interp *Interpreter) registerBuiltins() {
 		if len(args) > 0 {
 			body = args[0]
 		}
-		return &ResponseVal{Status: 200, Body: body}, nil
+		return successResponse(200, body), nil
 	}})
 	interp.env.Set("created", &BuiltinVal{Name: "created", Fn: func(args []Value) (Value, error) {
 		body := Value(&NilVal{})
 		if len(args) > 0 {
 			body = args[0]
 		}
-		return &ResponseVal{Status: 201, Body: body}, nil
+		return successResponse(201, body), nil
 	}})
 	interp.env.Set("no_content", &BuiltinVal{Name: "no_content", Fn: func(args []Value) (Value, error) {
 		return &ResponseVal{Status: 204, Body: &NilVal{}}, nil
@@ -3185,6 +3185,22 @@ func tryDetail(v Value) string {
 		return ""
 	}
 	return ": " + payload.Inspect()
+}
+
+func successResponse(status int, body Value) *ResponseVal {
+	if ev, ok := body.(*EnumVal); ok && ev.TypeName == "Result" {
+		if ev.Variant == "Ok" {
+			return &ResponseVal{Status: status, Body: ev.Fields["value"]}
+		}
+		kind := Value(&StringVal{V: "internal_error"})
+		if e, isObj := ev.Fields["error"].(*ObjectVal); isObj {
+			if k, isStr := e.Fields["kind"].(*StringVal); isStr {
+				kind = &StringVal{V: k.V}
+			}
+		}
+		return &ResponseVal{Status: 500, Body: &ObjectVal{Fields: map[string]Value{"error": kind}}}
+	}
+	return &ResponseVal{Status: status, Body: body}
 }
 
 func callableParams(fn *FunctionVal) []parser.Param {

@@ -963,7 +963,7 @@ service BadAPI {
 	out, err := cmd.CombinedOutput()
 
 	assert.Error(t, err, "expected build to fail")
-	assert.Contains(t, string(out), "unknown handler")
+	assert.Contains(t, string(out), "handler 'nonexistent_handler' is not defined")
 	_ = fmt.Sprintf("%v", err)
 }
 

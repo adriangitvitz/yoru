@@ -875,7 +875,41 @@ func (c *Checker) checkPipelineDecl(decl *parser.PipelineDecl) {
 	}
 }
 
+func (c *Checker) checkServiceRoutes(decl *parser.ServiceDecl) {
+	for _, route := range decl.Routes {
+		label := route.Method + " " + route.Pattern
+		name, params := route.Handler, []string(nil)
+		if route.InlineHandler != nil {
+			name = route.InlineHandler.Name
+			for _, p := range route.InlineHandler.Params {
+				params = append(params, p.Name)
+			}
+		} else if ft, ok := c.globalFns[route.Handler]; ok {
+			params = ft.ParamNames
+		} else {
+			c.addError(fmt.Sprintf("service '%s' route '%s': handler '%s' is not defined", decl.Name, label, route.Handler))
+			continue
+		}
+		bound := map[string]bool{"req": true}
+		for _, seg := range strings.Split(decl.Prefix+route.Pattern, "/") {
+			if strings.HasPrefix(seg, ":") {
+				bound[seg[1:]] = true
+			}
+		}
+		if route.Method == "POST" || route.Method == "PUT" || route.Method == "PATCH" {
+			bound["body"] = true
+		}
+		for _, p := range params {
+			if !bound[p] {
+				c.addError(fmt.Sprintf("service '%s' route '%s': handler '%s' parameter '%s' is not bound — a handler takes req, the route's path parameters and, on POST/PUT/PATCH, body",
+					decl.Name, label, name, p))
+			}
+		}
+	}
+}
+
 func (c *Checker) checkServiceDecl(decl *parser.ServiceDecl) {
+	c.checkServiceRoutes(decl)
 	if len(decl.Effects) == 0 {
 		return
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -124,13 +125,14 @@ func jsonClaimValue(v any) interpreter.Value {
 }
 
 func init() {
-	RegisterMiddleware("JWT", func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware {
-		var secret string
-		if ref.Method == "verify" {
-			if s, ok := middlewareStringArg(ref, 0, interp); ok {
-				secret = s
-			}
+	RegisterCheckedMiddleware("JWT", func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) (Middleware, error) {
+		if ref.Method != "verify" {
+			return nil, fmt.Errorf("middleware JWT.%s: unknown form — use JWT.verify(secret)", ref.Method)
 		}
-		return JWTMiddleware(secret)
+		secret, ok := middlewareStringArg(ref, 0, interp)
+		if !ok || secret == "" || len(ref.Args) != 1 {
+			return nil, fmt.Errorf("middleware JWT.verify needs a non-empty String secret")
+		}
+		return JWTMiddleware(secret), nil
 	})
 }

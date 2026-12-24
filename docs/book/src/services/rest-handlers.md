@@ -23,12 +23,30 @@ service OrderAPI {
 }
 ```
 
-Run with `yoru run` — the service auto-starts on port 8080.
+Run with `yoru run` — the service auto-starts on port 8080. A file with
+several services starts all of them, each on its own port; two services
+on the same address stop the run (`services 'A' and 'B' both listen on
+:8080`). `yoru build --target http` takes exactly one service.
+
+## How handler parameters are bound
+
+Arguments are bound **by name**: `req` gets the request, a parameter
+named like a path segment (`:id` → `id`) gets that segment as a
+`String`, and on `POST`/`PUT`/`PATCH` a parameter named `body` gets the
+decoded JSON body. `yoru check` rejects a route whose handler is not
+defined, and any handler parameter the route does not bind:
+
+```text
+service 'S' route 'GET /y/:a': handler 'two' parameter 'b' is not bound — a handler takes req, the route's path parameters and, on POST/PUT/PATCH, body
+```
+
+A handler may skip parameters it does not need (`fn list() -> Response`
+is fine).
 
 ## Path parameters
 
-`:id` in the route path is passed as an extra positional argument to the
-handler:
+`:id` in the route path is passed to the handler parameter with the same
+name:
 
 ```yoru,ignore
 GET "/users/:user_id/orders/:order_id" -> get_specific_order
@@ -58,6 +76,12 @@ service OrderAPI {
 }
 ```
 
+If the handler declares `body` and the request has no body, the server
+answers `400 {"error":"request body is required"}`; if the body is not
+valid JSON, `400 {"error":"invalid JSON body"}`. The handler is not
+called in either case. Handlers without a `body` parameter ignore the
+request body.
+
 `body` arrives as a dynamic `ObjectVal`. Use `JSON.get(body, "field")`
 to pull fields, then construct your typed object explicitly — there is
 no automatic decoding into a named `object` type today (see
@@ -77,6 +101,14 @@ no automatic decoding into a named `object` type today (see
 | `internal_error(msg)`   | 500 | Unexpected server fault |
 
 Each helper takes care of `Content-Type: application/json` for you.
+
+`ok` and `created` accept a `Result` directly: `Result.Ok(v)` sends `v`,
+and `Result.Err` sends `500 {"error":"<kind>"}` — only the kind, never the
+message, so a database error text does not reach the client. So
+`ok(DB.query(...))` answers 500, not 200, when the query fails.
+
+A request to a known path with the wrong verb gets `405` with an `Allow`
+header listing the verbs the path accepts; an unknown path gets `404`.
 
 The `body` can be a named object, list, primitive, a map built with
 `Map.of(...)`, or a bare `{ key: value }` literal — the helper handles

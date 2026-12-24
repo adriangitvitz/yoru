@@ -7,6 +7,9 @@ with handlers via `req.context` (see [Middleware](./middleware.md)).
 ## JWT
 
 ```yoru
+fn me(req: Request) -> Response { ok("me") }
+fn create_order(req: Request, body: Object) -> Response { created(body) }
+
 service Api {
   middleware: [JWT.verify(env("JWT_SECRET"))]
   GET  "/me"     -> me
@@ -22,6 +25,9 @@ service Api {
 - Checks that `exp` (Unix seconds) is in the future.
 - On success: stamps the decoded claims as a `Map` onto
   `req.context["jwt_claims"]` and lets the request through.
+- Refuses to start when the secret is missing or empty — so
+  `JWT.verify(env("JWT_SECRET"))` with the variable unset is a startup
+  error, not a service that answers 401 to everyone.
 - On any failure (missing header, malformed token, bad signature,
   expired): short-circuits with `401 Unauthorized` and
   `WWW-Authenticate: Bearer realm="api"`.
@@ -73,6 +79,8 @@ relying on the middleware.
 ## Rate limiting
 
 ```yoru
+fn search(req: Request) -> Response { ok([]) }
+
 service Api {
   middleware: [RateLimit.per_ip(100)]   // 100 req/sec per client IP
   GET "/search" -> search
@@ -88,6 +96,8 @@ Two forms:
 | `RateLimit.per_ip(n)` | One bucket per client IP (X-Forwarded-For preferred, then `RemoteAddr`). |
 
 Empty bucket → `429 Too Many Requests` with body `{"error":"rate_limited"}`.
+`n` must be a positive `Int`; a missing or non-positive rate is a startup
+error rather than a limiter that silently lets everything through.
 
 Both refill continuously — no background timer, no per-bucket
 goroutine. A fresh bucket starts full (capacity = `n` tokens), so a

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/adriangitvitz/yoru/agent"
@@ -171,28 +172,8 @@ func runCmd(filename string, scriptArgs []string) (exitCode int) {
 		_, _ = interp.EvalProgram(mainProg)
 	}
 
-	serviceDecls := interp.GetServiceDecls()
-	if len(serviceDecls) > 0 {
-		var decl *parser.ServiceDecl
-		for _, d := range serviceDecls {
-			decl = d
-			break
-		}
-
-		srv, err := service.NewServer(service.ServiceConfig{
-			Decl:   decl,
-			Interp: interp,
-		})
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s: service error: %s\n", filename, err)
-			return 3
-		}
-
-		fmt.Fprintf(os.Stderr, "HTTP server listening on :%d\n", decl.Port)
-		if err := srv.ListenAndServe(); err != nil {
-			fmt.Fprintf(os.Stderr, "%s: server error: %s\n", filename, err)
-			return 3
-		}
+	if code := serveAll(filename, interp); code != 0 {
+		return code
 	}
 
 	return 0
@@ -310,4 +291,41 @@ func loadProgram(interp *interpreter.Interpreter, filename string, prog *parser.
 
 	_, _ = interp.EvalProgram(prog)
 	return 0
+}
+
+func serveAll(filename string, interp *interpreter.Interpreter) int {
+	decls := interp.GetServiceDecls()
+	names := make([]string, 0, len(decls))
+	for name := range decls {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	servers := make([]*service.Server, 0, len(names))
+	ports := map[string]string{}
+	for _, name := range names {
+		decl := decls[name]
+		addr := fmt.Sprintf("%s:%d", decl.Host, decl.Port)
+		if other, clash := ports[addr]; clash {
+			fmt.Fprintf(os.Stderr, "%s: service error: services '%s' and '%s' both listen on %s\n", filename, other, name, addr)
+			return 3
+		}
+		ports[addr] = name
+		srv, err := service.NewServer(service.ServiceConfig{Decl: decl, Interp: interp})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s: service error: %s\n", filename, err)
+			return 3
+		}
+		servers = append(servers, srv)
+	}
+	if len(servers) == 0 {
+		return 0
+	}
+	errs := make(chan error, len(servers))
+	for i, srv := range servers {
+		fmt.Fprintf(os.Stderr, "HTTP server listening on :%d\n", decls[names[i]].Port)
+		go func(s *service.Server) { errs <- s.ListenAndServe() }(srv)
+	}
+	err := <-errs
+	fmt.Fprintf(os.Stderr, "%s: server error: %s\n", filename, err)
+	return 3
 }

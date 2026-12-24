@@ -98,18 +98,10 @@ service ApiPerIp {
 	assert.Equal(t, 200, b1, "IP B should be unaffected by IP A's usage")
 }
 
-func TestRateLimit_BadArg_FailsClosedToPass(t *testing.T) {
-	src := `
-fn ping(req: Request) -> Response { ok("pong") }
-service ApiBadArg {
-  middleware: [RateLimit.rps]
-  GET "/ping" -> ping
-  transport: .http(port: 8080)
-}
-`
-	ts, _ := makeTestServer(t, src)
-	codes := makeBurstClient(ts.URL+"/ping", 5)
-	assert.Equal(t, 5, codes[200], "missing rate arg should be a no-op, not a bouncer")
+func TestRateLimit_MissingArg_FailsAtStartup(t *testing.T) {
+	err := newServerErr(t, "fn ping(req: Request) -> Response { ok(\"pong\") }\nservice ApiBadArg {\n  middleware: [RateLimit.rps]\n  GET \"/ping\" -> ping\n  transport: .http(port: 8080)\n}")
+	require.Error(t, err)
+	assert.Equal(t, "service 'ApiBadArg': middleware RateLimit.rps needs a positive Int, got nil", err.Error())
 }
 
 func doWithIP(t *testing.T, url, ip string) int {

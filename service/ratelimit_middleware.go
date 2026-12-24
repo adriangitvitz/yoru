@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -117,20 +118,21 @@ func writeTooManyRequests(w http.ResponseWriter) {
 }
 
 func init() {
-	RegisterMiddleware("RateLimit", func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) Middleware {
-		var rps int
-		if len(ref.Args) > 0 && interp != nil {
-			v := interp.EvalExpressionPublic(ref.Args[0])
-			if iv, ok := v.(*interpreter.IntVal); ok {
-				rps = int(iv.V)
-			}
+	RegisterCheckedMiddleware("RateLimit", func(ref parser.MiddlewareRef, interp *interpreter.Interpreter) (Middleware, error) {
+		if ref.Method != "rps" && ref.Method != "per_ip" {
+			return nil, fmt.Errorf("middleware RateLimit.%s: unknown form — use RateLimit.rps(Int) or RateLimit.per_ip(Int)", ref.Method)
 		}
-		switch ref.Method {
-		case "rps":
-			return RateLimitMiddleware(rps)
-		case "per_ip":
-			return RateLimitPerIPMiddleware(rps)
+		var got interpreter.Value = &interpreter.NilVal{}
+		if len(ref.Args) == 1 && interp != nil {
+			got = interp.EvalExpressionPublic(ref.Args[0])
 		}
-		return RateLimitMiddleware(0)
+		iv, ok := got.(*interpreter.IntVal)
+		if !ok || iv.V <= 0 {
+			return nil, fmt.Errorf("middleware RateLimit.%s needs a positive Int, got %s", ref.Method, got.Inspect())
+		}
+		if ref.Method == "rps" {
+			return RateLimitMiddleware(int(iv.V)), nil
+		}
+		return RateLimitPerIPMiddleware(int(iv.V)), nil
 	})
 }

@@ -762,6 +762,17 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `Label.endorse(v, "")` passed `yoru check` and `" "` was accepted at
       run time. Tests `typechecker/labels_test.go`,
       `interpreter/flow_permit_test.go`.
+- [x] **Services: silent drops and leaked internals.** (found and fixed
+      2026-12-23) Only one of several services
+      started; unknown/bad middleware was skipped (a rate limiter could
+      vanish); wrong verb was 404; bad JSON bodies surfaced as 500
+      `undefined variable 'body'`; undefined handlers and unbound handler
+      parameters passed `yoru check`; `ok(Err)` was a 200. Tests
+      `service/request_errors_test.go`, `typechecker/service_routes_test.go`,
+      `cmd/yoru/run_services_test.go`, `interpreter/response_result_test.go`.
+- [ ] **Nested `Result` values in response bodies** still serialize as
+      their printed form; only a top-level `Result` passed to `ok`/`created`
+      is converted.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

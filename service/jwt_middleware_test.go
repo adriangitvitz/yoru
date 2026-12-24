@@ -162,20 +162,10 @@ service Api {
 	assert.Equal(t, 401, resp.StatusCode)
 }
 
-func TestJWT_Verify_NoArg_FailsClosed(t *testing.T) {
-	src := `
-fn me(req: Request) -> Response { ok("hi") }
-service Api {
-  middleware: [JWT.verify]
-  GET "/me" -> me
-  transport: .http(port: 8080)
-}
-`
-	ts, _ := makeTestServer(t, src)
-	resp, err := http.Get(ts.URL + "/me")
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, 401, resp.StatusCode)
+func TestJWT_Verify_NoArg_FailsAtStartup(t *testing.T) {
+	err := newServerErr(t, "fn me(req: Request) -> Response { ok(\"hi\") }\nservice Api {\n  middleware: [JWT.verify]\n  GET \"/me\" -> me\n  transport: .http(port: 8080)\n}")
+	require.Error(t, err)
+	assert.Equal(t, "service 'Api': middleware JWT.verify needs a non-empty String secret", err.Error())
 }
 
 func TestJWT_Verify_ClaimsAccessibleByName(t *testing.T) {

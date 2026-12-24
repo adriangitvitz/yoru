@@ -22,6 +22,8 @@ middleware, in order. Names can be **bare** (`Logger`) or
 Example with a mix:
 
 ```yoru
+fn health_check(req: Request) -> Response { ok("up") }
+
 service API {
   middleware: [
     RequestID,
@@ -32,6 +34,15 @@ service API {
   GET "/health" -> health_check
   transport: .http(port: 8080)
 }
+```
+
+Middleware is resolved when the service starts. An unknown name, an
+unknown form or a bad argument stops the service before it listens:
+
+```text
+service 'S': unknown middleware 'Lggr' — built-ins are CORS, JWT, Logger, Metrics, RateLimit, Recover, RequestID
+service 'S': middleware JWT.verify needs a non-empty String secret
+service 'S': middleware RateLimit.rps needs a positive Int, got 0
 ```
 
 Middleware runs in **declaration order on the way in**, reverse on the
@@ -81,13 +92,18 @@ func init() {
 
 Once registered, the name is usable in any `service` declaration:
 
-```yoru
+```yoru,ignore
 service API {
   middleware: [TraceID]
   GET "/" -> handler
   transport: .http(port: 8080)
 }
 ```
+
+A factory registered with `RegisterMiddleware` that returns `nil` is a
+startup error. Use `service.RegisterCheckedMiddleware(name, func(ref,
+interp) (service.Middleware, error))` to reject bad arguments with your
+own message.
 
 User registrations **override** built-ins with the same name — useful
 for replacing the stock `Logger` with one that talks to your structured

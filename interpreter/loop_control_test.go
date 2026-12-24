@@ -111,7 +111,7 @@ fn bad() {
 bad()
 `
 	assert.PanicsWithValue(t, "runtime error: 'break' outside loop", func() {
-		_, _ = EvalSource(src)
+		_, _ = NewInterpreter().EvalSourceRaw(src)
 	})
 }
 
@@ -123,6 +123,6 @@ fn bad() {
 bad()
 `
 	assert.PanicsWithValue(t, "runtime error: 'continue' outside loop", func() {
-		_, _ = EvalSource(src)
+		_, _ = NewInterpreter().EvalSourceRaw(src)
 	})
 }

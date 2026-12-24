@@ -26,7 +26,7 @@ func TestCLI_Run_Panic_ShowsPositionAndSnippet(t *testing.T) {
 
 func TestCLI_Run_PanicInsideExpression_ShowsStatementPosition(t *testing.T) {
 	src := "// leading comment\n" +
-		"for item in 5 {\n" +
+		"for item in Map.of(\"k\", 5).get(\"k\") {\n" +
 		"  println(item)\n" +
 		"}\n"
 	path := filepath.Join(t.TempDir(), "forin.yr")
@@ -35,7 +35,7 @@ func TestCLI_Run_PanicInsideExpression_ShowsStatementPosition(t *testing.T) {
 	r := runYoru(t, []string{"run", path}, "")
 	assert.Equal(t, 3, r.exitCode)
 	assert.Contains(t, r.stderr, "forin.yr:2:1", "position of the for statement, got: %s", r.stderr)
-	assert.Contains(t, r.stderr, "for item in 5 {")
+	assert.Contains(t, r.stderr, "for item in Map.of(\"k\", 5).get(\"k\") {")
 	assert.Contains(t, r.stderr, "// leading comment", "context line above")
 }
 
@@ -52,7 +52,7 @@ func TestCLI_Run_PanicMessage_PreservesRuntimeErrorText(t *testing.T) {
 }
 
 func TestCLI_Run_PanicOnFirstLine_OmitsContextAbove(t *testing.T) {
-	src := "for x in 7 {\n}\n"
+	src := "for x in Map.of(\"k\", 7).get(\"k\") {\n}\n"
 	path := filepath.Join(t.TempDir(), "first.yr")
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
 

@@ -2185,13 +2185,18 @@ func evalPrefixOp(operator string, right Value) Value {
 		if b, ok := right.(*BoolVal); ok {
 			return &BoolVal{V: !b.V}
 		}
+		panic(fmt.Sprintf("runtime error: operator '!' requires Bool, got %s", right.Type()))
 	case "-":
 		switch v := right.(type) {
 		case *IntVal:
+			if v.V == math.MinInt64 {
+				panic("runtime error: integer overflow in unary '-'")
+			}
 			return &IntVal{V: -v.V}
 		case *FloatVal:
 			return &FloatVal{V: -v.V}
 		}
+		panic(fmt.Sprintf("runtime error: operator '-' requires Int or Float, got %s", right.Type()))
 	}
 	return &NilVal{}
 }
@@ -2249,29 +2254,21 @@ func (interp *Interpreter) evalInfix(expr *parser.InfixExpression) Value {
 		return rs
 	}
 
-	if expr.Operator == "&&" {
-		if lb, ok := left.(*BoolVal); ok {
-			if !lb.V {
-				return withLabels(&BoolVal{V: false}, labelsOf(left))
-			}
-			right := interp.evalExpression(expr.Right)
-			if rb, ok := right.(*BoolVal); ok {
-				return withLabels(&BoolVal{V: rb.V}, labelsOf(left)|labelsOf(right))
-			}
+	if expr.Operator == "&&" || expr.Operator == "||" {
+		shortCircuit := expr.Operator == "||"
+		lb, ok := left.(*BoolVal)
+		if ok && lb.V == shortCircuit {
+			return withLabels(&BoolVal{V: shortCircuit}, labelsOf(left))
 		}
-		return withLabels(&BoolVal{V: false}, labelsOf(left))
-	}
-	if expr.Operator == "||" {
-		if lb, ok := left.(*BoolVal); ok {
-			if lb.V {
-				return withLabels(&BoolVal{V: true}, labelsOf(left))
-			}
-			right := interp.evalExpression(expr.Right)
-			if rb, ok := right.(*BoolVal); ok {
-				return withLabels(&BoolVal{V: rb.V}, labelsOf(left)|labelsOf(right))
-			}
+		right := interp.evalExpression(expr.Right)
+		if rs, isReturn := right.(*ReturnSignal); isReturn {
+			return rs
 		}
-		return withLabels(&BoolVal{V: false}, labelsOf(left))
+		rb, rok := right.(*BoolVal)
+		if !ok || !rok {
+			panic(fmt.Sprintf("runtime error: operator '%s' requires Bool operands, got %s and %s", expr.Operator, left.Type(), right.Type()))
+		}
+		return withLabels(&BoolVal{V: rb.V}, labelsOf(left)|labelsOf(right))
 	}
 
 	right := interp.evalExpression(expr.Right)
@@ -2722,24 +2719,17 @@ func subValuesRaw(a, b Value) Value {
 
 func (interp *Interpreter) evalIf(expr *parser.IfExpression) Value {
 	cond := interp.evalExpression(expr.Condition)
-	if isTruthy(cond) {
+	b, ok := cond.(*BoolVal)
+	if !ok {
+		panic(fmt.Sprintf("runtime error: condition of 'if' must be Bool, got %s", cond.Type()))
+	}
+	if b.V {
 		return interp.evalBlockScoped(expr.Consequence)
 	}
 	if expr.Alternative != nil {
 		return interp.evalBlockScoped(expr.Alternative)
 	}
 	return &NilVal{}
-}
-
-func isTruthy(v Value) bool {
-	switch val := v.(type) {
-	case *BoolVal:
-		return val.V
-	case *NilVal:
-		return false
-	default:
-		return true
-	}
 }
 
 func (interp *Interpreter) evalBlock(block *parser.BlockExpression) Value {
@@ -3845,7 +3835,10 @@ func (interp *Interpreter) evalWhile(expr *parser.WhileExpression) Value {
 	for {
 		cond := interp.evalExpression(expr.Condition)
 		b, ok := cond.(*BoolVal)
-		if !ok || !b.V {
+		if !ok {
+			panic(fmt.Sprintf("runtime error: condition of 'while' must be Bool, got %s", cond.Type()))
+		}
+		if !b.V {
 			break
 		}
 		prev := interp.env

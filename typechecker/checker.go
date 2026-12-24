@@ -106,6 +106,7 @@ type Checker struct {
 
 	objectDecls map[string]*parser.ObjectDecl
 	enumDecls   map[string]*parser.EnumDecl
+	loopDepth   int
 	implMethods map[string]map[string]*parser.FnDecl
 	protocols   map[string]*parser.ProtocolDecl
 }
@@ -485,6 +486,9 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 	prevFnEffects := c.currentFnEffects
 	prevReturn := c.bodyHasReturn
 
+	prevLoop := c.loopDepth
+	c.loopDepth = 0
+	defer func() { c.loopDepth = prevLoop }()
 	c.currentFnName = decl.Name
 	c.currentFnReturn = c.resolveType(decl.ReturnType)
 	c.currentFnEffects = decl.Effects
@@ -815,6 +819,16 @@ func (c *Checker) checkStatement(stmt parser.Statement) Type {
 		return c.checkMutStatement(s)
 	case *parser.ReturnStatement:
 		return c.checkReturnStatement(s)
+	case *parser.BreakStatement:
+		if c.loopDepth == 0 {
+			c.addError("'break' outside loop")
+		}
+		return TypeVoid
+	case *parser.ContinueStatement:
+		if c.loopDepth == 0 {
+			c.addError("'continue' outside loop")
+		}
+		return TypeVoid
 	case *parser.ExpressionStatement:
 		return c.inferExprType(s.Expression)
 	case *parser.ImportStatement:
@@ -953,7 +967,23 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		}
 		return TypeVoid
 	case *parser.PrefixExpression:
-		return c.inferExprType(e.Right)
+		rt := c.inferExprType(e.Right)
+		if !isConcrete(rt) {
+			return rt
+		}
+		switch e.Operator {
+		case "!":
+			if rt != TypeBool {
+				c.addError(fmt.Sprintf("operator '!' cannot be applied to %s", rt.TypeName()))
+				return TypeUnknown
+			}
+		case "-":
+			if rt != TypeInt && rt != TypeFloat {
+				c.addError(fmt.Sprintf("operator '-' cannot be applied to %s", rt.TypeName()))
+				return TypeUnknown
+			}
+		}
+		return rt
 	case *parser.InfixExpression:
 		return c.inferInfix(e)
 	case *parser.PostfixExpression:
@@ -998,20 +1028,31 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		return elementTypeOf(left)
 	case *parser.ForInExpression:
 		iterType := c.inferExprType(e.Iterable)
+		if _, isList := iterType.(*ListType); !isList && isConcrete(iterType) {
+			if strings.HasPrefix(iterType.TypeName(), "Map") {
+				c.addError("for-in requires a list, got Map (iterate m.keys() or m.entries())")
+			} else {
+				c.addError(fmt.Sprintf("for-in requires a list, got %s", iterType.TypeName()))
+			}
+		}
 		c.pushScope()
 		if e.Variable != "_" {
 			c.scope.define(e.Variable, &Binding{Type: elementTypeOf(iterType), Capability: "ref", Mutable: true})
 		}
+		c.loopDepth++
 		bodyType := c.checkBlock(e.Body)
+		c.loopDepth--
 		c.popScope()
 		if bodyType != nil && bodyType != TypeVoid {
 			return bodyType
 		}
 		return TypeUnknown
 	case *parser.WhileExpression:
-		c.inferExprType(e.Condition)
+		c.requireBoolCondition("while", c.inferExprType(e.Condition))
 		c.pushScope()
+		c.loopDepth++
 		c.checkBlock(e.Body)
+		c.loopDepth--
 		c.popScope()
 		return TypeVoid
 	case *parser.SuperExpression:
@@ -1068,6 +1109,9 @@ func (c *Checker) inferInfix(expr *parser.InfixExpression) Type {
 		c.checkOperands(expr.Operator, expr.Operator, leftType, rightType)
 		return TypeBool
 	case "&&", "||":
+		if isConcrete(leftType) && isConcrete(rightType) && (leftType != TypeBool || rightType != TypeBool) {
+			c.addError(fmt.Sprintf("operator '%s' cannot be applied to %s and %s", expr.Operator, leftType.TypeName(), rightType.TypeName()))
+		}
 		return TypeBool
 	case "??":
 		if t, ok := c.unwrappedType(leftType); ok {
@@ -1702,21 +1746,53 @@ func (c *Checker) checkHandle(expr *parser.HandleExpression) Type {
 	return bodyType
 }
 
+func (c *Checker) requireBoolCondition(construct string, t Type) {
+	if isConcrete(t) && t != TypeBool {
+		c.addError(fmt.Sprintf("condition of '%s' must be Bool, got %s", construct, t.TypeName()))
+	}
+}
+
 func (c *Checker) checkIf(expr *parser.IfExpression) Type {
-	c.inferExprType(expr.Condition)
+	c.requireBoolCondition("if", c.inferExprType(expr.Condition))
 
 	c.pushScope()
 	consType := c.checkBlock(expr.Consequence)
 	c.popScope()
 
-	if expr.Alternative != nil {
-		c.pushScope()
-		altType := c.checkBlock(expr.Alternative)
-		c.popScope()
-		_ = altType
+	if expr.Alternative == nil {
+		return TypeVoid
 	}
+	c.pushScope()
+	altType := c.checkBlock(expr.Alternative)
+	c.popScope()
 
-	return consType
+	var branches []Type
+	if !diverges(expr.Consequence) {
+		branches = append(branches, consType)
+	}
+	if !diverges(expr.Alternative) {
+		branches = append(branches, altType)
+	}
+	if len(branches) == 0 {
+		return TypeVoid
+	}
+	return c.unifyBranchTypes(branches, "if branches")
+}
+
+func diverges(e parser.Expression) bool {
+	block, ok := e.(*parser.BlockExpression)
+	if !ok || len(block.Statements) == 0 {
+		return false
+	}
+	switch last := block.Statements[len(block.Statements)-1].(type) {
+	case *parser.ReturnStatement, *parser.BreakStatement, *parser.ContinueStatement:
+		return true
+	case *parser.ExpressionStatement:
+		if inner, ok := last.Expression.(*parser.BlockExpression); ok {
+			return diverges(inner)
+		}
+	}
+	return false
 }
 
 type variantSet struct {
@@ -1887,7 +1963,10 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 				c.addError(fmt.Sprintf("match guard must be Bool, got %s", gt.TypeName()))
 			}
 		}
-		armTypes = append(armTypes, c.inferExprType(arm.Body))
+		armType := c.inferExprType(arm.Body)
+		if !diverges(arm.Body) {
+			armTypes = append(armTypes, armType)
+		}
 		c.popScope()
 	}
 
@@ -1902,7 +1981,10 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 			c.addError(fmt.Sprintf("non-exhaustive match on %s: missing %s", vs.name, strings.Join(missing, ", ")))
 		}
 	}
-	return c.unifyArmTypes(armTypes)
+	if len(armTypes) == 0 {
+		return TypeVoid
+	}
+	return c.unifyBranchTypes(armTypes, "match arms")
 }
 
 func orUnknown(t Type) Type {
@@ -1912,7 +1994,7 @@ func orUnknown(t Type) Type {
 	return t
 }
 
-func (c *Checker) unifyArmTypes(types []Type) Type {
+func (c *Checker) unifyBranchTypes(types []Type, what string) Type {
 	var result Type
 	sawUnknown, sawVoid, sawNil := false, false, false
 	for _, t := range types {
@@ -1926,7 +2008,7 @@ func (c *Checker) unifyArmTypes(types []Type) Type {
 		case result == nil:
 			result = t
 		case !sameType(result, t):
-			c.addError(fmt.Sprintf("match arms have different types: %s and %s", result.TypeName(), t.TypeName()))
+			c.addError(fmt.Sprintf("%s have different types: %s and %s", what, result.TypeName(), t.TypeName()))
 			return TypeUnknown
 		}
 	}
@@ -1992,6 +2074,9 @@ func (c *Checker) checkLiteralAgainstDecl(decl *parser.ObjectDecl, expr *parser.
 func (c *Checker) checkLambda(expr *parser.LambdaExpression) Type {
 	c.pushScope()
 	defer c.popScope()
+	prevLoop := c.loopDepth
+	c.loopDepth = 0
+	defer func() { c.loopDepth = prevLoop }()
 	for _, p := range expr.Params {
 		c.scope.define(p.Name, &Binding{
 			Type:       c.resolveType(p.TypeExpr),

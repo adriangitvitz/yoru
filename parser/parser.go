@@ -759,7 +759,17 @@ func (p *Parser) parseMatchArm() MatchArm {
 		return arm
 	}
 	p.nextToken()
-	arm.Body = p.parseExpression(LOWEST)
+	switch p.curToken.Type {
+	case lexer.BREAK:
+		arm.Body = &BlockExpression{Token: p.curToken, Statements: []Statement{&BreakStatement{Token: p.curToken}}}
+	case lexer.CONTINUE:
+		arm.Body = &BlockExpression{Token: p.curToken, Statements: []Statement{&ContinueStatement{Token: p.curToken}}}
+	case lexer.RETURN:
+		tok := p.curToken
+		arm.Body = &BlockExpression{Token: tok, Statements: []Statement{p.parseReturnStatement()}}
+	default:
+		arm.Body = p.parseExpression(LOWEST)
+	}
 
 	return arm
 }

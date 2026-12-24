@@ -660,6 +660,15 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       pattern silently never matched; pattern bindings were untyped; a
       non-Bool guard counted as false; arm types were never compared.
       Tests `interpreter/enums_test.go`, `typechecker/enums_test.go`.
+- [x] **Control flow: truthiness and unchecked branches.** (found and
+      fixed 2026-12-23) `if 1` and `if ""` ran the
+      then-branch while `while 3` never ran; `1 && true` was false, `!5`
+      and `-"x"` were nil; if-branch types were never compared and an
+      if-without-else produced nil as a value; `for x in 5` and `break`
+      outside a loop passed the checker; `break`/`continue`/`return`
+      could not be a match arm body. Tests
+      `interpreter/control_flow_test.go`, `typechecker/control_flow_test.go`,
+      `parser/control_flow_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

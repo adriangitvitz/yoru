@@ -1890,12 +1890,18 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 		if f.caller != nil && f.caller != interp {
 			return f.caller.applyCallback(f, args)
 		}
+		bound := bindArguments(f, make([]string, len(args)), args)
 		prev := interp.env
 		interp.env = NewEnclosedEnvironment(f.Env)
-		for i, p := range f.Params {
-			if i < len(args) {
-				interp.env.Set(p.Name, args[i])
+		if f.Self != nil {
+			interp.env.Set("self", f.Self)
+		}
+		for _, p := range callableParams(f) {
+			val, ok := bound[p.Name]
+			if !ok {
+				val = interp.evalExpression(p.Default)
 			}
+			interp.env.Set(p.Name, val)
 		}
 		result := interp.evalBlock(f.Body)
 		interp.env = prev
@@ -2803,33 +2809,20 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 		fnEnv.Set("self", fn.Self)
 	}
 
-	argIdx := 0
-	for _, param := range fn.Params {
-		if param.Name == "self" {
-			continue
-		}
-		var val Value = &NilVal{}
-
-		for i, arg := range callArgs {
-			if arg.Name == param.Name {
-				val = args[i]
-				break
-			}
-		}
-		if _, ok := val.(*NilVal); ok && argIdx < len(callArgs) && callArgs[argIdx].Name == "" {
-			val = args[argIdx]
-		}
-		argIdx++
-
-		if _, ok := val.(*NilVal); ok && param.Default != nil {
-			val = interp.evalExpression(param.Default)
-		}
-
-		fnEnv.Set(param.Name, val)
+	names := make([]string, len(callArgs))
+	for i, a := range callArgs {
+		names[i] = a.Name
 	}
-
+	bound := bindArguments(fn, names, args)
 	prev := interp.env
 	interp.env = fnEnv
+	for _, param := range callableParams(fn) {
+		val, ok := bound[param.Name]
+		if !ok {
+			val = interp.evalExpression(param.Default)
+		}
+		fnEnv.Set(param.Name, val)
+	}
 	result := interp.evalBlock(fn.Body)
 	interp.env = prev
 
@@ -2843,6 +2836,67 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 		panic("runtime error: 'continue' outside loop")
 	}
 	return result
+}
+
+func callableParams(fn *FunctionVal) []parser.Param {
+	params := make([]parser.Param, 0, len(fn.Params))
+	for _, p := range fn.Params {
+		if p.Name != "self" {
+			params = append(params, p)
+		}
+	}
+	return params
+}
+
+func runtimeArityText(params []parser.Param) string {
+	required := 0
+	for _, p := range params {
+		if p.Default == nil {
+			required++
+		}
+	}
+	total := len(params)
+	if required == total {
+		if total == 1 {
+			return "1 argument"
+		}
+		return fmt.Sprintf("%d arguments", total)
+	}
+	return fmt.Sprintf("%d to %d arguments", required, total)
+}
+
+func bindArguments(fn *FunctionVal, names []string, args []Value) map[string]Value {
+	params := callableParams(fn)
+	arityErr := func() string {
+		return fmt.Sprintf("runtime error: function '%s' expects %s, got %d", fn.Name, runtimeArityText(params), len(args))
+	}
+	bound := make(map[string]Value, len(args))
+	positional, named := 0, false
+	for i, name := range names {
+		if name == "" {
+			if positional >= len(params) {
+				panic(arityErr())
+			}
+			bound[params[positional].Name] = args[i]
+			positional++
+			continue
+		}
+		named = true
+		if !slices.ContainsFunc(params, func(p parser.Param) bool { return p.Name == name }) {
+			panic(fmt.Sprintf("runtime error: function '%s' has no parameter '%s'", fn.Name, name))
+		}
+		bound[name] = args[i]
+	}
+	for _, p := range params {
+		if _, ok := bound[p.Name]; ok || p.Default != nil {
+			continue
+		}
+		if named {
+			panic(fmt.Sprintf("runtime error: function '%s' is missing argument '%s'", fn.Name, p.Name))
+		}
+		panic(arityErr())
+	}
+	return bound
 }
 
 func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) Value {

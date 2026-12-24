@@ -476,10 +476,16 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       (`inferInfix` returns the left type without comparing) and
       `evalBinary` falls through to `NilVal`. Inconsistent with `+=`,
       which panics on unsupported operands since Session 35.
-- [ ] **Call arity is unchecked.** (checker half fixed 2026-11-17 for
+- [x] **Call arity is unchecked.** (checker half fixed 2026-11-17 for
       direct calls to declared functions: `function '<f>' expects <n>
-      arguments, got <m>`; tests `typechecker/calls_test.go`. Calls
-      through a binding still bind silently at runtime → T7.) With `fn two(a: Int, b: Int)`,
+      arguments, got <m>`; tests `typechecker/calls_test.go`. Runtime
+      half fixed 2026-12-23: `bindArguments` panics on too few / too
+      many positional arguments, an unknown named argument, or a missing
+      required one, for direct calls, calls through a binding, methods
+      (`self` not counted) and callbacks passed to builtins; an explicit
+      `nil` is no longer replaced by the default, and defaults are
+      evaluated in the callee scope; tests
+      `interpreter/runtime_arity_test.go`.) With `fn two(a: Int, b: Int)`,
       `two(1)` binds `b` to `nil` and returns `nil`; `two(1, 2, 3)` drops
       the extra argument and returns `3`. `inferCall` never looks at the
       parameter list; `callFunction` binds whatever it is given.

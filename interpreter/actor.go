@@ -76,6 +76,10 @@ func (interp *Interpreter) spawnSupervisedActor(
 func (a *Actor) run() {
 	defer func() {
 		r := recover()
+		if r != nil {
+			reason := fmt.Sprintf("%v", r)
+			a.ref.crashReason.Store(&reason)
+		}
 		close(a.done)
 		if r != nil {
 			reason := fmt.Sprintf("%v", r)

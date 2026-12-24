@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/adriangitvitz/yoru/parser"
 )
@@ -204,9 +205,17 @@ func (v *BuiltinVal) Inspect() string     { return "<builtin " + v.Name + ">" }
 func (v *BuiltinVal) Equals(o Value) bool { return v == o }
 
 type ActorRef struct {
-	Name    string
-	Mailbox chan ActorMessage
-	Done    chan struct{}
+	Name        string
+	Mailbox     chan ActorMessage
+	Done        chan struct{}
+	crashReason atomic.Pointer[string]
+}
+
+func (v *ActorRef) CrashReason() string {
+	if r := v.crashReason.Load(); r != nil {
+		return *r
+	}
+	return ""
 }
 
 func (v *ActorRef) Type() string        { return "Actor" }

@@ -13,9 +13,9 @@ fn main() {
   println("Math.PI_APPROX      = " + to_string(Math.PI_APPROX))
   println("")
 
-  println("-- Non-Exported Names (should be nil) --")
-  println("Math.helper_value   = " + to_string(Math.helper_value) + " (not exported)")
-  println("Math._internal_cache = " + to_string(Math._internal_cache) + " (private + not exported)")
+  println("-- Non-Exported Names --")
+  println("Math.helper_value and Math._internal_cache are not exported: reading")
+  println("either fails with: runtime error: imported module has no export '<name>'")
   println("")
 
   println("-- Flat Import (shapes) --")

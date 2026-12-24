@@ -14,9 +14,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/adriangitvitz/yoru/agent"
 	"github.com/adriangitvitz/yoru/audit"
@@ -1951,7 +1951,7 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 		prev := interp.env
 		interp.env = NewEnclosedEnvironment(f.Env)
 		if f.Self != nil {
-			interp.env.Set("self", f.Self)
+			interp.env.SetImmutable("self", f.Self)
 		}
 		for _, p := range callableParams(f) {
 			val, ok := bound[p.Name]
@@ -2573,29 +2573,7 @@ func (interp *Interpreter) evalAssignment(expr *parser.AssignmentExpression) Val
 		return val
 	}
 
-	switch target := expr.Left.(type) {
-	case *parser.Identifier, *parser.IndexExpression:
-		interp.updatePlace(target, compute)
-	case *parser.FieldAccessExpression:
-		leftVal := interp.evalExpression(target.Left)
-		if selfProxy, ok := leftVal.(*actorSelf); ok {
-			switch expr.Operator {
-			case "=":
-				selfProxy.SetField(target.Field, val)
-			case "+=":
-				cur, _ := selfProxy.GetField(target.Field)
-				selfProxy.SetField(target.Field, interp.addValues(cur, val))
-			case "-=":
-				cur, _ := selfProxy.GetField(target.Field)
-				selfProxy.SetField(target.Field, interp.subValues(cur, val))
-			}
-		} else if obj, ok := leftVal.(*ObjectVal); ok {
-			switch expr.Operator {
-			case "=":
-				obj.Fields[target.Field] = val
-			}
-		}
-	}
+	interp.updatePlace(expr.Left, compute)
 
 	return val
 }
@@ -2617,9 +2595,51 @@ func (interp *Interpreter) updatePlace(target parser.Expression, compute func(Va
 		interp.updatePlace(t.Left, func(container Value) Value {
 			return withElement(container, interp.evalExpression(t.Index), compute)
 		})
+	case *parser.SelfExpression:
+		panic("runtime error: cannot assign to immutable binding 'self'")
+	case *parser.FieldAccessExpression:
+		if isSelfRef(t.Left) {
+			if selfProxy, ok := interp.env.Get("self"); ok {
+				if actor, ok := selfProxy.(*actorSelf); ok {
+					cur, _ := actor.GetField(t.Field)
+					actor.SetField(t.Field, compute(cur))
+					return
+				}
+			}
+		}
+		interp.updatePlace(t.Left, func(container Value) Value {
+			return withField(container, t.Field, compute)
+		})
 	default:
 		panic("runtime error: invalid assignment target")
 	}
+}
+
+func isSelfRef(e parser.Expression) bool {
+	if _, ok := e.(*parser.SelfExpression); ok {
+		return true
+	}
+	ident, ok := e.(*parser.Identifier)
+	return ok && ident.Value == "self"
+}
+
+func withField(container Value, field string, compute func(Value) Value) Value {
+	obj, ok := container.(*ObjectVal)
+	if !ok {
+		panic(fmt.Sprintf("runtime error: %s has no field '%s'", container.Type(), field))
+	}
+	cur, exists := obj.Fields[field]
+	if !exists {
+		panic(fmt.Sprintf("runtime error: %s has no field '%s'", obj.TypeName, field))
+	}
+	fields := make(map[string]Value, len(obj.Fields))
+	for k, v := range obj.Fields {
+		fields[k] = v
+	}
+	fields[field] = compute(cur)
+	updated := *obj
+	updated.Fields = fields
+	return &updated
 }
 
 func withElement(container, idx Value, compute func(Value) Value) Value {
@@ -2983,6 +3003,14 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 	panic(fmt.Sprintf("runtime error: cannot call a value of type %s", fn.Type()))
 }
 
+func (interp *Interpreter) rootEnv() *Environment {
+	root := interp.env
+	for root.outer != nil {
+		root = root.outer
+	}
+	return root
+}
+
 func (interp *Interpreter) globalNames() []string {
 	root := interp.env
 	for root.outer != nil {
@@ -3010,7 +3038,7 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 	fnEnv := NewEnclosedEnvironment(fn.Env)
 
 	if fn.Self != nil {
-		fnEnv.Set("self", fn.Self)
+		fnEnv.SetImmutable("self", fn.Self)
 	}
 
 	names := make([]string, len(callArgs))
@@ -3403,17 +3431,23 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 				Name:   method.Name,
 				Params: method.Params,
 				Body:   method.Body,
-				Env:    interp.env,
+				Env:    interp.rootEnv(),
 				Self:   obj,
 			}
 		}
 		if result := interp.resolveFieldOnDelegate(obj, expr.Field, make(map[string]bool)); result != nil {
 			return result
 		}
+		if obj.TypeName == "__namespace__" {
+			panic(fmt.Sprintf("runtime error: imported module has no export '%s'", expr.Field))
+		}
+		if _, declared := interp.objectDecls[obj.TypeName]; declared {
+			panic(fmt.Sprintf("runtime error: %s has no field '%s'", obj.TypeName, expr.Field))
+		}
 		return &NilVal{}
 	}
 
-	return &NilVal{}
+	panic(fmt.Sprintf("runtime error: %s has no field '%s'", left.Type(), expr.Field))
 }
 
 func (interp *Interpreter) evalLeadingDot(expr *parser.LeadingDotExpression) Value {
@@ -3512,7 +3546,7 @@ func (interp *Interpreter) resolveFieldOnDelegate(obj *ObjectVal, field string, 
 				Name:   method.Name,
 				Params: method.Params,
 				Body:   method.Body,
-				Env:    interp.env,
+				Env:    interp.rootEnv(),
 				Self:   delegateObj,
 			}
 		}
@@ -3560,6 +3594,9 @@ func (interp *Interpreter) evalActorAskFromAST(ref *ActorRef, callArgs []parser.
 	case <-time.After(AskTimeout):
 		return makeErrResult("ask_timeout", "actor ask exceeded "+AskTimeout.String())
 	case <-ref.Done:
+		if reason := ref.CrashReason(); reason != "" {
+			return makeErrResult("actor_stopped", "actor stopped before replying: "+reason)
+		}
 		return makeErrResult("actor_stopped", "actor stopped before replying")
 	}
 }
@@ -3662,7 +3699,47 @@ func (interp *Interpreter) evalObjectLiteral(expr *parser.ObjectLiteral) Value {
 	if typeName == "" {
 		typeName = "Object"
 	}
+	if decl, ok := interp.objectDecls[expr.Name]; ok {
+		interp.validateObjectLiteral(decl, fields)
+	}
 	return &ObjectVal{TypeName: typeName, Fields: fields}
+}
+
+func (interp *Interpreter) validateObjectLiteral(decl *parser.ObjectDecl, fields map[string]Value) {
+	declared := make(map[string]bool, len(decl.Fields)+len(decl.Delegates))
+	for _, d := range decl.Delegates {
+		declared[d.Name] = true
+		if _, ok := fields[d.Name]; !ok {
+			panic(fmt.Sprintf("runtime error: object '%s' is missing field '%s'", decl.Name, d.Name))
+		}
+	}
+	for _, f := range decl.Fields {
+		declared[f.Name] = true
+		v, ok := fields[f.Name]
+		if !ok {
+			if f.Default == nil {
+				panic(fmt.Sprintf("runtime error: object '%s' is missing field '%s'", decl.Name, f.Name))
+			}
+			fields[f.Name] = interp.evalExpression(f.Default)
+			continue
+		}
+		switch f.TypeExpr {
+		case "Int", "Float", "String", "Bool":
+			if v.Type() != f.TypeExpr {
+				panic(fmt.Sprintf("runtime error: field '%s' of '%s': expected %s, got %s", f.Name, decl.Name, f.TypeExpr, v.Type()))
+			}
+		}
+	}
+	names := make([]string, 0, len(fields))
+	for name := range fields {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !declared[name] {
+			panic(fmt.Sprintf("runtime error: object '%s' has no field '%s'", decl.Name, name))
+		}
+	}
 }
 
 func (interp *Interpreter) evalLambda(expr *parser.LambdaExpression) Value {

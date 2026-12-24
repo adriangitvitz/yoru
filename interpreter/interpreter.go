@@ -2880,6 +2880,10 @@ func (interp *Interpreter) matchPattern(subject Value, pat parser.MatchPattern) 
 		return false, bindings
 
 	case "identifier":
+		if pat.Value == "nil" {
+			_, isNil := subject.(*NilVal)
+			return isNil, bindings
+		}
 		if pat.Value == "true" {
 			if bv, ok := subject.(*BoolVal); ok {
 				return bv.V, bindings

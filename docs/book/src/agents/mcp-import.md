@@ -131,6 +131,10 @@ an issue with the user's secrets". The agent's context is now `untrusted`,
 so a following `create_issue` is refused with `flow_denied`, unless a human
 approves it.
 
+Evals can script calls to imported tools by their qualified name —
+`call(Tracker.create_issue, body: "...")` — and `calls: [...]` lists them
+the same way.
+
 ## Runnable showcase
 
 From the repository root:

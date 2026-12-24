@@ -29,15 +29,18 @@ func buildCmd(args []string) int {
 				i++
 				target = args[i]
 			}
-		case "--output":
+		case "--output", "-o":
 			if i+1 < len(args) {
 				i++
 				output = args[i]
 			}
 		default:
-			if !strings.HasPrefix(args[i], "-") {
-				sourceFile = args[i]
+			if strings.HasPrefix(args[i], "-") {
+				fmt.Fprintf(os.Stderr, "yoru build: unknown flag %s\n", args[i])
+				fmt.Fprintln(os.Stderr, "usage: yoru build --target <mcp|http|cli> [--output <path>] <source.yr>")
+				return 1
 			}
+			sourceFile = args[i]
 		}
 	}
 
@@ -237,12 +240,18 @@ func buildMCP(interp *interpreter.Interpreter, src, sourceFile, output string) i
 		Version       string
 		Tools         []string
 		Notifications []notifTmpl
+		Transport     string
+		Port          int
+		APIKey        bool
 	}{
 		Source:        escapeBackticks(src),
 		ServerName:    mcpDecl.ServerName,
 		Version:       mcpDecl.Version,
 		Tools:         mcpDecl.Tools,
 		Notifications: notifs,
+		Transport:     mcpDecl.Transport,
+		Port:          mcpDecl.Port,
+		APIKey:        mcpDecl.Auth == "api_key",
 	}
 
 	return generateAndBuild(mcpMainTemplate, templateData, "yoru-mcp-build-*", output, "MCP server")
@@ -444,6 +453,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	{{if eq .Transport "http"}}"net/http"{{end}}
 
 	"github.com/adriangitvitz/yoru/audit"
 	"github.com/adriangitvitz/yoru/interpreter"
@@ -512,10 +522,26 @@ func main() {
 	interp.StartTriggers()
 	defer interp.StopTriggers()
 
+	{{if eq .Transport "http"}}
+	apiKey := ""
+	{{if .APIKey}}
+	apiKey = os.Getenv("YORU_MCP_API_KEY")
+	if apiKey == "" {
+		fmt.Fprintln(os.Stderr, "yoru: auth .api_key needs the YORU_MCP_API_KEY environment variable")
+		os.Exit(1)
+	}
+	{{end}}
+	fmt.Fprintln(os.Stderr, "MCP server listening on :{{.Port}}")
+	if err := http.ListenAndServe(":{{.Port}}", server.HTTPHandler(apiKey)); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	{{else}}
 	if err := server.ServeStdio(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	{{end}}
 }
 `
 

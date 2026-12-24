@@ -23,3 +23,7 @@ func TestChecker_Eval_ScriptCallArgumentsChecked(t *testing.T) {
 func TestChecker_Eval_ErrorExpectationIsKnown(t *testing.T) {
 	checkOK(t, lookupAgentSrc+"eval E {\n  agent: Support\n  prompt: \"p\"\n  script: [ reply(\"x\") ]\n  expect { error: \"agent_error\" }\n}")
 }
+
+func TestChecker_Eval_ScriptMayCallImportedTool(t *testing.T) {
+	checkOK(t, "mcp_import Calc {\n  command: [\"calc\"]\n  tools {\n    Add { effect: [] }\n  }\n}\nagent M {\n  model: \"m\"\n  system: \"s\"\n  tools: [Calc.Add]\n}\neval E {\n  agent: M\n  prompt: \"p\"\n  script: [\n    call(Calc.Add, a: 2),\n    reply(\"x\"),\n  ]\n  expect { calls: [Calc.Add] }\n}")
+}

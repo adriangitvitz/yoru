@@ -34,9 +34,9 @@ mcp ResearchServer {
 |---------------|--------------------------------------------------|
 | `name`        | MCP server name returned in `initialize`.        |
 | `version`     | Server version string.                           |
-| `tools`       | List of tool types to expose.                    |
-| `transport`   | `.stdio` for desktop clients, `.http(port: N)` for network clients. |
-| `auth`        | Optional. Bare label (`auth: .api_key`, `auth: .jwt`) or parameterised form (`auth: .jwt(secret: env("JWT_SECRET"))`). Args land in `MCPDecl.AuthArgs` for the build step to consume. |
+| `tools`       | List of tool types to expose. Each must be a declared tool (`mcp 'S': tool 'Nope' is not declared`). |
+| `transport`   | `.stdio` (the default) for desktop clients, `.http(port: N)` for network clients. Anything else fails with `mcp 'S': unknown transport '.carrier' — use .stdio or .http(port: N)`. |
+| `auth`        | Optional, HTTP only: `auth: .api_key` requires `Authorization: Bearer <key>` on every request, with the key read from `YORU_MCP_API_KEY` when the server starts (it refuses to start without it). Other schemes (`.jwt`, OAuth) are not supported and fail `yoru check`. |
 
 ## Building the binary
 
@@ -47,9 +47,19 @@ yoru build --target mcp --output ./bin/research-mcp examples/realworld/research_
 This produces a standalone binary. No runtime dependencies beyond the
 network calls the tools themselves make.
 
-> Use the **long flag** `--output`. The short `-o` form is silently
-> ignored and the binary will land at `./<basename>` in the current
-> working directory.
+`-o` is accepted as a short form of `--output`; any other flag is an
+error (`yoru build: unknown flag --ouptut`).
+
+## The HTTP transport
+
+With `transport: .http(port: 8080)` the binary listens on that port and
+accepts JSON-RPC requests as `POST` bodies on any path. It answers each
+request with an `application/json` response, answers notifications with
+`202 Accepted`, and sets an `Mcp-Session-Id` header on the `initialize`
+response. Yoru's own `mcp_import` client (`url: "http://host:8080"`) can
+talk to it. Requests are handled one at a time, and server-initiated
+notifications (`mcp_notify`, `emit` to a declared notification) are only
+delivered over stdio.
 
 ## Smoke-testing from the shell
 
@@ -100,10 +110,20 @@ serves it under `tools/list`. The model sees:
 }
 ```
 
-You never write this by hand; it follows the Yoru type declaration.
-(`Tool.schema()` inside Yoru returns the same data with the field
-spelled `input_schema` — see [Tools](./tools.md). The MCP build
-converts on the way out.)
+You never write this by hand; it follows the Yoru type declaration,
+including nested objects, enums (`enum` lists or `anyOf` with a `kind`
+discriminator), array item shapes and literal defaults.
+`Tool.schema()` inside Yoru returns the same data — see
+[Tools](./tools.md).
+
+## Errors on the wire
+
+A `tools/call` for a tool the server does not expose is a JSON-RPC error
+(code `-32602`, `unknown tool: Nope`). Problems with a known tool are
+tool results with `isError: true`, so the model can read them and try
+again: a missing argument (`missing required argument: a`), a value of
+the wrong type (`type mismatch for 'a': expected Int, got string`), or a
+failure inside the tool.
 
 ## Effects in an MCP context
 

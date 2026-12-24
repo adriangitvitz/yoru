@@ -133,7 +133,7 @@ func (interp *Interpreter) scriptSteps(decl *parser.EvalDecl) ([]agent.ScriptSte
 		if err != nil {
 			return nil, fmt.Errorf("eval '%s': script step %d: %w", decl.Name, i+1, err)
 		}
-		steps = append(steps, agent.ScriptStep{Call: step.Tool, Args: string(raw)})
+		steps = append(steps, agent.ScriptStep{Call: llmToolName(step.Tool), Args: string(raw)})
 	}
 	return steps, nil
 }
@@ -289,8 +289,8 @@ func identifierList(expr parser.Expression) []string {
 	out := []string{}
 	if list, ok := expr.(*parser.ListLiteral); ok {
 		for _, el := range list.Elements {
-			if id, ok := el.(*parser.Identifier); ok {
-				out = append(out, id.Value)
+			if name := parser.QualifiedName(el); name != "" {
+				out = append(out, name)
 			}
 		}
 	}

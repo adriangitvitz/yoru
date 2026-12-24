@@ -2251,6 +2251,31 @@ func (p *Parser) parseMCPDecl() *MCPDecl {
 			}
 			p.nextToken()
 			decl.Transport = p.curToken.Literal
+			if p.peekTokenIs(lexer.LPAREN) {
+				p.nextToken()
+				for !p.peekTokenIs(lexer.RPAREN) && !p.peekTokenIs(lexer.EOF) {
+					if !p.expectPeek(lexer.IDENT) {
+						return nil
+					}
+					option := p.curToken.Literal
+					if !p.expectPeek(lexer.COLON) {
+						return nil
+					}
+					p.nextToken()
+					val := p.parseExpression(LOWEST)
+					if option != "port" {
+						p.errors = append(p.errors, fmt.Sprintf("mcp transport: unknown option '%s' — use port: N", option))
+					} else if il, ok := val.(*IntegerLiteral); ok {
+						decl.Port = int(il.Value)
+					}
+					if p.peekTokenIs(lexer.COMMA) {
+						p.nextToken()
+					}
+				}
+				if !p.expectPeek(lexer.RPAREN) {
+					return nil
+				}
+			}
 
 		case p.curTokenIs(lexer.IDENT) && p.curToken.Literal == "notifications":
 			if !p.expectPeek(lexer.COLON) {

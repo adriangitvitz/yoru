@@ -366,11 +366,10 @@ func TestServer_ToolsCall_UnknownTool(t *testing.T) {
 		"name":      "nonexistent",
 		"arguments": map[string]any{},
 	}))
-	data, _ := json.Marshal(resp.Result)
-	var result ToolCallResult
-	require.NoError(t, json.Unmarshal(data, &result))
-	assert.True(t, result.IsError)
-	assert.Contains(t, result.Content[0].Text, "unknown tool")
+	require.NotNil(t, resp.Error)
+	assert.Nil(t, resp.Result)
+	assert.Equal(t, CodeInvalidParams, resp.Error.Code)
+	assert.Equal(t, "unknown tool: nonexistent", resp.Error.Message)
 }
 
 func TestServer_ToolsCall_InvalidJSON(t *testing.T) {

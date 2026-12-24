@@ -739,6 +739,17 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       last hid a bug in `examples/realworld/agent_service.yr`, whose
       catch-all match arm stored the whole Result in a String field.
       Tests `interpreter/eval_errors_test.go`, `typechecker/agents_test.go`.
+- [x] **MCP servers: lossy schemas and ignored declarations.** (found
+      and fixed 2026-12-23) tools/list reduced
+      every property to its `type`, so enum inputs reached clients as
+      `{"type": ""}`; `.http(port: N)` and `auth: .api_key` were ignored;
+      unknown transports and undeclared tools were accepted; `-o` was
+      silently ignored. Tests `mcp/schema_fidelity_test.go`,
+      `mcp/http_server_test.go`, `typechecker/mcp_decl_test.go`,
+      `cmd/yoru/build_mcp_http_test.go`.
+- [ ] **MCP HTTP transport limits.** One request at a time; no SSE, so
+      server-initiated notifications are stdio-only; bearer API key is the
+      only auth.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

@@ -208,6 +208,7 @@ type MCPDecl struct {
 	Auth          string
 	AuthArgs      []CallArg
 	Transport     string
+	Port          int
 	Notifications []MCPNotificationDecl
 }
 
@@ -726,6 +727,18 @@ type EvalStep struct {
 	Reply Expression
 }
 
+func QualifiedName(e Expression) string {
+	switch n := e.(type) {
+	case *Identifier:
+		return n.Value
+	case *FieldAccessExpression:
+		if left, ok := n.Left.(*Identifier); ok {
+			return left.Value + "." + n.Field
+		}
+	}
+	return ""
+}
+
 func ParseEvalStep(e Expression) (EvalStep, bool) {
 	call, ok := e.(*CallExpression)
 	if !ok {
@@ -737,11 +750,11 @@ func ParseEvalStep(e Expression) (EvalStep, bool) {
 	}
 	switch {
 	case fn.Value == "call" && len(call.Args) >= 1:
-		name, ok := call.Args[0].Value.(*Identifier)
-		if !ok || call.Args[0].Name != "" {
+		name := QualifiedName(call.Args[0].Value)
+		if name == "" || call.Args[0].Name != "" {
 			return EvalStep{}, false
 		}
-		return EvalStep{Tool: name.Value, Args: call.Args[1:]}, true
+		return EvalStep{Tool: name, Args: call.Args[1:]}, true
 	case fn.Value == "reply" && len(call.Args) == 1:
 		return EvalStep{Reply: call.Args[0].Value}, true
 	}

@@ -485,3 +485,33 @@ func deniedFlow(entries []audit.Entry, want string) bool {
 	}
 	return false
 }
+
+func TestEval_ScriptCanCallImportedTool(t *testing.T) {
+	f := &fakeLinear{description: "Create an issue"}
+	interp, _ := importInterp(t, f, f, nil)
+	loadAndBind(t, interp, linearImport+`
+agent Triage {
+  model: "m"
+  system: "s"
+  tools: [Linear.search_issues, Linear.create_issue]
+}
+eval Files {
+  agent: Triage
+  prompt: "p"
+  script: [
+    call(Linear.create_issue, body: "hello"),
+    reply("filed"),
+  ]
+  expect {
+    calls: [Linear.create_issue]
+    reply: contains("filed")
+  }
+}
+`)
+	var out EvalOutcome
+	for _, decl := range interp.Evals() {
+		out = interp.RunEval(decl)
+	}
+	assert.True(t, out.Passed, "failures: %v", out.Failures)
+	assert.Equal(t, 1, f.creates)
+}

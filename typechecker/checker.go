@@ -443,6 +443,8 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 			c.checkMCPImportDecl(s)
 		case *parser.PipelineDecl:
 			c.checkPipelineDecl(s)
+		case *parser.MCPDecl:
+			c.checkMCPDecl(s)
 		case *parser.ServiceDecl:
 			c.checkServiceDecl(s)
 		case *parser.ImplDecl:
@@ -3044,6 +3046,32 @@ func (c *Checker) checkEvalDecl(decl *parser.EvalDecl) {
 		if !evalExpectations[e.Key] {
 			c.addError(fmt.Sprintf("eval '%s': unknown expectation '%s'", decl.Name, e.Key))
 		}
+	}
+}
+
+func (c *Checker) checkMCPDecl(decl *parser.MCPDecl) {
+	for _, t := range decl.Tools {
+		if _, ok := c.globalTools[t]; !ok {
+			c.addError(fmt.Sprintf("mcp '%s': tool '%s' is not declared", decl.Name, t))
+		}
+	}
+	switch decl.Transport {
+	case "", "stdio":
+	case "http":
+		if decl.Port <= 0 {
+			c.addError(fmt.Sprintf("mcp '%s': transport .http needs port: N", decl.Name))
+		}
+	default:
+		c.addError(fmt.Sprintf("mcp '%s': unknown transport '.%s' — use .stdio or .http(port: N)", decl.Name, decl.Transport))
+	}
+	switch decl.Auth {
+	case "", "none":
+	case "api_key":
+		if decl.Transport != "http" {
+			c.addError(fmt.Sprintf("mcp '%s': auth .api_key requires transport .http", decl.Name))
+		}
+	default:
+		c.addError(fmt.Sprintf("mcp '%s': auth '.%s' is not supported — use .api_key", decl.Name, decl.Auth))
 	}
 }
 

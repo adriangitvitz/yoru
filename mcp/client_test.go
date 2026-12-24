@@ -44,13 +44,13 @@ func TestClient_RPCErrorIsReturned(t *testing.T) {
 	assert.Equal(t, "mcp error -32602: missing tool name", err.Error())
 }
 
-func TestClient_UnknownToolIsAnErrorResult(t *testing.T) {
+func TestClient_UnknownTool_IsAnRPCError(t *testing.T) {
 	c := pipeClient(t, makeServer(t))
 
-	res, err := c.CallTool("missing", json.RawMessage(`{}`))
+	_, err := c.CallTool("missing", json.RawMessage(`{}`))
 
-	require.NoError(t, err)
-	assert.True(t, res.IsError)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown tool: missing")
 }
 
 func TestPinHash_IsStableAcrossPropertyOrderAndSensitiveToDescription(t *testing.T) {

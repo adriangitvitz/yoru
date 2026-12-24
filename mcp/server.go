@@ -150,14 +150,7 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 
 	t := s.config.Tools.Lookup(params.Name)
 	if t == nil {
-		return &Response{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Result: ToolCallResult{
-				Content: []ToolContent{{Type: "text", Text: fmt.Sprintf("unknown tool: %s", params.Name)}},
-				IsError: true,
-			},
-		}
+		return s.errorResponse(req.ID, CodeInvalidParams, fmt.Sprintf("unknown tool: %s", params.Name))
 	}
 
 	args := params.Arguments
@@ -168,17 +161,6 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 	result, err := t.InvokeFn(args)
 	if err != nil {
 		errMsg := err.Error()
-		if strings.Contains(errMsg, "missing required") ||
-			strings.Contains(errMsg, "type mismatch") {
-			return &Response{
-				JSONRPC: "2.0",
-				ID:      req.ID,
-				Result: ToolCallResult{
-					Content: []ToolContent{{Type: "text", Text: errMsg}},
-					IsError: true,
-				},
-			}
-		}
 		return &Response{
 			JSONRPC: "2.0",
 			ID:      req.ID,
@@ -285,16 +267,7 @@ func schemaToToolDef(schema *tool.ToolSchema) ToolDefinition {
 func propsToMCP(in map[string]tool.PropertySchema) map[string]any {
 	out := make(map[string]any, len(in))
 	for name, prop := range in {
-		p := map[string]any{
-			"type": prop.Type,
-		}
-		if prop.Description != "" {
-			p["description"] = prop.Description
-		}
-		if prop.Items != nil {
-			p["items"] = map[string]any{"type": prop.Items.Type}
-		}
-		out[name] = p
+		out[name] = prop
 	}
 	return out
 }

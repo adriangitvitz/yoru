@@ -539,8 +539,11 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
 
 ### Numbers (verified 2026-11-14 against HEAD)
 
-- [ ] **Int and Float never mix; the result is `nil` and comparisons pick
-      the wrong branch.** `7 / 2.0`, `1 + 2.5`, `2.5 * 2` evaluate to `nil`
+- [x] **Int and Float never mix; the result is `nil` and comparisons pick
+      the wrong branch.** (closed: `yoru check` reports `operator '+'
+      cannot be applied to Int and Float`, and at run time `evalBinary`
+      panics `cannot apply '+' to Int and Float` instead of returning
+      `nil`; verified 2026-12-23 with `1 + 2.5` and `1 < 2.5`.) `7 / 2.0`, `1 + 2.5`, `2.5 * 2` evaluate to `nil`
       and pass `check`. Comparisons do the same: `1 < 1.5` is `nil`, and
       `isTruthy(nil)` is `false`, so with `let price = 10`,
       `if price > 9.99 { "expensive" } else { "cheap" }` prints `cheap`
@@ -730,8 +733,12 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       types passed; literal input defaults were missing from the JSON
       Schema. Tests `interpreter/tool_inputs_test.go`,
       `typechecker/tool_calls_test.go`, `tool/defaults_test.go`.
-- [ ] **Built-in effect operations unchecked statically.** `DB.execute`
-      (no such operation) passes `yoru check` and fails at run time.
+- [x] **Built-in effect operations unchecked statically.** `DB.execute`
+      (no such operation) passed `yoru check` and failed at run time.
+      (closed 2026-12-23: `typechecker/builtin_ops.go` checks operation
+      names, arity and String/Int arguments for 11 namespaces —
+      `DB has no operation 'execute' — use exec, query, query_one,
+      transaction`.)
 - [x] **Agents/evals: failures that passed.** (found and fixed
       2026-12-23) An eval whose chat failed still
       passed when it had no `reply:` expectation; script call arguments,

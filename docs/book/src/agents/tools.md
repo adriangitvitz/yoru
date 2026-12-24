@@ -118,7 +118,28 @@ tools) plus an auto-synthesised `<ToolName>.Input` object.
 let orders = SearchOrders.run(email: "a@example.com")
 ```
 
-Fields are passed as named arguments. Defaults apply when omitted.
+Fields are passed as named arguments (or positionally, in declaration
+order). Defaults apply when omitted, and an `Option[T]` input may be
+left out. The call is checked against the `input { ... }` block both by
+`yoru check` and at run time:
+
+| Mistake | `yoru check` | At run time |
+| --- | --- | --- |
+| a required input is missing | `tool 'Search' is missing input 'email'` | `Result.Err{kind: "tool_input_invalid"}` with the same message |
+| an input the tool does not declare | `tool 'Search' has no input 'emial'` | same, as `tool_input_invalid` |
+| a value of the wrong type | `input 'email' of tool 'Search': expected String, got Int` | same, as `tool_input_invalid` (primitive types) |
+
+The value of `Search.run(...)` is not given a static type: on success it
+is the run function's value (or the validated `Search.Output`), and on
+failure — a denied capability, an invalid input or output — it is a
+`Result.Err`. Match on `Err` first:
+
+```yoru,ignore
+match Search.run(email: "a@example.com") {
+  Err(e) => println("failed: " + e.kind)
+  n => println(n)
+}
+```
 
 ## Getting the JSON Schema
 
@@ -156,7 +177,7 @@ and isn't exposed to user code.)
 | User `enum E` (all unit variants) | `{"type": "string", "enum": [...]}` |
 | User `enum E` (with payloads)     | `{"anyOf": [...]}` with a `kind` discriminator — see below |
 
-Defaults become the `default` in the schema. `@doc("...")` annotations
+Literal defaults (numbers, strings, booleans) become the `default` in the schema; other default expressions only make the field optional. `@doc("...")` annotations
 become the `description` of a field.
 
 ```yoru,ignore

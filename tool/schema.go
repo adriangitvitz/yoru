@@ -34,6 +34,11 @@ type PropertySchema struct {
 	AnyOf       []PropertySchema          `json:"anyOf,omitempty"`
 	Enum        []string                  `json:"enum,omitempty"`
 	Const       string                    `json:"const,omitempty"`
+	Default     json.RawMessage           `json:"default,omitempty"`
+}
+
+type FieldDefaulter interface {
+	FieldDefaultJSON() (json.RawMessage, bool)
 }
 
 func (ts *ToolSchema) ToJSON() ([]byte, error) {
@@ -204,6 +209,11 @@ func FromASTWithResolver(decl ToolDeclLike, resolver TypeResolver) (*ToolSchema,
 		ps := YoruTypeToJSONSchemaWith(input.FieldTypeExpr(), resolver)
 		if ann := input.FieldAnnotation(); ann != nil && ann.Name == "doc" {
 			ps.Description = ann.Value
+		}
+		if d, ok := input.(FieldDefaulter); ok {
+			if raw, has := d.FieldDefaultJSON(); has {
+				ps.Default = raw
+			}
 		}
 		props[input.FieldName()] = ps
 		if !fieldIsOptional(input) {

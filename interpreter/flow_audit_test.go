@@ -157,7 +157,7 @@ tool Outer {
   input { url: String }
   output: String
   effect: [HTTP]
-  fn run(self, i: Outer.Input) -> String { Inner.run(body: HTTP.get(i.url).status) }
+  fn run(self, i: Outer.Input) -> String { Inner.run(body: to_string(HTTP.get(i.url).status)) }
 }
 Outer.run(url: "u")
 `)

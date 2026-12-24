@@ -1540,6 +1540,14 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		}
 		return c.checkMethodInvocation(m, typeName, fa.Field, args, argTypes)
 	}
+	if id, ok := fa.Left.(*parser.Identifier); ok && fa.Field == "run" {
+		if decl, isTool := c.globalTools[id.Value]; isTool && decl.Inputs != nil {
+			if _, local := c.scope.lookup(id.Value); !local {
+				c.checkToolRunArgs(decl, args, argTypes)
+				return TypeUnknown
+			}
+		}
+	}
 	if id, ok := fa.Left.(*parser.Identifier); ok && fa.Field == "run" && isUppercase(id.Value) {
 		if _, local := c.scope.lookup(id.Value); !local && !c.isKnownRunTarget(id.Value) {
 			c.unknownRuns = append(c.unknownRuns, id.Value)
@@ -1599,6 +1607,41 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		c.addError(fmt.Sprintf("%s has no method '%s'", obj.Name, fa.Field))
 	}
 	return TypeUnknown
+}
+
+func (c *Checker) checkToolRunArgs(decl *parser.ToolDecl, args []parser.CallArg, argTypes []Type) {
+	supplied := map[string]bool{}
+	for i, arg := range args {
+		idx := i
+		if arg.Name != "" {
+			idx = slices.IndexFunc(decl.Inputs, func(f parser.Field) bool { return f.Name == arg.Name })
+			if idx < 0 {
+				c.addError(fmt.Sprintf("tool '%s' has no input '%s'", decl.Name, arg.Name))
+				continue
+			}
+		} else if idx >= len(decl.Inputs) {
+			c.addError(fmt.Sprintf("tool '%s' expects %s, got %d", decl.Name, plural(len(decl.Inputs), "input"), len(args)))
+			return
+		}
+		in := decl.Inputs[idx]
+		supplied[in.Name] = true
+		typeExpr := in.TypeExpr
+		if strings.HasPrefix(typeExpr, "Option[") && strings.HasSuffix(typeExpr, "]") {
+			if argTypes[i] == TypeNil {
+				continue
+			}
+			typeExpr = typeExpr[len("Option[") : len(typeExpr)-1]
+		}
+		want := c.resolveType(typeExpr)
+		if want != nil && isConcrete(want) && isConcrete(argTypes[i]) && !sameType(want, argTypes[i]) {
+			c.addError(fmt.Sprintf("input '%s' of tool '%s': expected %s, got %s", in.Name, decl.Name, want.TypeName(), argTypes[i].TypeName()))
+		}
+	}
+	for _, in := range decl.Inputs {
+		if !supplied[in.Name] && in.Default == nil && !strings.HasPrefix(in.TypeExpr, "Option[") {
+			c.addError(fmt.Sprintf("tool '%s' is missing input '%s'", decl.Name, in.Name))
+		}
+	}
 }
 
 func (c *Checker) isKnownRunTarget(name string) bool {

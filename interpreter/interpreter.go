@@ -4285,20 +4285,40 @@ func (interp *Interpreter) evalToolRunLabelled(name string, callArgs []parser.Ca
 		return &NilVal{}
 	}
 
+	for _, arg := range callArgs {
+		if arg.Name != "" && !slices.ContainsFunc(decl.Inputs, func(f parser.Field) bool { return f.Name == arg.Name }) {
+			return makeErrResult("tool_input_invalid", fmt.Sprintf("tool '%s' has no input '%s'", name, arg.Name))
+		}
+	}
+	if len(callArgs) > len(decl.Inputs) {
+		return makeErrResult("tool_input_invalid", fmt.Sprintf("tool '%s' expects %d %s, got %d", name, len(decl.Inputs), plural(len(decl.Inputs), "input", "inputs"), len(callArgs)))
+	}
 	inputFields := make(map[string]Value)
 	for idx, input := range decl.Inputs {
-		var val Value = &NilVal{}
+		var val Value
 		for _, arg := range callArgs {
 			if arg.Name == input.Name {
 				val = interp.evalExpression(arg.Value)
 				break
 			}
 		}
-		if _, isNil := val.(*NilVal); isNil && idx < len(callArgs) && callArgs[idx].Name == "" {
+		if val == nil && idx < len(callArgs) && callArgs[idx].Name == "" {
 			val = interp.evalExpression(callArgs[idx].Value)
 		}
-		if _, isNil := val.(*NilVal); isNil && input.Default != nil {
+		if _, isNil := val.(*NilVal); (val == nil || isNil) && input.Default != nil {
 			val = interp.evalExpression(input.Default)
+		}
+		if val == nil {
+			if !strings.HasPrefix(input.TypeExpr, "Option[") {
+				return makeErrResult("tool_input_invalid", fmt.Sprintf("tool '%s' is missing input '%s'", name, input.Name))
+			}
+			val = &NilVal{}
+		}
+		switch input.TypeExpr {
+		case "Int", "Float", "String", "Bool":
+			if val.Type() != input.TypeExpr {
+				return makeErrResult("tool_input_invalid", fmt.Sprintf("input '%s' of tool '%s': expected %s, got %s", input.Name, name, input.TypeExpr, val.Type()))
+			}
 		}
 		inputFields[input.Name] = deepLabel(val, in)
 	}
@@ -4482,6 +4502,27 @@ type fieldAdapter struct {
 func (f *fieldAdapter) FieldName() string     { return f.field.Name }
 func (f *fieldAdapter) FieldTypeExpr() string { return f.field.TypeExpr }
 func (f *fieldAdapter) FieldHasDefault() bool { return f.field.Default != nil }
+
+func (f *fieldAdapter) FieldDefaultJSON() (json.RawMessage, bool) {
+	var v any
+	switch d := f.field.Default.(type) {
+	case *parser.IntegerLiteral:
+		v = d.Value
+	case *parser.FloatLiteral:
+		v = d.Value
+	case *parser.StringLiteral:
+		v = d.Value
+	case *parser.BooleanLiteral:
+		v = d.Value
+	default:
+		return nil, false
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, false
+	}
+	return raw, true
+}
 
 func (f *fieldAdapter) FieldAnnotation() *tool.AnnotationLike {
 	if f.field.Annotation != nil && f.field.Annotation.Name == "doc" {

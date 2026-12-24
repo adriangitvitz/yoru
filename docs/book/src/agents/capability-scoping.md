@@ -27,7 +27,7 @@ tool ArchiveRecord {
   effect: [DB]
 
   fn run(self, i: ArchiveRecord.Input) -> String {
-    DB.execute("INSERT INTO archive (id, data) VALUES (?, ?)", [i.id, i.data])
+    DB.exec("INSERT INTO archive (id, data) VALUES ($1, $2)", [i.id, i.data])
   }
 }
 ```

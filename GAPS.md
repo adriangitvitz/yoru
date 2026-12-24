@@ -464,11 +464,14 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `typechecker/assignment_type_test.go`) `mut n: Int = 1` then
       `n = "s"` is accepted. `checkAssignment` infers the value type and
       discards it.
-- [ ] **Arithmetic on mismatched operands evaluates to `nil`.**
+- [x] **Arithmetic on mismatched operands evaluates to `nil`.**
       (checker half fixed 2026-11-17: `operator '<op>' cannot be applied
       to <T> and <U>` when both types are known; tests
-      `typechecker/operator_types_test.go`. Values of unknown type, e.g.
-      provider results, still reach `evalBinary` → T6.)
+      `typechecker/operator_types_test.go`. Runtime half fixed
+      2026-12-23: `evalBinary` panics `runtime error: cannot apply '<op>'
+      to <T> and <U>` for anything but `==`/`!=`; tests
+      `interpreter/loud_arithmetic_test.go`. Exposed and fixed the two
+      latent bugs in `pipeline_etl/etl.yr` and `showcase/agent_chat.yr`.)
       `"v" + 1`, `1 + "v"`, `"v" - 1` and `1 + 2.5` all pass the checker
       (`inferInfix` returns the left type without comparing) and
       `evalBinary` falls through to `NilVal`. Inconsistent with `+=`,

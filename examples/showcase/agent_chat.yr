@@ -24,6 +24,6 @@ fn main() {
   let reply = concierge.chat("What time is it?")
   match reply {
     Err(e) => println("agent failed: " + to_string(e))
-    text => println("agent said: " + text)
+    Ok(text) => println("agent said: " + text)
   }
 }

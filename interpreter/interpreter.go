@@ -2285,7 +2285,7 @@ func (interp *Interpreter) evalBinary(expr *parser.InfixExpression, left, right 
 		return &BoolVal{V: !left.Equals(right)}
 	}
 
-	return &NilVal{}
+	panic(fmt.Sprintf("runtime error: cannot apply '%s' to %s and %s", expr.Operator, left.Type(), right.Type()))
 }
 
 func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {

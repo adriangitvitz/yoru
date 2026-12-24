@@ -39,10 +39,10 @@ fn main() {
     agg <- AddEvent(amount: evt)
   }
 
-  let revenue = agg.ask(GetRevenue)
-  let losses = agg.ask(GetLosses)
-  let rev_count = agg.ask(GetRevCount)
-  let loss_count = agg.ask(GetLossCount)
+  let revenue = agg.ask(GetRevenue) ?? 0
+  let losses = agg.ask(GetLosses) ?? 0
+  let rev_count = agg.ask(GetRevCount) ?? 0
+  let loss_count = agg.ask(GetLossCount) ?? 0
   let net = revenue - losses
 
   println("Revenue: " + to_string(revenue) + " (" + to_string(rev_count) + " events) | Losses: " + to_string(losses) + " (" + to_string(loss_count) + " events) | Net: " + to_string(net))

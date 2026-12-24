@@ -15,26 +15,29 @@ Functions always in scope — no import required.
 
 | Function | Purpose |
 |----------|---------|
-| `to_string(v)` | Convert any value to a printable `String`. Whole-valued floats drop `.0`. |
-| `int(s)`       | Parse `String` → `Int`.                         |
-| `float(s)`     | Parse `String` → `Float`.                       |
+| `to_string(v)` | Convert any value to a printable `String`. Whole-valued floats keep `.0`. |
+| `int(s)`       | Parse `String` → `Int`; runtime error on bad input. Also truncates a `Float`. |
+| `float(s)`     | Parse `String` → `Float`; runtime error on bad input. Also widens an `Int`. |
+| `parse_int(s)` | `String` → `Result[Int, Error]`; `Err{kind: parse_failed}` on bad input. |
+| `parse_float(s)` | `String` → `Result[Float, Error]`; `Err{kind: parse_failed}` on bad input. |
 | `type_of(v)`   | Return the type name of `v` as a `String`.      |
 
 ## Math
 
-`abs`, `min`, `max`, `pow`, `sqrt`, `floor`, `ceil`, `round`.
+`abs`, `min`, `max`, `pow`, `sqrt`, `floor`, `ceil`, `round`. Argument and
+result types are in [Primitive types](../tour/primitive-types.md#math-builtins).
 
 ```yoru
-let h = sqrt(pow(3.0, 2.0) + pow(4.0, 2.0))   // 5
+let h = sqrt(pow(3.0, 2.0) + pow(4.0, 2.0))   // 5.0
 ```
 
 ## Lists
 
 | Function | Purpose |
 |----------|---------|
-| `len(xs)`             | Length of a list, string, or bytes. |
+| `len(xs)`             | Length of a list, map, bytes, or string (in code points). |
 | `append(xs, v)`       | Returns a new list with `v` appended. |
-| `slice(xs, lo, hi)`   | Sublist from `lo` (inclusive) to `hi` (exclusive). |
+| `slice(xs, lo, hi)`   | Sublist (or substring) from `lo` (inclusive) to `hi` (exclusive); bounds are clamped. |
 | `map(xs, f)`          | Apply `f` to each element.          |
 | `filter(xs, pred)`    | Keep elements where `pred(x)` is true. |
 | `reduce(xs, init, f)` | Fold left.                          |
@@ -155,7 +158,7 @@ Used by agents to extend their own toolkit mid-conversation. See
 [Self-minting agents](../agents/self-minting.md) for the full pattern.
 
 ```yoru
-define_tool("tool Add { description: \"sum\" input { a: Int, b: Int } output: Int fn run(self, i: Add.Input) -> Int { i.a + i.b } }")
+define_tool("tool Add { description: \"sum\" input { a: Int, b: Int } output: Int effect: [] fn run(self, i: Add.Input) -> Int { i.a + i.b } }")
 Add.run(a: 3, b: 4)   // 7
 ```
 

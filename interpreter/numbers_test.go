@@ -109,3 +109,13 @@ func TestInterp_IntArithmeticAtTheLimits_DoesNotOverflow(t *testing.T) {
 	assert.Equal(t, int64(-9223372036854775807-1), evalInt(t, `(0 - 4611686018427387904) * 2`))
 	assert.Equal(t, int64(-3), evalInt(t, `0 - 7 / 2`))
 }
+
+func TestInterp_ExponentLiteral_IsFloat(t *testing.T) {
+	assert.Equal(t, &FloatVal{V: 1e6}, evalRawLast(t, `1.0e6`))
+	assert.Equal(t, &FloatVal{V: 0.0025}, evalRawLast(t, `2.5E-3`))
+}
+
+func TestInterp_HexLiteral_IsInt(t *testing.T) {
+	assert.Equal(t, &IntVal{V: 255}, evalRawLast(t, `0xff`))
+	assert.Equal(t, &IntVal{V: 4096}, evalRawLast(t, `0x1000`))
+}

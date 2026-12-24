@@ -74,9 +74,10 @@ func KnownBuiltins() map[string]bool {
 }
 
 type builtinSig struct {
-	params   []Type
-	required int
-	ret      func(args []Type) Type
+	params       []Type
+	required     int
+	ret          func(args []Type) Type
+	sameTypeArgs bool
 }
 
 func returns(t Type) func([]Type) Type { return func([]Type) Type { return t } }
@@ -125,7 +126,7 @@ var builtinSigs = map[string]builtinSig{
 	"ceil":        sig(returns(TypeInt), anyT),
 	"round":       sig(returns(TypeInt), anyT),
 	"abs":         sig(sameAsFirst, anyT),
-	"min":         sig(sameAsFirst, anyT, anyT),
-	"max":         sig(sameAsFirst, anyT, anyT),
+	"min":         {params: []Type{anyT, anyT}, required: 2, ret: sameAsFirst, sameTypeArgs: true},
+	"max":         {params: []Type{anyT, anyT}, required: 2, ret: sameAsFirst, sameTypeArgs: true},
 	"range":       {params: []Type{TypeInt, TypeInt}, required: 1, ret: returns(intList)},
 }

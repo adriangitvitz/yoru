@@ -84,3 +84,8 @@ func TestBuiltin_MinMax_Ints(t *testing.T) {
 	assert.Equal(t, &IntVal{V: 9}, evalRawLast(t, `max(2, 9)`))
 	assert.Equal(t, &IntVal{V: -9223372036854775807}, evalRawLast(t, `max(-9223372036854775807, -9223372036854775807 - 1)`))
 }
+
+func TestBuiltin_BytesFromHex_Invalid_NamesInputAndPosition(t *testing.T) {
+	evalPanicExactly(t, `Bytes.from_hex("0g")`, `runtime error: Bytes.from_hex(): invalid hex string "0g": bad character 'g' at index 1`)
+	evalPanicExactly(t, `Bytes.from_hex("abc")`, `runtime error: Bytes.from_hex(): invalid hex string "abc": odd length`)
+}

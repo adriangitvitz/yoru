@@ -232,6 +232,14 @@ func (l *Lexer) readIdentifier() string {
 
 func (l *Lexer) readNumber() (string, TokenType) {
 	start := l.pos
+	if l.ch == '0' && (l.peekChar() == 'x' || l.peekChar() == 'X') && l.pos+2 < len(l.input) && isHexDigit(l.input[l.pos+2]) {
+		l.readChar()
+		l.readChar()
+		for isHexDigit(l.ch) {
+			l.readChar()
+		}
+		return l.input[start:l.pos], INT_LIT
+	}
 	for isDigit(l.ch) {
 		l.readChar()
 	}
@@ -243,6 +251,12 @@ func (l *Lexer) readNumber() (string, TokenType) {
 		}
 		isFloat = true
 	}
+	if n := l.exponentLength(); n > 0 {
+		for range n {
+			l.readChar()
+		}
+		return l.input[start:l.pos], FLOAT_LIT
+	}
 	if suffixLen := l.peekDurationSuffix(); suffixLen > 0 {
 		for range suffixLen {
 			l.readChar()
@@ -253,6 +267,28 @@ func (l *Lexer) readNumber() (string, TokenType) {
 		return l.input[start:l.pos], FLOAT_LIT
 	}
 	return l.input[start:l.pos], INT_LIT
+}
+
+func isHexDigit(ch byte) bool {
+	return isDigit(ch) || ('a' <= ch && ch <= 'f') || ('A' <= ch && ch <= 'F')
+}
+
+func (l *Lexer) exponentLength() int {
+	if l.ch != 'e' && l.ch != 'E' {
+		return 0
+	}
+	i := l.pos + 1
+	if i < len(l.input) && (l.input[i] == '+' || l.input[i] == '-') {
+		i++
+	}
+	digits := i
+	for i < len(l.input) && isDigit(l.input[i]) {
+		i++
+	}
+	if i == digits {
+		return 0
+	}
+	return i - l.pos
 }
 
 func (l *Lexer) peekDurationSuffix() int {

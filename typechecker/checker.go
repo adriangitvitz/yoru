@@ -1219,6 +1219,9 @@ func (c *Checker) checkBuiltinCall(name string, bs builtinSig, args []parser.Cal
 		if i >= len(argTypes) {
 			break
 		}
+		if bs.sameTypeArgs && i > 0 {
+			want = argTypes[0]
+		}
 		if isConcrete(want) && isConcrete(argTypes[i]) && !sameType(want, argTypes[i]) {
 			c.addError(fmt.Sprintf("argument %d of '%s': expected %s, got %s",
 				i+1, name, want.TypeName(), argTypes[i].TypeName()))

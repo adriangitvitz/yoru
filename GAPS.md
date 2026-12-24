@@ -628,8 +628,12 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `Result`, and `x + 1` is `nil`. The `nil` disappears once mixed
       arithmetic is loud (T6); the binding still holds a value of the
       wrong type.
-- [ ] **No exponent literals.** `1e3` is a parse error (`readNumber`
-      stops at the `e`). Missing feature, not a soundness hole.
+- [x] **No exponent literals.** `1e3` is a parse error (`readNumber`
+      stops at the `e`). Missing feature, not a soundness hole. (fixed
+      2026-12-23: the book's type table lists `1.0e6`; `1e3`,
+      `2.5E-3`, `7e+2` lex as `FLOAT_LIT`. Hex `0xff` integer literals
+      added too — the editor grammars already highlighted them. Tests
+      `lexer/exponent_test.go`, `interpreter/numbers_test.go`.)
 
 Not a gap: `int(2.7)` → `2` and `int(-2.7)` → `-2` truncate toward
 zero; `round(2.5)` → `3` rounds half away from zero and already returns

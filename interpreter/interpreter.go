@@ -981,7 +981,7 @@ func (interp *Interpreter) registerBuiltins() {
 				}
 				decoded, err := hex.DecodeString(s.V)
 				if err != nil {
-					return nil, fmt.Errorf("invalid hex string: %s", err)
+					return nil, fmt.Errorf("Bytes.from_hex(): invalid hex string %q: %s", s.V, hexProblem(s.V))
 				}
 				return &BytesVal{V: decoded}, nil
 			}},
@@ -2399,6 +2399,16 @@ func (interp *Interpreter) evalIntInfix(op string, l, r int64) Value {
 		return &BoolVal{V: l != r}
 	}
 	return &NilVal{}
+}
+
+func hexProblem(s string) string {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+			return fmt.Sprintf("bad character %q at index %d", rune(c), i)
+		}
+	}
+	return "odd length"
 }
 
 func pickNumber(name string, a, b Value) (Value, error) {

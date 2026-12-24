@@ -41,3 +41,8 @@ func TestChecker_Builtin_NumericResults(t *testing.T) {
 func TestChecker_Builtin_LocalBindingShadowsBuiltin(t *testing.T) {
 	checkOK(t, "fn main() {\n  let len = fn(a: Int, b: Int) => a + b\n  println(len(1, 2))\n}")
 }
+
+func TestChecker_Builtin_MinMaxMixedTypes_IsError(t *testing.T) {
+	checkErrorsExactly(t, "fn main() {\n  let m = max(1, 2.5)\n}",
+		"argument 2 of 'max': expected Int, got Float")
+}

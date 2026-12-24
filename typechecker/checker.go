@@ -110,6 +110,8 @@ type Checker struct {
 	fnCtx        *fnContext
 	messages     map[string]bool
 	closureScope *Scope
+	selfType     Type
+	implsOf      map[string]map[string]bool
 	implMethods  map[string]map[string]*parser.FnDecl
 	protocols    map[string]*parser.ProtocolDecl
 }
@@ -135,6 +137,15 @@ var builtinTypes = map[string]Type{
 	"Void":     TypeVoid,
 	"Bytes":    &BuiltinType{Name: "Bytes"},
 	"Function": &BuiltinType{Name: "Function"},
+	"Request":  TypeUnknown,
+	"Response": TypeUnknown,
+	"Result":   TypeUnknown,
+	"Option":   TypeUnknown,
+	"List":     TypeUnknown,
+	"Map":      TypeUnknown,
+	"Object":   TypeUnknown,
+	"Actor":    TypeUnknown,
+	"Error":    TypeUnknown,
 }
 
 func NewChecker() *Checker {
@@ -154,6 +165,7 @@ func NewChecker() *Checker {
 		objectDecls:        make(map[string]*parser.ObjectDecl),
 		enumDecls:          make(map[string]*parser.EnumDecl),
 		messages:           make(map[string]bool),
+		implsOf:            make(map[string]map[string]bool),
 		implMethods:        make(map[string]map[string]*parser.FnDecl),
 		protocols:          make(map[string]*parser.ProtocolDecl),
 	}
@@ -181,6 +193,12 @@ func (c *Checker) resolveType(typeExpr string) Type {
 	if t, ok := c.globalTypes[typeExpr]; ok {
 		return t
 	}
+	if typeExpr == "Self" && c.selfType != nil {
+		return c.selfType
+	}
+	if _, ok := c.protocols[typeExpr]; ok {
+		return &ProtocolType{Name: typeExpr}
+	}
 	if strings.HasPrefix(typeExpr, "[") && strings.HasSuffix(typeExpr, "]") {
 		inner := typeExpr[1 : len(typeExpr)-1]
 		elem := c.resolveType(inner)
@@ -196,6 +214,12 @@ func (c *Checker) resolveType(typeExpr string) Type {
 
 func typesMatch(a, b Type) bool {
 	if a == nil || b == nil {
+		return true
+	}
+	if _, ok := a.(*ProtocolType); ok {
+		return true
+	}
+	if _, ok := b.(*ProtocolType); ok {
 		return true
 	}
 	if _, ok := a.(*UnknownType); ok {
@@ -251,7 +275,17 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 				c.implMethods[s.Target] = make(map[string]*parser.FnDecl)
 			}
 			for _, m := range s.Methods {
+				if prev, dup := c.implMethods[s.Target][m.Name]; dup && prev != m {
+					c.addError(fmt.Sprintf("method '%s' is defined twice for %s", m.Name, s.Target))
+					continue
+				}
 				c.implMethods[s.Target][m.Name] = m
+			}
+			if s.Protocol != "" {
+				if c.implsOf[s.Target] == nil {
+					c.implsOf[s.Target] = make(map[string]bool)
+				}
+				c.implsOf[s.Target][s.Protocol] = true
 			}
 		case *parser.ExportStatement:
 			switch inner := s.Inner.(type) {
@@ -498,8 +532,17 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 	prevLoop := c.loopDepth
 	c.loopDepth = 0
 	defer func() { c.loopDepth = prevLoop }()
+	for _, p := range decl.Params {
+		if p.Name != "self" && p.TypeExpr != "" && c.resolveType(p.TypeExpr) == nil {
+			c.addError(fmt.Sprintf("unknown type '%s'", p.TypeExpr))
+		}
+	}
 	c.currentFnName = decl.Name
 	c.currentFnReturn = c.resolveType(decl.ReturnType)
+	if c.currentFnReturn == nil {
+		c.addError(fmt.Sprintf("unknown type '%s'", decl.ReturnType))
+		c.currentFnReturn = TypeUnknown
+	}
 	prevCtx := c.fnCtx
 	c.fnCtx = &fnContext{name: decl.Name, ret: c.currentFnReturn, declaredRet: decl.ReturnType}
 	defer func() { c.fnCtx = prevCtx }()
@@ -1163,6 +1206,9 @@ func (c *Checker) unwrappedType(t Type) (Type, bool) {
 		return nil, false
 	}
 	name := b.Name
+	if name == "Result" || name == "Option" {
+		return TypeUnknown, true
+	}
 	for _, prefix := range []string{"Result[", "Option["} {
 		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, "]") {
 			continue
@@ -1295,6 +1341,16 @@ func (c *Checker) checkCallArgs(name string, ft *FnType, args []parser.CallArg, 
 		}
 		supplied[ft.ParamNames[idx]] = true
 		want := ft.Params[idx]
+		if pt, isProto := want.(*ProtocolType); isProto {
+			got := argTypes[i]
+			_, isObj := got.(*ObjectType)
+			_, isEnum := got.(*EnumType)
+			_, gotProto := got.(*ProtocolType)
+			if (isObj || isEnum) && !gotProto && !c.implements(got, pt.Name, map[string]bool{}) {
+				c.addError(fmt.Sprintf("argument %s of '%s': %s does not implement %s", label, name, got.TypeName(), pt.Name))
+			}
+			continue
+		}
 		if isConcrete(want) && isConcrete(argTypes[i]) && !sameType(want, argTypes[i]) {
 			c.addError(fmt.Sprintf("argument %s of '%s': expected %s, got %s",
 				label, name, want.TypeName(), argTypes[i].TypeName()))
@@ -1370,7 +1426,48 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 	if decl := c.enumDeclFor(fa.Left); decl != nil {
 		return c.checkVariantConstruction(decl, fa.Field, args, argTypes)
 	}
+	if typeName := c.objectTypeNameFor(fa.Left); typeName != "" {
+		m := c.lookupMethod(typeName, fa.Field, map[string]bool{})
+		if m == nil {
+			c.addError(fmt.Sprintf("%s has no method '%s'", typeName, fa.Field))
+			return TypeUnknown
+		}
+		return c.checkMethodInvocation(m, typeName, fa.Field, args, argTypes)
+	}
 	if c.reportFieldOnValueWithoutFields(leftType, fa.Field) {
+		return TypeUnknown
+	}
+	if pt, ok := leftType.(*ProtocolType); ok {
+		proto := c.protocols[pt.Name]
+		for _, pm := range proto.Methods {
+			if pm.Name != fa.Field {
+				continue
+			}
+			for _, e := range pm.Effects {
+				c.recordEffect(e)
+			}
+			ft := &FnType{Name: pm.Name}
+			for _, p := range nonSelfParams(pm.Params) {
+				t := c.resolveType(p.TypeExpr)
+				if t == nil {
+					t = TypeUnknown
+				}
+				ft.Params = append(ft.Params, t)
+				ft.ParamNames = append(ft.ParamNames, p.Name)
+				if p.Default == nil {
+					ft.Required++
+				}
+			}
+			c.checkCallArgs(fa.Field, ft, args, argTypes)
+			if pm.ReturnType == "" || strings.Contains(pm.ReturnType, "Self") {
+				return TypeUnknown
+			}
+			if rt := c.resolveType(pm.ReturnType); rt != nil {
+				return rt
+			}
+			return TypeUnknown
+		}
+		c.addError(fmt.Sprintf("%s has no method '%s'", pt.Name, fa.Field))
 		return TypeUnknown
 	}
 	obj, ok := leftType.(*ObjectType)
@@ -1378,12 +1475,7 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		return TypeUnknown
 	}
 	if m := c.lookupMethod(obj.Name, fa.Field, map[string]bool{}); m != nil {
-		ft := c.methodFnType(m)
-		c.checkCallArgs(fa.Field, ft, args, argTypes)
-		if ft.ReturnType == nil {
-			return TypeUnknown
-		}
-		return ft.ReturnType
+		return c.checkMethodInvocation(m, obj.Name, fa.Field, args, argTypes)
 	}
 	if _, found := c.lookupField(obj.Name, fa.Field, map[string]bool{}); found {
 		return TypeUnknown
@@ -1392,6 +1484,35 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		c.addError(fmt.Sprintf("%s has no method '%s'", obj.Name, fa.Field))
 	}
 	return TypeUnknown
+}
+
+func (c *Checker) objectTypeNameFor(e parser.Expression) string {
+	ident, ok := e.(*parser.Identifier)
+	if !ok {
+		return ""
+	}
+	if _, shadowed := c.scope.lookup(ident.Value); shadowed {
+		return ""
+	}
+	if _, ok := c.objectDecls[ident.Value]; ok {
+		return ident.Value
+	}
+	return ""
+}
+
+func (c *Checker) checkMethodInvocation(m *parser.FnDecl, typeName, name string, args []parser.CallArg, argTypes []Type) Type {
+	for _, e := range m.Effects {
+		c.recordEffect(e)
+	}
+	prevSelf := c.selfType
+	c.selfType = c.globalTypes[typeName]
+	ft := c.methodFnType(m)
+	c.selfType = prevSelf
+	c.checkCallArgs(name, ft, args, argTypes)
+	if ft.ReturnType == nil || ft.ReturnType == TypeVoid {
+		return TypeUnknown
+	}
+	return ft.ReturnType
 }
 
 func (c *Checker) methodFnType(m *parser.FnDecl) *FnType {
@@ -1501,20 +1622,15 @@ func (c *Checker) checkImplDecl(decl *parser.ImplDecl) {
 		c.addError(fmt.Sprintf("undefined type '%s'", decl.Target))
 		target = TypeUnknown
 	}
+	prevSelf := c.selfType
+	c.selfType = target
+	defer func() { c.selfType = prevSelf }()
 	if decl.Protocol != "" {
 		proto, known := c.protocols[decl.Protocol]
 		if !known {
 			c.addError(fmt.Sprintf("undefined protocol '%s'", decl.Protocol))
 		} else {
-			have := map[string]bool{}
-			for _, m := range decl.Methods {
-				have[m.Name] = true
-			}
-			for _, pm := range proto.Methods {
-				if !have[pm.Name] {
-					c.addError(fmt.Sprintf("impl %s for %s is missing method '%s'", decl.Protocol, decl.Target, pm.Name))
-				}
-			}
+			c.checkProtocolConformance(decl, proto)
 		}
 	}
 	for _, m := range decl.Methods {
@@ -1523,6 +1639,88 @@ func (c *Checker) checkImplDecl(decl *parser.ImplDecl) {
 		c.checkFnDecl(m)
 		c.popScope()
 	}
+}
+
+func nonSelfParams(params []parser.Param) []parser.Param {
+	var out []parser.Param
+	for _, p := range params {
+		if p.Name != "self" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (c *Checker) checkProtocolConformance(decl *parser.ImplDecl, proto *parser.ProtocolDecl) {
+	where := fmt.Sprintf("impl %s for %s", decl.Protocol, decl.Target)
+	byName := map[string]*parser.FnDecl{}
+	for _, m := range decl.Methods {
+		byName[m.Name] = m
+	}
+	declared := map[string]bool{}
+	for _, pm := range proto.Methods {
+		declared[pm.Name] = true
+		m, ok := byName[pm.Name]
+		if !ok {
+			c.addError(fmt.Sprintf("impl %s for %s is missing method '%s'", decl.Protocol, decl.Target, pm.Name))
+			continue
+		}
+		want, got := nonSelfParams(pm.Params), nonSelfParams(m.Params)
+		if len(want) != len(got) {
+			c.addError(fmt.Sprintf("%s: method '%s' takes %s, the protocol declares %d", where, m.Name, plural(len(got), "parameter"), len(want)))
+			continue
+		}
+		for i := range want {
+			wt, gt := c.resolveType(want[i].TypeExpr), c.resolveType(got[i].TypeExpr)
+			if wt != nil && gt != nil && isConcrete(wt) && isConcrete(gt) && !sameType(wt, gt) {
+				c.addError(fmt.Sprintf("%s: parameter '%s' of method '%s' is %s, the protocol declares %s", where, got[i].Name, m.Name, gt.TypeName(), wt.TypeName()))
+			}
+		}
+		wantRet := strings.ReplaceAll(pm.ReturnType, "Self", decl.Target)
+		if wantRet != m.ReturnType {
+			wr, gr := c.resolveType(wantRet), c.resolveType(m.ReturnType)
+			if wr == nil || gr == nil || !isConcrete(wr) || !isConcrete(gr) || !sameType(wr, gr) || wr.TypeName() != gr.TypeName() {
+				shown := m.ReturnType
+				if shown == "" {
+					shown = "nothing"
+				}
+				c.addError(fmt.Sprintf("%s: method '%s' returns %s, the protocol declares %s", where, m.Name, shown, wantRet))
+			}
+		}
+		allowed := map[string]bool{}
+		for _, e := range pm.Effects {
+			allowed[e] = true
+		}
+		for _, e := range m.Effects {
+			if !allowed[e] {
+				c.addError(fmt.Sprintf("%s: method '%s' declares effect '%s', which the protocol does not", where, m.Name, e))
+			}
+		}
+	}
+	for _, m := range decl.Methods {
+		if !declared[m.Name] {
+			c.addError(fmt.Sprintf("%s: method '%s' is not part of protocol '%s'", where, m.Name, decl.Protocol))
+		}
+	}
+}
+
+func (c *Checker) implements(t Type, protocol string, seen map[string]bool) bool {
+	name := t.TypeName()
+	if seen[name] {
+		return false
+	}
+	seen[name] = true
+	if c.implsOf[name][protocol] {
+		return true
+	}
+	if decl, ok := c.objectDecls[name]; ok {
+		for _, d := range decl.Delegates {
+			if dt := c.resolveType(d.TypeExpr); dt != nil && c.implements(dt, protocol, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (c *Checker) enumDeclFor(e parser.Expression) *parser.EnumDecl {
@@ -1960,6 +2158,12 @@ func (c *Checker) variantSetFor(t Type) *variantSet {
 			out = append(out, rt)
 		}
 		return out
+	}
+	switch name {
+	case "Result":
+		name = "Result[Unknown]"
+	case "Option":
+		name = "Option[Unknown]"
 	}
 	switch {
 	case strings.HasPrefix(name, "Result[") && strings.HasSuffix(name, "]"):

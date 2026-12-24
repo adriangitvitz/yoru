@@ -98,3 +98,9 @@ var (
 	TypeVoid    = &BuiltinType{Name: "Void"}
 	TypeUnknown = &UnknownType{}
 )
+
+type ProtocolType struct {
+	Name string
+}
+
+func (p *ProtocolType) TypeName() string { return p.Name }

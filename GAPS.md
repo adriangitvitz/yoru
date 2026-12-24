@@ -687,6 +687,15 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       book; `Function` (used by the docs) was an unknown type; a
       `let`-bound lambda could not recurse under the checker. Tests
       `interpreter/closures_test.go`, `typechecker/lambdas_test.go`.
+- [x] **Protocols: contracts never enforced.** (found and fixed
+      2026-12-23) An `impl` could change a
+      protocol method's parameters, return type or effects, or add
+      methods; duplicate methods were first-wins; a protocol could not be
+      used as a parameter type, so passing a non-implementing value failed
+      only at run time; method calls did not add the method's effects to
+      the caller; `Type.method()` for a self-less method was unsupported;
+      unknown types in signatures were not reported. Tests
+      `typechecker/protocols_test.go`, `interpreter/protocols_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

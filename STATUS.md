@@ -2,7 +2,7 @@
 
 ## Current Session: 46 (governed MCP client) + FS governance and audit-trail continuation
 ## Current Component: Phase 1 governance runtime — effects, permission capabilities, information-flow labels, budgets, evals, effect journal/replay, governed MCP import
-## Overall Health: 🟢 ALL PASSING, race-clean — 2170 tests incl. subtests (Session 48, 2026-12-23: Tier 6 closed except div-by-zero typing; 1 env-gated live Google test skipped by default)
+## Overall Health: 🟢 ALL PASSING, race-clean — 2186 tests incl. subtests (Session 48, 2026-12-23: Tier 6 closed except div-by-zero typing; 1 env-gated live Google test skipped by default)
 
 ---
 

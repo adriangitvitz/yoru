@@ -10,7 +10,7 @@ use. Methods attach to an object either through a protocol
 ```yoru
 protocol Serializable {
   fn serialize(self) -> Bytes effect [JSON]
-  fn deserialize(data: Bytes) -> Result[Self, String]
+  fn deserialize(data: Bytes) -> Result[Self, Error] effect [JSON]
 }
 ```
 
@@ -27,7 +27,7 @@ The syntax is `impl ProtocolName for TypeName { ... }`:
 ```yoru
 protocol Serializable {
   fn serialize(self) -> Bytes effect [JSON]
-  fn deserialize(data: Bytes) -> Result[Self, String]
+  fn deserialize(data: Bytes) -> Result[Self, Error] effect [JSON]
 }
 
 object User {
@@ -39,18 +39,61 @@ impl Serializable for User {
   fn serialize(self) -> Bytes effect [JSON] {
     Bytes.from(JSON.encode(self))
   }
-  fn deserialize(data: Bytes) -> Result[User, String] effect [JSON] {
-    JSON.decode(data.to_string())
+  fn deserialize(data: Bytes) -> Result[User, Error] effect [JSON] {
+    Ok(JSON.decode(data.to_string(), "User")?)
   }
 }
 ```
 
-After this `impl`, any `User` value carries the `Serializable` methods:
+After this `impl`, any `User` value carries the `Serializable` methods.
+A method without `self` is called on the type itself:
 
-```yoru
+```yoru,ignore
 let u = User { id: "u1", email: "a@example.com" }
 let bytes = u.serialize()
+let back = User.deserialize(bytes)   // Result.Ok(User { ... })
 ```
+
+An `impl P for T` must match the protocol exactly, and `yoru check`
+reports each difference:
+
+| Difference | Error |
+| --- | --- |
+| a protocol method is not implemented | `impl Display for User is missing method 'show'` |
+| a different number of parameters | `impl Display for User: method 'show' takes 1 parameter, the protocol declares 0` |
+| a different return type (`Self` reads as the implementing type) | `impl Display for User: method 'show' returns Int, the protocol declares String` |
+| an effect the protocol method does not declare | `impl Display for User: method 'show' declares effect 'Log', which the protocol does not` |
+| a method the protocol does not list | `impl Display for User: method 'extra' is not part of protocol 'Display'` |
+
+Defining the same method twice for one type, in one `impl` or across
+several, is rejected too (`method 'show' is defined twice for User`).
+
+## Depending on the shape
+
+A protocol name is a type. A parameter typed with a protocol accepts any
+value whose type implements it — directly or through a `delegate` field —
+and calls on it are checked against the protocol's method signatures:
+
+```yoru
+object User { id: String }
+object Product { sku: String }
+
+protocol Display { fn show(self) -> String }
+
+impl Display for User { fn show(self) -> String { "User " + self.id } }
+impl Display for Product { fn show(self) -> String { "Product " + self.sku } }
+
+fn render(d: Display) -> String { d.show() }
+
+println(render(User { id: "u1" }))       // User u1
+println(render(Product { sku: "p9" }))   // Product p9
+```
+
+Passing a type without an `impl Display` fails with
+`argument 1 of 'render': Other does not implement Display`, and
+`d.hide()` fails with `Display has no method 'hide'`. Calling a method
+also adds its declared effects to the caller's effect set, so a caller
+of `u.serialize()` must declare `JSON`.
 
 ## Plain `impl Type { ... }` is also valid
 

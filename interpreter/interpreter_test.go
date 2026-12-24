@@ -188,7 +188,7 @@ factorial(5)
 
 func TestInterp_FunctionClosure(t *testing.T) {
 	src := `
-fn make_adder(x: Int) -> fn {
+fn make_adder(x: Int) -> Function {
 	fn(y: Int) -> Int { x + y }
 }
 make_adder(5)(37)

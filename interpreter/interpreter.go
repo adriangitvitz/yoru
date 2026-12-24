@@ -2945,6 +2945,11 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 			if _, isEnum := interp.enumDecls[ident.Value]; isEnum {
 				return interp.evalEnumConstruction(ident.Value, fa.Field, expr.Args)
 			}
+			if _, isObject := interp.objectDecls[ident.Value]; isObject {
+				if _, shadowed := interp.env.Get(ident.Value); !shadowed {
+					return interp.evalStaticMethodCall(ident.Value, fa.Field, expr.Args)
+				}
+			}
 		}
 	}
 
@@ -3573,6 +3578,26 @@ func (interp *Interpreter) GetObjectFields(typeName string) ([]parser.Field, boo
 		return nil, false
 	}
 	return decl.Fields, true
+}
+
+func (interp *Interpreter) evalStaticMethodCall(typeName, methodName string, callArgs []parser.CallArg) Value {
+	method := interp.resolveImplMethod(typeName, methodName)
+	if method == nil {
+		panic(fmt.Sprintf("runtime error: %s has no method '%s'", typeName, methodName))
+	}
+	fn := &FunctionVal{
+		Name:       method.Name,
+		ReturnType: method.ReturnType,
+		Declared:   true,
+		Params:     method.Params,
+		Body:       method.Body,
+		Env:        interp.rootEnv(),
+	}
+	args := make([]Value, len(callArgs))
+	for i, a := range callArgs {
+		args[i] = interp.evalExpression(a.Value)
+	}
+	return interp.callFunction(fn, callArgs, args)
 }
 
 func (interp *Interpreter) resolveImplMethod(typeName, methodName string) *parser.FnDecl {

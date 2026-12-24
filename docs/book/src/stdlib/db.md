@@ -57,6 +57,8 @@ Declare a parameter and you receive the transaction handle — `tx.exec`,
 `tx.query`, and `tx.query_one` route through the transaction:
 
 ```yoru
+object CreateOrder { item: String }
+
 fn create_order(req: Request, body: CreateOrder) -> Response effect [DB, Crypto] {
   let result = DB.transaction(fn(tx) => {
     let id = Crypto.random_hex(8)

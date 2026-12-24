@@ -103,6 +103,10 @@ type Checker struct {
 	hostGlobals        []string
 
 	knownEffects map[string]bool
+
+	objectDecls map[string]*parser.ObjectDecl
+	implMethods map[string]map[string]*parser.FnDecl
+	protocols   map[string]*parser.ProtocolDecl
 }
 
 func defaultKnownEffects() map[string]bool {
@@ -141,6 +145,9 @@ func NewChecker() *Checker {
 		usedEffects:        make(map[string]bool),
 		handledEffects:     make(map[string]bool),
 		knownEffects:       defaultKnownEffects(),
+		objectDecls:        make(map[string]*parser.ObjectDecl),
+		implMethods:        make(map[string]map[string]*parser.FnDecl),
+		protocols:          make(map[string]*parser.ProtocolDecl),
 	}
 }
 
@@ -229,6 +236,15 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 			}
 		case *parser.EffectDecl:
 			c.knownEffects[s.Name] = true
+		case *parser.ProtocolDecl:
+			c.protocols[s.Name] = s
+		case *parser.ImplDecl:
+			if c.implMethods[s.Target] == nil {
+				c.implMethods[s.Target] = make(map[string]*parser.FnDecl)
+			}
+			for _, m := range s.Methods {
+				c.implMethods[s.Target][m.Name] = m
+			}
 		case *parser.ExportStatement:
 			switch inner := s.Inner.(type) {
 			case *parser.ObjectDecl:
@@ -352,6 +368,8 @@ func (c *Checker) checkBodies(prog *parser.Program) {
 			c.checkPipelineDecl(s)
 		case *parser.ServiceDecl:
 			c.checkServiceDecl(s)
+		case *parser.ImplDecl:
+			c.checkImplDecl(s)
 		case *parser.ExportStatement:
 			switch inner := s.Inner.(type) {
 			case *parser.ObjectDecl:
@@ -436,6 +454,7 @@ func (c *Checker) fillObjectFields(prog *parser.Program) {
 		if !isObj {
 			continue
 		}
+		c.objectDecls[decl.Name] = decl
 		for _, f := range decl.Fields {
 			if ft := c.resolveType(f.TypeExpr); ft != nil {
 				obj.Fields[f.Name] = ft
@@ -1010,7 +1029,7 @@ func (c *Checker) inferIdentifier(ident *parser.Identifier) Type {
 			return TypeUnknown
 		}
 		c.addError(fmt.Sprintf("undefined variable '%s'", ident.Value))
-		return TypeVoid
+		return TypeUnknown
 	}
 	return b.Type
 }
@@ -1171,7 +1190,7 @@ func (c *Checker) inferCall(expr *parser.CallExpression) Type {
 		}
 		return TypeUnknown
 	case *parser.FieldAccessExpression:
-		return c.inferMethodCall(fn)
+		return c.inferMethodCall(fn, expr.Args, argTypes)
 	}
 
 	c.inferExprType(expr.Function)
@@ -1262,13 +1281,127 @@ func (c *Checker) inferFnCall(fnName string) Type {
 	return TypeUnknown
 }
 
-func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression) Type {
+func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parser.CallArg, argTypes []Type) Type {
 	leftType := c.inferExprType(fa.Left)
 	if ns, ok := leftType.(*EffectNamespaceType); ok {
 		c.recordEffect(ns.Name)
 		return TypeUnknown
 	}
+	obj, ok := leftType.(*ObjectType)
+	if !ok {
+		return TypeUnknown
+	}
+	if m := c.lookupMethod(obj.Name, fa.Field, map[string]bool{}); m != nil {
+		ft := c.methodFnType(m)
+		c.checkCallArgs(fa.Field, ft, args, argTypes)
+		if ft.ReturnType == nil {
+			return TypeUnknown
+		}
+		return ft.ReturnType
+	}
+	if _, found := c.lookupField(obj.Name, fa.Field, map[string]bool{}); found {
+		return TypeUnknown
+	}
+	if _, declared := c.objectDecls[obj.Name]; declared {
+		c.addError(fmt.Sprintf("%s has no method '%s'", obj.Name, fa.Field))
+	}
 	return TypeUnknown
+}
+
+func (c *Checker) methodFnType(m *parser.FnDecl) *FnType {
+	ft := &FnType{Name: m.Name, ReturnType: c.resolveType(m.ReturnType), Effects: m.Effects}
+	for _, p := range m.Params {
+		if p.Name == "self" {
+			continue
+		}
+		ft.Params = append(ft.Params, c.resolveType(p.TypeExpr))
+		ft.ParamNames = append(ft.ParamNames, p.Name)
+		if p.Default == nil {
+			ft.Required++
+		}
+	}
+	return ft
+}
+
+func (c *Checker) lookupMethod(typeName, name string, seen map[string]bool) *parser.FnDecl {
+	if seen[typeName] {
+		return nil
+	}
+	seen[typeName] = true
+	if m, ok := c.implMethods[typeName][name]; ok {
+		return m
+	}
+	if decl, ok := c.objectDecls[typeName]; ok {
+		for _, d := range decl.Delegates {
+			if m := c.lookupMethod(d.TypeExpr, name, seen); m != nil {
+				return m
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Checker) lookupField(typeName, field string, seen map[string]bool) (Type, bool) {
+	if seen[typeName] {
+		return nil, false
+	}
+	seen[typeName] = true
+	decl, ok := c.objectDecls[typeName]
+	if !ok {
+		return nil, false
+	}
+	for _, f := range decl.Fields {
+		if f.Name == field {
+			if t := c.resolveType(f.TypeExpr); t != nil {
+				return t, true
+			}
+			return TypeUnknown, true
+		}
+	}
+	for _, d := range decl.Delegates {
+		if d.Name == field {
+			if t := c.resolveType(d.TypeExpr); t != nil {
+				return t, true
+			}
+			return TypeUnknown, true
+		}
+	}
+	for _, d := range decl.Delegates {
+		if t, found := c.lookupField(d.TypeExpr, field, seen); found {
+			return t, true
+		}
+	}
+	return nil, false
+}
+
+func (c *Checker) checkImplDecl(decl *parser.ImplDecl) {
+	target, ok := c.globalTypes[decl.Target]
+	if !ok {
+		c.addError(fmt.Sprintf("undefined type '%s'", decl.Target))
+		target = TypeUnknown
+	}
+	if decl.Protocol != "" {
+		proto, known := c.protocols[decl.Protocol]
+		if !known {
+			c.addError(fmt.Sprintf("undefined protocol '%s'", decl.Protocol))
+		} else {
+			have := map[string]bool{}
+			for _, m := range decl.Methods {
+				have[m.Name] = true
+			}
+			for _, pm := range proto.Methods {
+				if !have[pm.Name] {
+					c.addError(fmt.Sprintf("impl %s for %s is missing method '%s'", decl.Protocol, decl.Target, pm.Name))
+				}
+			}
+		}
+	}
+	for _, m := range decl.Methods {
+		c.pushScope()
+		c.scope.define("self", &Binding{Type: target, Capability: "ref"})
+		c.checkFnDecl(m)
+		c.popScope()
+	}
 }
 
 func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
@@ -1292,6 +1425,16 @@ func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 	if obj, ok := leftType.(*ObjectType); ok {
 		if ft, exists := obj.Fields[expr.Field]; exists {
 			return ft
+		}
+		if ft, found := c.lookupField(obj.Name, expr.Field, map[string]bool{}); found {
+			return ft
+		}
+		if c.lookupMethod(obj.Name, expr.Field, map[string]bool{}) != nil {
+			return TypeUnknown
+		}
+		if _, declared := c.objectDecls[obj.Name]; declared {
+			c.addError(fmt.Sprintf("%s has no field '%s'", obj.Name, expr.Field))
+			return TypeUnknown
 		}
 	}
 
@@ -1340,24 +1483,42 @@ func (c *Checker) checkAssignment(expr *parser.AssignmentExpression) Type {
 	case *parser.IndexExpression:
 		c.checkIndexAssignment(target, expr.Operator, valueType)
 	case *parser.FieldAccessExpression:
-		c.inferExprType(target)
+		c.checkPlaceAssignment(target, expr.Operator, valueType)
 	}
 	return TypeVoid
 }
 
 func (c *Checker) checkIndexAssignment(target *parser.IndexExpression, op string, valueType Type) {
-	root := parser.Expression(target)
+	c.checkPlaceAssignment(target, op, valueType)
+}
+
+func (c *Checker) checkPlaceAssignment(target parser.Expression, op string, valueType Type) {
+	root := target
 	for {
-		ix, ok := root.(*parser.IndexExpression)
-		if !ok {
-			break
+		switch r := root.(type) {
+		case *parser.IndexExpression:
+			root = r.Left
+			continue
+		case *parser.FieldAccessExpression:
+			root = r.Left
+			continue
 		}
-		root = ix.Left
+		break
 	}
-	if ident, ok := root.(*parser.Identifier); ok {
-		if b, found := c.scope.lookup(ident.Value); found && !b.Mutable {
-			c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", ident.Value))
-			return
+	switch r := root.(type) {
+	case *parser.Identifier:
+		if b, found := c.scope.lookup(r.Value); found && !b.Mutable {
+			if _, isActor := b.Type.(*ActorType); !(isActor && r.Value == "self") {
+				c.addError(fmt.Sprintf("cannot assign to immutable binding '%s'", r.Value))
+				return
+			}
+		}
+	case *parser.SelfExpression:
+		if b, found := c.scope.lookup("self"); found {
+			if _, isActor := b.Type.(*ActorType); !isActor {
+				c.addError("cannot assign to immutable binding 'self'")
+				return
+			}
 		}
 	}
 	elem := c.inferExprType(target)
@@ -1516,8 +1677,12 @@ func (c *Checker) checkMatch(expr *parser.MatchExpression) Type {
 }
 
 func (c *Checker) checkObjectLiteral(expr *parser.ObjectLiteral) Type {
+	given := make(map[string]Type, len(expr.Fields))
 	for _, f := range expr.Fields {
-		c.inferExprType(f.Value)
+		given[f.Name] = c.inferExprType(f.Value)
+	}
+	if decl, ok := c.objectDecls[expr.Name]; ok {
+		c.checkLiteralAgainstDecl(decl, expr, given)
 	}
 	if expr.Name == "" {
 		return &BuiltinType{Name: "Object"}
@@ -1526,6 +1691,35 @@ func (c *Checker) checkObjectLiteral(expr *parser.ObjectLiteral) Type {
 		return t
 	}
 	return &BuiltinType{Name: expr.Name}
+}
+
+func (c *Checker) checkLiteralAgainstDecl(decl *parser.ObjectDecl, expr *parser.ObjectLiteral, given map[string]Type) {
+	declared := make(map[string]bool, len(decl.Fields)+len(decl.Delegates))
+	for _, d := range decl.Delegates {
+		declared[d.Name] = true
+		if _, ok := given[d.Name]; !ok {
+			c.addError(fmt.Sprintf("object '%s' is missing field '%s'", decl.Name, d.Name))
+		}
+	}
+	for _, f := range decl.Fields {
+		declared[f.Name] = true
+		got, ok := given[f.Name]
+		if !ok {
+			if f.Default == nil {
+				c.addError(fmt.Sprintf("object '%s' is missing field '%s'", decl.Name, f.Name))
+			}
+			continue
+		}
+		want := c.resolveType(f.TypeExpr)
+		if want != nil && isConcrete(want) && isConcrete(got) && !fieldAccepts(want, got) {
+			c.addError(fmt.Sprintf("field '%s' of '%s': expected %s, got %s", f.Name, decl.Name, want.TypeName(), got.TypeName()))
+		}
+	}
+	for _, f := range expr.Fields {
+		if !declared[f.Name] {
+			c.addError(fmt.Sprintf("object '%s' has no field '%s'", decl.Name, f.Name))
+		}
+	}
 }
 
 func (c *Checker) checkLambda(expr *parser.LambdaExpression) Type {
@@ -1792,4 +1986,11 @@ func (c *Checker) checkMCPImportDecl(decl *parser.MCPImportDecl) {
 func isIdent(e parser.Expression, name string) bool {
 	id, ok := e.(*parser.Identifier)
 	return ok && id.Value == name
+}
+
+func fieldAccepts(want, got Type) bool {
+	if got == TypeNil && strings.HasPrefix(want.TypeName(), "Option[") {
+		return true
+	}
+	return sameType(want, got)
 }

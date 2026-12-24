@@ -2265,7 +2265,7 @@ object Child {
 	extra: Int,
 }
 
-impl Printable for Child {
+impl Child {
 	fn get_base_name(self) -> String {
 		super.name
 	}
@@ -2283,7 +2283,7 @@ object Solo {
 	x: Int,
 }
 
-impl Printable for Solo {
+impl Solo {
 	fn get_super(self) -> Nil {
 		super
 	}

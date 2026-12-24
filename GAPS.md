@@ -641,6 +641,17 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       literals stay legal (SQL parameters) with an unknown element type.
       Tests `interpreter/collections_test.go`,
       `typechecker/collections_test.go`.
+- [x] **Objects: unchecked literals, `nil` fields, shared mutation, dynamic
+      method scope.** (found and fixed 2026-12-23)
+      Typed literals accepted missing, extra and wrongly typed fields;
+      `u.nope` and `u.missing()` read `nil`; `u.f = v` mutated the shared
+      object even through `let`, so every alias changed; impl methods ran
+      in the caller's environment; the checker never looked at impl
+      bodies, protocol completeness or method calls; module namespaces
+      returned `nil` for unexported names; an actor crash surfaced as a
+      bare "stopped before replying". All loud now, field assignment is
+      value semantics on `mut`. Tests `interpreter/objects_test.go`,
+      `typechecker/objects_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

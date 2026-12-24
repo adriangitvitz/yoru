@@ -91,6 +91,11 @@ func TestChecker_ReassignValLet_KeepsValError(t *testing.T) {
 		"cannot assign to val binding 'x'")
 }
 
-func TestChecker_AssignObjectFieldThroughLet_IsNotABindingAssignment(t *testing.T) {
-	checkOK(t, "object Box { n: Int }\nfn main() {\n  let b = Box { n: 1 }\n  b.n = 2\n}")
+func TestChecker_AssignObjectFieldThroughLet_IsError(t *testing.T) {
+	checkErrorsExactly(t, "object Box { n: Int }\nfn main() {\n  let b = Box { n: 1 }\n  b.n = 2\n}",
+		"cannot assign to immutable binding 'b'")
+}
+
+func TestChecker_AssignObjectFieldThroughMut_IsAllowed(t *testing.T) {
+	checkOK(t, "object Box { n: Int }\nfn main() {\n  mut b = Box { n: 1 }\n  b.n = 2\n}")
 }

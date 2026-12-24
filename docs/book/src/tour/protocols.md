@@ -2,14 +2,14 @@
 
 A **protocol** is a behavioural contract — like a Go interface or a Rust
 trait — but it can also declare which effects its methods are allowed to
-use. Every method definition for an object goes through a protocol;
-there are no free-standing `impl Type { ... }` blocks.
+use. Methods attach to an object either through a protocol
+(`impl Protocol for Type`) or through a plain `impl Type` block.
 
 ## Declaring a protocol
 
 ```yoru
 protocol Serializable {
-  fn serialize(self) -> Bytes effect [IO]
+  fn serialize(self) -> Bytes effect [JSON]
   fn deserialize(data: Bytes) -> Result[Self, String]
 }
 ```
@@ -25,16 +25,21 @@ Notes:
 The syntax is `impl ProtocolName for TypeName { ... }`:
 
 ```yoru
+protocol Serializable {
+  fn serialize(self) -> Bytes effect [JSON]
+  fn deserialize(data: Bytes) -> Result[Self, String]
+}
+
 object User {
   id: String,
   email: String,
 }
 
 impl Serializable for User {
-  fn serialize(self) -> Bytes effect [IO] {
+  fn serialize(self) -> Bytes effect [JSON] {
     Bytes.from(JSON.encode(self))
   }
-  fn deserialize(data: Bytes) -> Result[User, String] {
+  fn deserialize(data: Bytes) -> Result[User, String] effect [JSON] {
     JSON.decode(data.to_string())
   }
 }
@@ -54,6 +59,11 @@ skip the protocol and use a plain impl block. Methods land on the type
 directly:
 
 ```yoru
+object User {
+  id: String,
+  email: String,
+}
+
 impl User {
   fn display(self) -> String { self.id + " <" + self.email + ">" }
 }

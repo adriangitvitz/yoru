@@ -3152,7 +3152,11 @@ func checkTryPropagation(fn *FunctionVal, rs *ReturnSignal) {
 		return
 	}
 	rt := fn.ReturnType
-	if strings.HasPrefix(rt, "Result") || strings.HasPrefix(rt, "Option") {
+	carriesNone := tryWhat(rs.Value) == "None"
+	if strings.HasPrefix(rt, "Result") && !carriesNone {
+		return
+	}
+	if strings.HasPrefix(rt, "Option") && carriesNone {
 		return
 	}
 	if rt == "" && !fn.Declared {

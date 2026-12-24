@@ -805,6 +805,21 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       return String but body may not return a value`. (fixed 2026-12-24:
       the field is untyped; test
       `TestChecker_AnonymousObjectFieldIsUntypedNotVoid`.)
+- [x] **`?` mixed Result and Option.** `fn read() -> Option[String] {
+      let s = FS.read("x")?; Some(s) }` passed `check` and returned
+      `Result.Err{fs_not_found}` from an `Option` function. (fixed
+      2026-12-24: the checker requires the same kind and error type, the
+      runtime guard stops the program on a mismatch it could not see;
+      tests `typechecker/try_kind_test.go`,
+      `interpreter/try_kind_runtime_test.go`.)
+- [ ] **A tool's `run` result is not compared with its declared type**,
+      and `?` inside a tool's `run` is not checked (the tool body has no
+      function context). At run time an `Err` from `run` reaches the
+      model as the printed `Result.Err(...)`. Needs a rule for tools,
+      whose failure channel is `Result.Err`.
+- [ ] **`define_tool` does not type-check the minted source**; it parses
+      it and applies the minting rules only. Effects are still enforced
+      at run time when a manifest is bound (always under `yoru run`).
 - [ ] **A signature cannot name `T | Err`.** A function that returns the
       raw result of `HTTP.get` must leave its return type out (and is then
       `Void` to its callers) or handle the `Err` first. Needs union syntax

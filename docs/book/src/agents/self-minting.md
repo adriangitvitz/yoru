@@ -86,7 +86,10 @@ Yoru tool template — copy this shape exactly:
     effect: [FS]
     fn run(self, i: ToolName.Input) -> String {
       // body references i.field (NOT bare field)
-      FS.read(i.field)
+      match FS.read(i.field) {
+        Err(e) => "error: " + e.message,
+        text => text
+      }
     }
   }
 
@@ -96,13 +99,19 @@ Rules:
 - `output:` is one type expression, not a block.
 - Providers available inside fn run: FS, Path, Crypto, HTTP, Fuzzy,
   Diff. Every tool must declare `effect: [...]` with each namespace its body calls.
+- FS.read, FS.write, HTTP.get, Fuzzy.find_replace and Diff.unified
+  return the value or an Err: handle the Err with match (or ?? fallback)
+  before using or returning the value.
 
 Mint a tool when you'll call it more than once. Otherwise inline it.
 ```
 
 The
 [`examples/showcase/self_minting_agent.yr`](https://github.com/adriangitvitz/yoru/blob/master/examples/showcase/self_minting_agent.yr)
-file in the repo uses exactly this shape.
+file in the repo uses exactly this shape. `yoru check` does not compare
+a tool's `run` result with its declared type, so the template handles the
+`Err` itself: returned unhandled, the model would receive the printed
+`Result.Err(...)` text instead of the declared `String`.
 
 ## Tracing what the agent does
 

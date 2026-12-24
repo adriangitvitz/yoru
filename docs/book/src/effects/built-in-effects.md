@@ -87,7 +87,9 @@ fn first_name() -> Result[String, Error] effect [DB] {
   matches String | Err — the success value is not wrapped in Ok`),
   because it would never match.
 - `?` removes `Err` and propagates it, so the enclosing function must
-  return `Result` or `Option`. It leaves `nil` in place.
+  return `Result` (with error type `Error`, or none named); an `Option`
+  function is rejected, because the `Err` would leave it unchanged. It
+  leaves `nil` in place.
 - `??` removes both `Err` and `nil`; the fallback must have the value
   type.
 - Using the value before handling it is rejected: `cannot access field

@@ -1200,12 +1200,12 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		if e.Operator == "?" {
 			if f, isFall := inner.(*FallibleType); isFall {
 				if f.Err {
-					c.checkTryContext()
+					c.checkTryContext(inner)
 				}
 				return f.without(false, true)
 			}
 			if t, ok := c.unwrappedType(inner); ok {
-				c.checkTryContext()
+				c.checkTryContext(inner)
 				return t
 			}
 		}
@@ -2447,7 +2447,7 @@ func (c *Checker) withFnContext(ctx *fnContext, body func()) {
 	body()
 }
 
-func (c *Checker) checkTryContext() {
+func (c *Checker) checkTryContext(operand Type) {
 	ctx := c.fnCtx
 	if ctx == nil || ctx.lambda {
 		return
@@ -2458,6 +2458,7 @@ func (c *Checker) checkTryContext() {
 	}
 	rt := ctx.declaredRet
 	if strings.HasPrefix(rt, "Result") || strings.HasPrefix(rt, "Option") {
+		c.checkTryPropagation(operand, ctx.name, rt)
 		return
 	}
 	returns := "returns " + rt
@@ -2465,6 +2466,67 @@ func (c *Checker) checkTryContext() {
 		returns = "returns nothing"
 	}
 	c.addError(fmt.Sprintf("'?' needs '%s' to return Result or Option, but it %s", ctx.name, returns))
+}
+
+func (c *Checker) checkTryPropagation(operand Type, fn, rt string) {
+	kind, errType := tryOperandKind(operand)
+	shown := operand.TypeName()
+	switch {
+	case kind == "Result" && strings.HasPrefix(rt, "Option"):
+		c.addError(fmt.Sprintf("'?' on %s propagates an Err, so '%s' must return Result, but it returns %s", shown, fn, rt))
+	case kind == "Option" && strings.HasPrefix(rt, "Result"):
+		c.addError(fmt.Sprintf("'?' on %s propagates None, so '%s' must return Option, but it returns %s", shown, fn, rt))
+	case kind == "Result":
+		want := secondTypeArg(rt)
+		if errType == "" || want == "" || want == errType {
+			return
+		}
+		article := "a"
+		if strings.ContainsRune("AEIOU", rune(errType[0])) {
+			article = "an"
+		}
+		c.addError(fmt.Sprintf("'?' on %s propagates %s %s, but '%s' returns %s", shown, article, errType, fn, rt))
+	}
+}
+
+func tryOperandKind(t Type) (kind, errType string) {
+	switch v := t.(type) {
+	case *FallibleType:
+		return "Result", "Error"
+	case *GenericType:
+		if v.Name == "Option" {
+			return "Option", ""
+		}
+		if v.Name == "Result" {
+			if len(v.Params) > 1 && isConcrete(v.Params[1]) {
+				return "Result", v.Params[1].TypeName()
+			}
+			return "Result", ""
+		}
+	case *BuiltinType:
+		if strings.HasPrefix(v.Name, "Option") {
+			return "Option", ""
+		}
+		if strings.HasPrefix(v.Name, "Result") {
+			return "Result", secondTypeArg(v.Name)
+		}
+	}
+	return "", ""
+}
+
+func secondTypeArg(name string) string {
+	open := strings.IndexByte(name, '[')
+	if open < 0 || !strings.HasSuffix(name, "]") {
+		return ""
+	}
+	args := name[open+1 : len(name)-1]
+	first := firstTypeArg(args)
+	if len(first) >= len(args) {
+		return ""
+	}
+	rest := strings.TrimSpace(args[len(first):])
+	rest = strings.TrimSpace(strings.TrimPrefix(rest, ","))
+	return firstTypeArg(rest)
 }
 
 type variantSet struct {

@@ -66,9 +66,22 @@ fn first_plus_one(xs: List[Int]) -> Result[Int, Error] {
 `yoru check` rejects `?` on a `Result` or `Option` inside a function that
 returns something else (`'?' needs 'bad' to return Result or Option, but
 it returns Int`) and at the top level (`'?' used outside a function`).
-Where the checker cannot see the type, the runtime enforces the same
-rule: an `Err` reaching the end of a function that does not return
-`Result` stops the program with `'?' cannot propagate Err out of 'first'
+`?` never converts one into the other, so the kinds must match: `?` on a
+`Result` (or on an operation typed `T | Err`) needs a function that
+returns `Result` with the same error type, and `?` on an `Option` needs
+one that returns `Option`:
+
+```text
+'?' on String | Err propagates an Err, so 'read' must return Result, but it returns Option[String]
+'?' on Option[Int] propagates None, so 'outer' must return Option, but it returns Result[Int, Error]
+'?' on Result[Int, DbError] propagates a DbError, but 'outer' returns Result[Int, AppError]
+```
+
+To turn one into the other, say so: `match` the `Err` and return
+`None`, or use `??` with a fallback. Where the checker cannot see the
+type, the runtime enforces the same rule: an `Err` reaching the end of a
+function that does not return `Result` (or a `None` one that does not
+return `Option`) stops the program with `'?' cannot propagate Err out of 'first'
 (it returns Int): index_out_of_bounds: list index 0 out of range (len 0)`
 instead of handing an `Err` to a caller that expects an `Int`. A lambda without a declared return type
 propagates freely.

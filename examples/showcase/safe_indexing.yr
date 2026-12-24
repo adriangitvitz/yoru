@@ -3,9 +3,9 @@ fn safe_third(list: [Int], default: Int) -> Int {
   list[2] ?? default
 }
 
-fn get_or_err(list: [Int], idx: Int) -> Int {
+fn get_or_err(list: [Int], idx: Int) -> Result[Int, Error] {
   let value = list[idx]?
-  value
+  Ok(value)
 }
 
 fn main() {

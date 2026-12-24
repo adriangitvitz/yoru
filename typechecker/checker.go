@@ -107,6 +107,8 @@ type Checker struct {
 	objectDecls map[string]*parser.ObjectDecl
 	enumDecls   map[string]*parser.EnumDecl
 	loopDepth   int
+	fnCtx       *fnContext
+	messages    map[string]bool
 	implMethods map[string]map[string]*parser.FnDecl
 	protocols   map[string]*parser.ProtocolDecl
 }
@@ -149,6 +151,7 @@ func NewChecker() *Checker {
 		knownEffects:       defaultKnownEffects(),
 		objectDecls:        make(map[string]*parser.ObjectDecl),
 		enumDecls:          make(map[string]*parser.EnumDecl),
+		messages:           make(map[string]bool),
 		implMethods:        make(map[string]map[string]*parser.FnDecl),
 		protocols:          make(map[string]*parser.ProtocolDecl),
 	}
@@ -325,6 +328,7 @@ func (c *Checker) collectActorDecl(decl *parser.ActorDecl) {
 			rt.Params[p.Name] = c.resolveType(p.TypeExpr)
 		}
 		actor.Receives[rb.MessageType] = rt
+		c.messages[rb.MessageType] = true
 	}
 	c.globalTypes[decl.Name] = actor
 	c.globalActors[decl.Name] = actor
@@ -399,6 +403,9 @@ func (c *Checker) predeclareTopLevel(name string, b *Binding) {
 }
 
 func (c *Checker) checkTopLevelStatements(prog *parser.Program) {
+	prevCtx := c.fnCtx
+	c.fnCtx = &fnContext{topLevel: true}
+	defer func() { c.fnCtx = prevCtx }()
 	c.inEffectScope(func() {
 		for _, stmt := range prog.Statements {
 			if export, ok := stmt.(*parser.ExportStatement); ok {
@@ -491,6 +498,9 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 	defer func() { c.loopDepth = prevLoop }()
 	c.currentFnName = decl.Name
 	c.currentFnReturn = c.resolveType(decl.ReturnType)
+	prevCtx := c.fnCtx
+	c.fnCtx = &fnContext{name: decl.Name, ret: c.currentFnReturn, declaredRet: decl.ReturnType}
+	defer func() { c.fnCtx = prevCtx }()
 	c.currentFnEffects = decl.Effects
 	c.bodyHasReturn = false
 
@@ -510,7 +520,7 @@ func (c *Checker) checkFnDecl(decl *parser.FnDecl) {
 		if decl.ReturnType != "" {
 			if bodyType == nil || bodyType == TypeVoid {
 				c.addError(fmt.Sprintf("must return %s but body may not return a value", decl.ReturnType))
-			} else if !typesMatch(c.currentFnReturn, bodyType) {
+			} else if !diverges(decl.Body) && !typesMatch(c.currentFnReturn, bodyType) {
 				c.addError(fmt.Sprintf("return type mismatch: expected %s, got %s",
 					c.currentFnReturn.TypeName(), bodyType.TypeName()))
 			}
@@ -938,10 +948,14 @@ func (c *Checker) checkMutStatement(stmt *parser.MutStatement) Type {
 
 func (c *Checker) checkReturnStatement(stmt *parser.ReturnStatement) Type {
 	c.bodyHasReturn = true
-	if stmt.Value != nil {
-		return c.inferExprType(stmt.Value)
+	if stmt.Value == nil {
+		return TypeVoid
 	}
-	return TypeVoid
+	t := c.inferExprType(stmt.Value)
+	if ctx := c.fnCtx; ctx != nil && !ctx.topLevel && ctx.ret != nil && isConcrete(ctx.ret) && isConcrete(t) && !typesMatch(ctx.ret, t) {
+		c.addError(fmt.Sprintf("return type mismatch: expected %s, got %s", ctx.ret.TypeName(), t.TypeName()))
+	}
+	return t
 }
 
 func (c *Checker) inferExprType(expr parser.Expression) Type {
@@ -990,6 +1004,7 @@ func (c *Checker) inferExprType(expr parser.Expression) Type {
 		inner := c.inferExprType(e.Left)
 		if e.Operator == "?" {
 			if t, ok := c.unwrappedType(inner); ok {
+				c.checkTryContext()
 				return t
 			}
 		}
@@ -1235,7 +1250,7 @@ func (c *Checker) inferCall(expr *parser.CallExpression) Type {
 		if bs, ok := builtinSigs[fn.Value]; ok {
 			return c.checkBuiltinCall(fn.Value, bs, expr.Args, argTypes)
 		}
-		if !knownBuiltins[fn.Value] && !isUppercase(fn.Value) {
+		if !knownBuiltins[fn.Value] && !c.messages[fn.Value] {
 			c.addError(fmt.Sprintf("undefined function '%s'", fn.Value))
 		}
 		return TypeUnknown
@@ -1340,6 +1355,9 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 	if decl := c.enumDeclFor(fa.Left); decl != nil {
 		return c.checkVariantConstruction(decl, fa.Field, args, argTypes)
 	}
+	if c.reportFieldOnValueWithoutFields(leftType, fa.Field) {
+		return TypeUnknown
+	}
 	obj, ok := leftType.(*ObjectType)
 	if !ok {
 		return TypeUnknown
@@ -1425,6 +1443,41 @@ func (c *Checker) lookupField(typeName, field string, seen map[string]bool) (Typ
 		}
 	}
 	return nil, false
+}
+
+func (c *Checker) reportFieldOnValueWithoutFields(t Type, field string) bool {
+	_, isList := t.(*ListType)
+	if t == TypeInt || t == TypeFloat || t == TypeString || t == TypeBool || t == TypeNil || isList {
+		c.addError(fmt.Sprintf("%s has no field '%s'", t.TypeName(), field))
+		return true
+	}
+	return false
+}
+
+func (c *Checker) enumFieldType(decl *parser.EnumDecl, field string) Type {
+	var found Type
+	seen := false
+	for _, v := range decl.Variants {
+		for _, f := range v.Fields {
+			if f.Name != field {
+				continue
+			}
+			ft := c.resolveType(f.TypeExpr)
+			if ft == nil {
+				ft = TypeUnknown
+			}
+			if !seen {
+				found, seen = ft, true
+			} else if !sameType(found, ft) {
+				found = TypeUnknown
+			}
+		}
+	}
+	if !seen {
+		c.addError(fmt.Sprintf("%s has no field '%s'", decl.Name, field))
+		return TypeUnknown
+	}
+	return found
 }
 
 func (c *Checker) checkImplDecl(decl *parser.ImplDecl) {
@@ -1548,6 +1601,14 @@ func (c *Checker) inferFieldAccess(expr *parser.FieldAccessExpression) Type {
 		}
 	}
 
+	if c.reportFieldOnValueWithoutFields(leftType, expr.Field) {
+		return TypeUnknown
+	}
+	if et, ok := leftType.(*EnumType); ok {
+		if decl, known := c.enumDecls[et.Name]; known {
+			return c.enumFieldType(decl, expr.Field)
+		}
+	}
 	if obj, ok := leftType.(*ObjectType); ok {
 		if ft, exists := obj.Fields[expr.Field]; exists {
 			return ft
@@ -1793,6 +1854,41 @@ func diverges(e parser.Expression) bool {
 		}
 	}
 	return false
+}
+
+type fnContext struct {
+	name        string
+	ret         Type
+	declaredRet string
+	topLevel    bool
+	lambda      bool
+}
+
+func (c *Checker) withFnContext(ctx *fnContext, body func()) {
+	prev := c.fnCtx
+	c.fnCtx = ctx
+	defer func() { c.fnCtx = prev }()
+	body()
+}
+
+func (c *Checker) checkTryContext() {
+	ctx := c.fnCtx
+	if ctx == nil || ctx.lambda {
+		return
+	}
+	if ctx.topLevel {
+		c.addError("'?' used outside a function")
+		return
+	}
+	rt := ctx.declaredRet
+	if strings.HasPrefix(rt, "Result") || strings.HasPrefix(rt, "Option") {
+		return
+	}
+	returns := "returns " + rt
+	if rt == "" {
+		returns = "returns nothing"
+	}
+	c.addError(fmt.Sprintf("'?' needs '%s' to return Result or Option, but it %s", ctx.name, returns))
 }
 
 type variantSet struct {
@@ -2077,6 +2173,9 @@ func (c *Checker) checkLambda(expr *parser.LambdaExpression) Type {
 	prevLoop := c.loopDepth
 	c.loopDepth = 0
 	defer func() { c.loopDepth = prevLoop }()
+	prevCtx := c.fnCtx
+	c.fnCtx = &fnContext{lambda: true, ret: c.resolveType(expr.ReturnType), declaredRet: expr.ReturnType}
+	defer func() { c.fnCtx = prevCtx }()
 	for _, p := range expr.Params {
 		c.scope.define(p.Name, &Binding{
 			Type:       c.resolveType(p.TypeExpr),

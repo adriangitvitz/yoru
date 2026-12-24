@@ -248,6 +248,9 @@ func (interp *Interpreter) runStatements(prog *parser.Program) *EvalResult {
 		line, col := nodeLineCol(stmt)
 		interp.setCurPosition(line, col)
 		val := interp.evalStatement(stmt)
+		if rs, ok := val.(*ReturnSignal); ok && rs.Try {
+			panic(fmt.Sprintf("runtime error: '?' cannot propagate %s out of the top level%s", tryWhat(rs.Value), tryDetail(rs.Value)))
+		}
 		if val != nil {
 			lastVal = val
 		}
@@ -429,11 +432,13 @@ func (interp *Interpreter) collectDeclarations(prog *parser.Program) {
 			interp.enumDecls[s.Name] = s
 		case *parser.FnDecl:
 			fn := &FunctionVal{
-				Name:    s.Name,
-				Params:  s.Params,
-				Body:    s.Body,
-				Env:     interp.env,
-				Effects: s.Effects,
+				Name:       s.Name,
+				Params:     s.Params,
+				Body:       s.Body,
+				Env:        interp.env,
+				Effects:    s.Effects,
+				ReturnType: s.ReturnType,
+				Declared:   true,
 			}
 			interp.env.Set(s.Name, fn)
 		case *parser.ActorDecl:
@@ -483,11 +488,13 @@ func (interp *Interpreter) collectSingleDeclaration(stmt parser.Statement) {
 		interp.enumDecls[s.Name] = s
 	case *parser.FnDecl:
 		fn := &FunctionVal{
-			Name:    s.Name,
-			Params:  s.Params,
-			Body:    s.Body,
-			Env:     interp.env,
-			Effects: s.Effects,
+			Name:       s.Name,
+			Params:     s.Params,
+			Body:       s.Body,
+			Env:        interp.env,
+			Effects:    s.Effects,
+			ReturnType: s.ReturnType,
+			Declared:   true,
 		}
 		interp.env.Set(s.Name, fn)
 	case *parser.ActorDecl:
@@ -552,6 +559,20 @@ func nameOfDecl(stmt parser.Statement) string {
 }
 
 func (interp *Interpreter) registerBuiltins() {
+	oneArg := func(name string, build func(Value) Value) *BuiltinVal {
+		return &BuiltinVal{Name: name, Fn: func(args []Value) (Value, error) {
+			if len(args) != 1 {
+				return nil, fmt.Errorf("%s() takes 1 argument, got %d", name, len(args))
+			}
+			return build(args[0]), nil
+		}}
+	}
+	interp.env.Set("Ok", oneArg("Ok", func(v Value) Value { return makeOkResult(v) }))
+	interp.env.Set("Err", oneArg("Err", func(v Value) Value {
+		return &EnumVal{TypeName: "Result", Variant: "Err", Fields: map[string]Value{"error": v}}
+	}))
+	interp.env.Set("Some", oneArg("Some", func(v Value) Value { return makeSomeResult(v) }))
+	interp.env.Set("None", makeNoneResult())
 	interp.env.Set("print", &BuiltinVal{Name: "print", Fn: func(args []Value) (Value, error) {
 		if len(args) > 0 {
 			fmt.Print(args[0].Inspect())
@@ -1964,6 +1985,7 @@ func (interp *Interpreter) applyCallback(fn Value, args []Value) Value {
 		interp.env = prev
 		interp.setCurPosition(callerLine, callerCol)
 		if rs, ok := result.(*ReturnSignal); ok {
+			checkTryPropagation(f, rs)
 			return rs.Value
 		}
 		return result
@@ -2208,13 +2230,13 @@ func (interp *Interpreter) evalPostfix(expr *parser.PostfixExpression) Value {
 			return rs
 		}
 		ev, ok := val.(*EnumVal)
-		if !ok || ev.TypeName != "Result" {
+		if !ok || (ev.TypeName != "Result" && ev.TypeName != "Option") {
 			return val
 		}
-		if ev.Variant == "Ok" {
+		if ev.Variant == "Ok" || ev.Variant == "Some" {
 			return ev.Fields["value"]
 		}
-		return &ReturnSignal{Value: val}
+		return &ReturnSignal{Value: val, Try: true}
 	}
 	return &NilVal{}
 }
@@ -3023,7 +3045,7 @@ func (interp *Interpreter) globalNames() []string {
 func BuiltinNames() []string {
 	var names []string
 	for name, val := range NewInterpreter().env.store {
-		if _, ok := val.(*BuiltinVal); ok && name[0] >= 'a' && name[0] <= 'z' {
+		if _, ok := val.(*BuiltinVal); ok && (name[0] >= 'a' && name[0] <= 'z' || name == "Ok" || name == "Err" || name == "Some") {
 			names = append(names, name)
 		}
 	}
@@ -3058,6 +3080,7 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 	interp.setCurPosition(callerLine, callerCol)
 
 	if rs, ok := result.(*ReturnSignal); ok {
+		checkTryPropagation(fn, rs)
 		return rs.Value
 	}
 	if _, ok := result.(*BreakSignal); ok {
@@ -3067,6 +3090,50 @@ func (interp *Interpreter) callFunction(fn *FunctionVal, callArgs []parser.CallA
 		panic("runtime error: 'continue' outside loop")
 	}
 	return result
+}
+
+func checkTryPropagation(fn *FunctionVal, rs *ReturnSignal) {
+	if !rs.Try {
+		return
+	}
+	rt := fn.ReturnType
+	if strings.HasPrefix(rt, "Result") || strings.HasPrefix(rt, "Option") {
+		return
+	}
+	if rt == "" && !fn.Declared {
+		return
+	}
+	returns := "it returns " + rt
+	if rt == "" {
+		returns = "it returns nothing"
+	}
+	panic(fmt.Sprintf("runtime error: '?' cannot propagate %s out of '%s' (%s)%s", tryWhat(rs.Value), fn.Name, returns, tryDetail(rs.Value)))
+}
+
+func tryWhat(v Value) string {
+	if ev, ok := v.(*EnumVal); ok && ev.TypeName == "Option" {
+		return "None"
+	}
+	return "Err"
+}
+
+func tryDetail(v Value) string {
+	ev, ok := v.(*EnumVal)
+	if !ok || ev.TypeName != "Result" {
+		return ""
+	}
+	payload := ev.Fields["error"]
+	if obj, ok := payload.(*ObjectVal); ok {
+		kind, kok := obj.Fields["kind"].(*StringVal)
+		msg, mok := obj.Fields["message"].(*StringVal)
+		if kok && mok {
+			return ": " + kind.V + ": " + msg.V
+		}
+	}
+	if payload == nil {
+		return ""
+	}
+	return ": " + payload.Inspect()
 }
 
 func callableParams(fn *FunctionVal) []parser.Param {
@@ -3427,11 +3494,13 @@ func (interp *Interpreter) evalFieldAccess(expr *parser.FieldAccessExpression) V
 		}
 		if method := interp.resolveImplMethod(obj.TypeName, expr.Field); method != nil {
 			return &FunctionVal{
-				Name:   method.Name,
-				Params: method.Params,
-				Body:   method.Body,
-				Env:    interp.rootEnv(),
-				Self:   obj,
+				Name:       method.Name,
+				ReturnType: method.ReturnType,
+				Declared:   true,
+				Params:     method.Params,
+				Body:       method.Body,
+				Env:        interp.rootEnv(),
+				Self:       obj,
 			}
 		}
 		if result := interp.resolveFieldOnDelegate(obj, expr.Field, make(map[string]bool)); result != nil {
@@ -3542,11 +3611,13 @@ func (interp *Interpreter) resolveFieldOnDelegate(obj *ObjectVal, field string, 
 		}
 		if method := interp.resolveImplMethod(delegateObj.TypeName, field); method != nil {
 			return &FunctionVal{
-				Name:   method.Name,
-				Params: method.Params,
-				Body:   method.Body,
-				Env:    interp.rootEnv(),
-				Self:   delegateObj,
+				Name:       method.Name,
+				ReturnType: method.ReturnType,
+				Declared:   true,
+				Params:     method.Params,
+				Body:       method.Body,
+				Env:        interp.rootEnv(),
+				Self:       delegateObj,
 			}
 		}
 		if result := interp.resolveFieldOnDelegate(delegateObj, field, visited); result != nil {
@@ -3743,10 +3814,11 @@ func (interp *Interpreter) validateObjectLiteral(decl *parser.ObjectDecl, fields
 
 func (interp *Interpreter) evalLambda(expr *parser.LambdaExpression) Value {
 	return &FunctionVal{
-		Name:   "<lambda>",
-		Params: expr.Params,
-		Body:   expr.Body,
-		Env:    interp.env,
+		Name:       "<lambda>",
+		ReturnType: expr.ReturnType,
+		Params:     expr.Params,
+		Body:       expr.Body,
+		Env:        interp.env,
 	}
 }
 

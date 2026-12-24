@@ -181,13 +181,15 @@ func (v *EnumVal) Equals(o Value) bool {
 }
 
 type FunctionVal struct {
-	Name    string
-	Params  []parser.Param
-	Body    *parser.BlockExpression
-	Env     *Environment
-	Effects []string
-	Self    Value
-	caller  *Interpreter
+	Name       string
+	ReturnType string
+	Declared   bool
+	Params     []parser.Param
+	Body       *parser.BlockExpression
+	Env        *Environment
+	Effects    []string
+	Self       Value
+	caller     *Interpreter
 }
 
 func (v *FunctionVal) Type() string        { return "Function" }
@@ -307,6 +309,7 @@ func makeErrResultWithFields(kind, message string, fields ...errField) *EnumVal 
 
 type ReturnSignal struct {
 	Value Value
+	Try   bool
 }
 
 func (v *ReturnSignal) Type() string        { return "ReturnSignal" }

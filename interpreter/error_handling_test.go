@@ -44,9 +44,9 @@ func Test_DivByZero_Float_ReturnsErrResult(t *testing.T) {
 
 func Test_DivByZero_PropagatesThroughQuestionOp(t *testing.T) {
 	src := `
-fn safe_div(a: Int, b: Int) -> Int {
+fn safe_div(a: Int, b: Int) -> Result[Int, Error] {
   let x = (a / b)?
-  x + 1
+  Ok(x + 1)
 }
 safe_div(10, 0)
 `

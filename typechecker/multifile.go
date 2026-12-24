@@ -49,6 +49,9 @@ func (c *Checker) inheritPrelude(prelude *Checker, allowShadow bool) {
 	for name, d := range prelude.objectDecls {
 		c.objectDecls[name] = d
 	}
+	for name := range prelude.messages {
+		c.messages[name] = true
+	}
 	for name, d := range prelude.enumDecls {
 		c.enumDecls[name] = d
 	}

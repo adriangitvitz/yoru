@@ -669,6 +669,16 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       could not be a match arm body. Tests
       `interpreter/control_flow_test.go`, `typechecker/control_flow_test.go`,
       `parser/control_flow_test.go`.
+- [x] **Result and `?`: errors escaping through non-Result functions.**
+      (found and fixed 2026-12-23) The book's own
+      `safe_div(..) -> Int` returned an `Err` to callers expecting an
+      `Int`; `?` in `main` ended the program silently with exit 0, and at
+      top level it was ignored; `?` on `Option` did not unwrap at run time
+      although the checker typed it as unwrapped; `Ok(1)`/`Some(2)` passed
+      check and failed at run time; enum fields and string methods that
+      do not exist passed check; non-tail `return` values were never
+      checked. Tests `interpreter/result_test.go`,
+      `typechecker/result_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

@@ -9,6 +9,19 @@ enum Result[T, E] {
 }
 ```
 
+`Ok(v)`, `Err(e)`, `Some(v)` and `None` are short forms of
+`Result.Ok(v)`, `Result.Err(e)`, `Option.Some(v)` and `Option.None`:
+
+```yoru
+fn half(n: Int) -> Result[Int, String] {
+  if n % 2 == 0 { Ok(n / 2) } else { Err("odd") }
+}
+
+fn first(xs: [Int]) -> Option[Int] {
+  if len(xs) == 0 { None } else { Some(xs[0]) }
+}
+```
+
 The standard error shape used by the runtime is:
 
 ```yoru
@@ -39,15 +52,28 @@ provider documents its own family):
 
 ## The `?` operator
 
-`?` is **postfix**. On `Ok(v)` it unwraps to `v`. On `Err(e)` it returns
-early from the enclosing function with that `Err`.
+`?` is **postfix**. On `Ok(v)` or `Some(v)` it unwraps to `v`. On
+`Err(e)` or `None` it returns early from the enclosing function with that
+value — so the enclosing function must itself return `Result` or
+`Option`:
 
 ```yoru
-fn safe_div(a: Int, b: Int) -> Int {
+fn safe_div(a: Int, b: Int) -> Result[Int, Error] {
   let q = (a / b)?     // div_by_zero propagates out as Err
-  q + 1
+  Ok(q + 1)
 }
 ```
+
+`yoru check` rejects `?` on a `Result` or `Option` inside a function that
+returns something else (`'?' needs 'bad' to return Result or Option, but
+it returns Int`) and at the top level (`'?' used outside a function`).
+Where the checker cannot see the type — integer division, for instance,
+is typed `Int` — the runtime enforces the same rule: an `Err` reaching
+the end of a function that does not return `Result` stops the program
+with `'?' cannot propagate Err out of 'safe_div' (it returns Int):
+div_by_zero: integer division by zero` instead of handing an `Err` to a
+caller that expects an `Int`. A lambda without a declared return type
+propagates freely.
 
 The `?` operator passes plain (non-`Result`) values through unchanged,
 which is what makes inline arithmetic with `?` ergonomic.

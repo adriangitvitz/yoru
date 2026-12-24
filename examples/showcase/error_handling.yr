@@ -1,7 +1,7 @@
 
-fn safe_percentage(part: Int, total: Int) -> Int {
+fn safe_percentage(part: Int, total: Int) -> Result[Int, Error] {
   let ratio = ((part * 100) / total)?
-  ratio
+  Ok(ratio)
 }
 
 fn pct_or_zero(part: Int, total: Int) -> Int {

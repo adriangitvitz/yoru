@@ -77,8 +77,8 @@ func TestChecker_LocalBindingShadowsGlobalFunction(t *testing.T) {
 	checkOK(t, "fn two(a: Int, b: Int) -> Int { a + b }\nfn main() {\n  let two = fn(x: Int) -> Int { x }\n  two(1)\n}")
 }
 
-func TestChecker_CallUppercaseName_IsLeftToTheRuntime(t *testing.T) {
-	checkOK(t, "fn main() {\n  let v = Something(1)\n}")
+func TestChecker_CallUndefinedUppercaseName_IsError(t *testing.T) {
+	checkErrorsExactly(t, "fn main() {\n  let v = Something(1)\n}", "undefined function 'Something'")
 }
 
 func TestChecker_FunctionUsedAsValue_IsAllowed(t *testing.T) {

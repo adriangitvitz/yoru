@@ -712,6 +712,18 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       with 1 forever and printed `Processed Result.Ok(value: 10) jobs`.
       Tests `interpreter/actor_messages_test.go`,
       `typechecker/actor_messages_test.go`.
+- [x] **Pipelines: silent failures and unchecked stages.** (found and
+      fixed 2026-12-23) Stage lambdas were never
+      type-checked; a non-function transform dropped every item; a
+      non-list source produced an empty run; function sinks were ignored;
+      `partition: 0` was accepted; partitioned runs sorted results by
+      printed text, ignored `on_error:` and filtered nil only at the end;
+      a misspelled stage keyword produced unrelated parse errors. Tests
+      `typechecker/pipelines_test.go`, `interpreter/pipelines_test.go`,
+      `parser/pipeline_stages_test.go`.
+- [ ] **Pipelines: `on_error:` policy arguments not enforced.** Any
+      policy drops Err items; retries, dead-letter queues and backoff are
+      recorded only. `back_pressure:` and `checkpoint:` are recorded only.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

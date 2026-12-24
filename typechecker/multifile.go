@@ -16,6 +16,7 @@ func CheckMultiFile(programs []*parser.Program) *CheckResult {
 		c.inheritPrelude(prelude, true)
 		c.collectDeclarations(prog)
 		c.checkBodies(prog)
+		c.reportUnknownRunTargets()
 		result.Errors = append(result.Errors, c.errors...)
 		result.Warnings = append(result.Warnings, c.warnings...)
 	}
@@ -48,6 +49,9 @@ func (c *Checker) inheritPrelude(prelude *Checker, allowShadow bool) {
 	}
 	for name, d := range prelude.objectDecls {
 		c.objectDecls[name] = d
+	}
+	for name := range prelude.runTargets {
+		c.runTargets[name] = true
 	}
 	for name, d := range prelude.effectDecls {
 		c.effectDecls[name] = d

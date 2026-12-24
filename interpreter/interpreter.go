@@ -4125,6 +4125,9 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 			pVal := interp.evalExpression(stage.Expr)
 			if iv, ok := pVal.(*IntVal); ok {
 				partitionCount = iv.V
+				if iv.V < 1 {
+					panic(fmt.Sprintf("runtime error: partition of pipeline '%s' must be at least 1, got %d", name, iv.V))
+				}
 			}
 		case "on_error":
 			hasOnError = true
@@ -4137,67 +4140,66 @@ func (interp *Interpreter) evalPipeline(name string) Value {
 	var items []Value
 	if list, ok := sourceVal.(*ListVal); ok {
 		items = list.Elements
+	} else {
+		panic(fmt.Sprintf("runtime error: source of pipeline '%s' must be a List, got %s", name, sourceVal.Type()))
+	}
+	for i, txExpr := range transforms {
+		switch v := interp.evalExpression(txExpr).(type) {
+		case *FunctionVal, *BuiltinVal:
+		default:
+			panic(fmt.Sprintf("runtime error: transform %d of pipeline '%s' is not a function (got %s)", i+1, name, v.Type()))
+		}
 	}
 
 	if partitionCount > 1 && len(transforms) > 0 {
-		items = interp.evalPartitionedPipeline(items, transforms, partitionCount)
+		items = interp.evalPartitionedPipeline(items, transforms, partitionCount, hasOnError)
 	} else {
 		for _, txExpr := range transforms {
 			txFn := interp.evalExpression(txExpr)
-			if hasOnError {
-				items = interp.applyTransformWithErrorPolicy(items, txFn)
-			} else {
-				items = interp.applyTransform(items, txFn)
+			var next []Value
+			for _, item := range items {
+				if v, keep := interp.applyStage(txFn, item, hasOnError); keep {
+					next = append(next, v)
+				}
 			}
+			items = next
 		}
 	}
 
 	if sinkExpr != nil {
-		sinkVal := interp.evalExpression(sinkExpr)
-		if sink, ok := sinkVal.(*BuiltinVal); ok {
+		switch sink := interp.evalExpression(sinkExpr).(type) {
+		case *BuiltinVal:
 			return interp.applyBuiltin(sink, items)
+		case *FunctionVal:
+			return interp.callTransformFn(sink, &ListVal{Elements: items})
+		default:
+			panic(fmt.Sprintf("runtime error: sink of pipeline '%s' is not a function (got %s)", name, sink.Type()))
 		}
 	}
 
 	return &ListVal{Elements: items}
 }
 
-func (interp *Interpreter) applyTransformWithErrorPolicy(items []Value, txFn Value) []Value {
-	var result []Value
-	for _, item := range items {
-		val := interp.callTransformFn(txFn, item)
-		if ev, ok := val.(*EnumVal); ok && ev.TypeName == "Result" {
-			if ev.Variant == "Ok" {
-				result = append(result, ev.Fields["value"])
+func (interp *Interpreter) applyStage(txFn Value, item Value, onError bool) (Value, bool) {
+	val := interp.callTransformFn(txFn, item)
+	if ev, ok := val.(*EnumVal); ok {
+		switch {
+		case onError && ev.TypeName == "Result" && ev.Variant == "Ok":
+			return ev.Fields["value"], true
+		case onError && ev.TypeName == "Result":
+			return nil, false
+		case ev.TypeName == "Option" && ev.Variant == "None":
+			return nil, false
+		case ev.TypeName == "Option" && ev.Variant == "Some":
+			if inner, exists := ev.Fields["value"]; exists {
+				return inner, true
 			}
-			continue
 		}
-		result = append(result, val)
 	}
-	return result
-}
-
-func (interp *Interpreter) applyTransform(items []Value, txFn Value) []Value {
-	var result []Value
-	for _, item := range items {
-		val := interp.callTransformFn(txFn, item)
-		if ev, ok := val.(*EnumVal); ok {
-			if ev.TypeName == "Option" && ev.Variant == "None" {
-				continue
-			}
-			if ev.TypeName == "Option" && ev.Variant == "Some" {
-				if inner, exists := ev.Fields["value"]; exists {
-					result = append(result, inner)
-					continue
-				}
-			}
-		}
-		if _, ok := val.(*NilVal); ok {
-			continue
-		}
-		result = append(result, val)
+	if _, ok := val.(*NilVal); ok {
+		return nil, false
 	}
-	return result
+	return val, true
 }
 
 func (interp *Interpreter) callTransformFn(fn Value, arg Value) Value {
@@ -4233,61 +4235,43 @@ func (interp *Interpreter) applyBuiltin(f *BuiltinVal, args []Value) Value {
 	return deepLabel(result, in)
 }
 
-func (interp *Interpreter) evalPartitionedPipeline(items []Value, transforms []parser.Expression, n int64) []Value {
+func (interp *Interpreter) evalPartitionedPipeline(items []Value, transforms []parser.Expression, n int64, onError bool) []Value {
 	txFns := make([]Value, len(transforms))
 	for i, txExpr := range transforms {
 		txFns[i] = interp.evalExpression(txExpr)
 	}
 
-	inCh := make(chan Value, len(items))
-	outCh := make(chan Value, len(items))
-
-	for _, item := range items {
-		inCh <- item
+	jobs := make(chan int, len(items))
+	for i := range items {
+		jobs <- i
 	}
-	close(inCh)
+	close(jobs)
 
+	out := make([]Value, len(items))
 	var wg sync.WaitGroup
 	for range n {
 		wg.Go(func() {
-			for item := range inCh {
-				result := item
+			for i := range jobs {
+				result, keep := items[i], true
 				for _, txFn := range txFns {
-					result = interp.callTransformFn(txFn, result)
-				}
-				if ev, ok := result.(*EnumVal); ok {
-					if ev.TypeName == "Option" && ev.Variant == "None" {
-						continue
-					}
-					if ev.TypeName == "Option" && ev.Variant == "Some" {
-						if inner, exists := ev.Fields["value"]; exists {
-							outCh <- inner
-							continue
-						}
+					if result, keep = interp.applyStage(txFn, result, onError); !keep {
+						break
 					}
 				}
-				if _, ok := result.(*NilVal); ok {
-					continue
+				if keep {
+					out[i] = result
 				}
-				outCh <- result
 			}
 		})
 	}
-
-	go func() {
-		wg.Wait()
-		close(outCh)
-	}()
+	wg.Wait()
 
 	var results []Value
-	for val := range outCh {
-		results = append(results, val)
+	for _, v := range out {
+		if v != nil {
+			results = append(results, v)
+		}
 	}
-
-	sort.Slice(results, func(i, j int) bool {
-		return results[i].Inspect() < results[j].Inspect()
-	})
-
 	return results
 }
 

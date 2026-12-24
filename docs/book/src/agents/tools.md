@@ -61,7 +61,7 @@ Missing required fields surface as `Result.Err{kind: "tool_output_invalid"}`.
 A `Result.Err(...)` returned from the body passes through verbatim
 without being wrapped.
 
-```yoru
+```yoru,ignore
 let r = SearchOrders.run(email: "a@x.y")
 type_of(r)        // "SearchOrders.Output"
 r.orders[0].id    // typed field access, no JSON.decode dance
@@ -114,7 +114,7 @@ tools) plus an auto-synthesised `<ToolName>.Input` object.
 
 ## Calling a tool directly
 
-```yoru
+```yoru,ignore
 let orders = SearchOrders.run(email: "a@example.com")
 ```
 

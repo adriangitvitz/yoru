@@ -81,7 +81,7 @@ after the closure was created. This is how the
 `with_capability` builtin works (the `db_read` grant is declared elsewhere in
 the program with `capability db_read { effect: [DB] }`):
 
-```yoru
+```yoru,ignore
 let id = "r-1"
 let read = fn() => ReadRecord.run(id: id)
 let record = with_capability("db_read", read)

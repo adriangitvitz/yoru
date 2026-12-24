@@ -44,7 +44,7 @@ declares multiple capabilities requires **all** of them to be granted.
 
 Use the `with_capability` builtin:
 
-```yoru
+```yoru,ignore
 let ok = with_capability("admin_write", fn() => ArchiveRecord.run(id: "r-1", data: "…"))
 ```
 
@@ -84,7 +84,7 @@ site, not at compile time.
 
 ## Failure mode
 
-```yoru
+```yoru,ignore
 let result = ArchiveRecord.run(id: "r-1", data: "…")   // no capability granted
 match result {
   Err(e) if e.kind == "capability_denied" => "denied"

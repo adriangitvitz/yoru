@@ -6,36 +6,53 @@ The `partition` stage fans data out to `N` worker goroutines for the
 next transform.
 
 ```yoru
+object Order { id: String, qty: Int }
+
+fn enrich_order(o: Order) -> String { o.id + " x" + to_string(o.qty) }
+
+fn upsert(rows: List[String]) -> Int { len(rows) }
+
 pipeline EnrichOrders {
-  source: orders_today
+  source: [Order { id: "a", qty: 1 }, Order { id: "b", qty: 2 }]
   |> partition: 8
   |> transform: enrich_order
-  |> sink: Warehouse.upsert
+  |> sink: upsert
 }
 ```
+
+Each item runs through every transform on one of the `N` workers. The
+results keep the order of the source, so a partitioned run returns the
+same list as a serial one; only the order in which side effects happen
+differs. The count must be at least 1 (`pipeline 'P': partition must be
+at least 1, got 0`).
 
 Use `partition` when:
 
 - A transform is CPU-heavy.
 - A transform issues outbound I/O that benefits from concurrency.
-- You can tolerate out-of-order completion.
-
-Avoid `partition` when downstream consumers require strict ordering.
+- The transforms' side effects can happen in any order.
 
 ## `on_error:` policy
 
-Pipelines accept an `on_error:` clause to declare what to do when a
-transform fails. Today the parser captures the policy as a tagged
-value; the runtime can introspect it but does not yet enforce
-DLQ semantics automatically. Most transform-level failures should still
-be returned as `Result.Err(...)` and routed downstream with a tagged
-enum until runtime enforcement lands.
+Without an `on_error:` clause, a transform's `Result` values flow to the
+next stage like any other value: `Result.Err(...)` items reach the sink.
+With an `on_error:` clause — whatever policy it names — each stage
+unwraps `Result.Ok(v)` to `v` and drops `Result.Err(...)` items, in both
+serial and partitioned runs. The policy's arguments (a dead-letter topic,
+retries, backoff) are recorded but not acted on yet: nothing is retried
+and nothing is sent to a dead-letter queue.
 
 ```yoru
+fn parse(line: String) -> Result[Int, Error] {
+  if line == "" { Err(Error { kind: "empty", message: "blank line" }) } else { Ok(len(line)) }
+}
+
+fn store(rows: List[Int]) -> Int { len(rows) }
+
 pipeline Ingest {
-  source: kafka_stream
+  source: ["a", "", "abc"]
   |> transform: parse
-  |> sink: warehouse_sink
+  |> sink: store
   on_error: .dead_letter_queue(
     topic: "ingest-dlq",
     max_retries: 3,
@@ -84,10 +101,12 @@ apply the constraint automatically. For bounded sinks today, size your
 source manually.
 
 ```yoru
-pipeline Ingest {
-  source: kafka_stream
+fn parse(line: String) -> Int { len(line) }
+
+pipeline Bounded {
+  source: ["a", "bb"]
   |> transform: parse
-  |> sink: warehouse_sink
+  |> sink: Collector.collect()
   back_pressure: .bounded(capacity: 1024)
 }
 ```

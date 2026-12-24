@@ -113,6 +113,9 @@ type Checker struct {
 	selfType     Type
 	implsOf      map[string]map[string]bool
 	effectDecls  map[string]*parser.EffectDecl
+	runTargets   map[string]bool
+	unknownRuns  []string
+	mintsTools   bool
 	implMethods  map[string]map[string]*parser.FnDecl
 	protocols    map[string]*parser.ProtocolDecl
 }
@@ -168,6 +171,7 @@ func NewChecker() *Checker {
 		messages:           make(map[string]bool),
 		implsOf:            make(map[string]map[string]bool),
 		effectDecls:        make(map[string]*parser.EffectDecl),
+		runTargets:         make(map[string]bool),
 		implMethods:        make(map[string]map[string]*parser.FnDecl),
 		protocols:          make(map[string]*parser.ProtocolDecl),
 	}
@@ -236,7 +240,17 @@ func typesMatch(a, b Type) bool {
 func (c *Checker) Check(prog *parser.Program) *CheckResult {
 	c.collectDeclarations(prog)
 	c.checkBodies(prog)
+	c.reportUnknownRunTargets()
 	return &CheckResult{Errors: c.errors, Warnings: c.warnings}
+}
+
+func (c *Checker) reportUnknownRunTargets() {
+	if !c.mintsTools {
+		for _, name := range c.unknownRuns {
+			c.addError(fmt.Sprintf("undefined pipeline, tool or mesh '%s'", name))
+		}
+	}
+	c.unknownRuns = nil
 }
 
 func (c *Checker) collectDeclarations(prog *parser.Program) {
@@ -271,6 +285,10 @@ func (c *Checker) collectDeclarations(prog *parser.Program) {
 		case *parser.EffectDecl:
 			c.knownEffects[s.Name] = true
 			c.effectDecls[s.Name] = s
+		case *parser.PipelineDecl:
+			c.runTargets[s.Name] = true
+		case *parser.MeshDecl:
+			c.runTargets[s.Name] = true
 		case *parser.ProtocolDecl:
 			c.protocols[s.Name] = s
 		case *parser.ImplDecl:
@@ -764,7 +782,71 @@ func (c *Checker) checkAgentDecl(decl *parser.AgentDecl) {
 	}
 }
 
+func (c *Checker) checkPipelineStages(decl *parser.PipelineDecl) {
+	prevUsed, prevFn := c.usedEffects, c.fnCtx
+	c.usedEffects = make(map[string]bool)
+	defer func() { c.usedEffects, c.fnCtx = prevUsed, prevFn }()
+	elem := Type(TypeUnknown)
+	producer := "the source"
+	transform := 0
+	for _, stage := range decl.Stages {
+		if stage.Expr == nil {
+			continue
+		}
+		switch stage.Kind {
+		case "source":
+			src := stage.Expr
+			if call, ok := src.(*parser.CallExpression); ok && len(call.Args) == 1 {
+				if fa, ok := call.Function.(*parser.FieldAccessExpression); ok && fa.Field == "of" {
+					if id, ok := fa.Left.(*parser.Identifier); ok && id.Value == "List" {
+						src = call.Args[0].Value
+					}
+				}
+			}
+			t := c.inferExprType(src)
+			if lt, ok := t.(*ListType); ok {
+				if lt.Element != nil {
+					elem = lt.Element
+				}
+			} else if isConcrete(t) && t.TypeName() != "List" {
+				c.addError(fmt.Sprintf("pipeline '%s': source must be a List, got %s", decl.Name, t.TypeName()))
+			}
+		case "partition":
+			if il, ok := stage.Expr.(*parser.IntegerLiteral); ok && il.Value < 1 {
+				c.addError(fmt.Sprintf("pipeline '%s': partition must be at least 1, got %d", decl.Name, il.Value))
+			}
+		case "transform":
+			transform++
+			t := c.inferExprType(stage.Expr)
+			ft, isFn := t.(*FnType)
+			if !isFn {
+				if isConcrete(t) {
+					c.addError(fmt.Sprintf("pipeline '%s': transform %d is not a function (got %s)", decl.Name, transform, t.TypeName()))
+				}
+				elem, producer = TypeUnknown, fmt.Sprintf("transform %d", transform)
+				continue
+			}
+			if len(ft.Params) > 0 {
+				want := ft.Params[0]
+				if isConcrete(want) && isConcrete(elem) && !sameType(want, elem) {
+					c.addError(fmt.Sprintf("pipeline '%s': transform %d takes %s, but %s produces %s", decl.Name, transform, want.TypeName(), producer, elem.TypeName()))
+				}
+			}
+			elem, producer = TypeUnknown, fmt.Sprintf("transform %d", transform)
+			if rt := ft.ReturnType; rt != nil && isConcrete(rt) && rt != TypeVoid {
+				name := rt.TypeName()
+				if !strings.HasPrefix(name, "Result") && !strings.HasPrefix(name, "Option") {
+					elem = rt
+				}
+			}
+		case "sink":
+			c.inferExprType(stage.Expr)
+		}
+	}
+}
+
 func (c *Checker) checkPipelineDecl(decl *parser.PipelineDecl) {
+	c.checkPipelineStages(decl)
 	if len(decl.Effects) == 0 {
 		return
 	}
@@ -1317,6 +1399,9 @@ func (c *Checker) inferCall(expr *parser.CallExpression) Type {
 			}
 			return TypeUnknown
 		}
+		if fn.Value == "define_tool" {
+			c.mintsTools = true
+		}
 		c.checkCallbackArity(fn.Value, argTypes)
 		if ft, ok := c.globalFns[fn.Value]; ok {
 			c.checkCallArgs(fn.Value, ft, expr.Args, argTypes)
@@ -1455,6 +1540,12 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		}
 		return c.checkMethodInvocation(m, typeName, fa.Field, args, argTypes)
 	}
+	if id, ok := fa.Left.(*parser.Identifier); ok && fa.Field == "run" && isUppercase(id.Value) {
+		if _, local := c.scope.lookup(id.Value); !local && !c.isKnownRunTarget(id.Value) {
+			c.unknownRuns = append(c.unknownRuns, id.Value)
+			return TypeUnknown
+		}
+	}
 	if fa.Field == "ask" && len(args) == 1 && c.actorFor(leftType) != nil {
 		return c.checkActorMessage(leftType, args[0].Value)
 	}
@@ -1508,6 +1599,22 @@ func (c *Checker) inferMethodCall(fa *parser.FieldAccessExpression, args []parse
 		c.addError(fmt.Sprintf("%s has no method '%s'", obj.Name, fa.Field))
 	}
 	return TypeUnknown
+}
+
+func (c *Checker) isKnownRunTarget(name string) bool {
+	if c.runTargets[name] || c.knownEffects[name] {
+		return true
+	}
+	if _, ok := c.globalTools[name]; ok {
+		return true
+	}
+	if _, ok := c.globalAgents[name]; ok {
+		return true
+	}
+	if _, ok := c.globalTypes[name]; ok {
+		return true
+	}
+	return c.isGlobalCallable(name)
 }
 
 func (c *Checker) objectTypeNameFor(e parser.Expression) string {

@@ -1501,10 +1501,20 @@ func (p *Parser) parsePipelineDecl() *PipelineDecl {
 			decl.Effects = p.parseEffectList()
 			p.nextToken()
 			continue
-		case p.curTokenIs(lexer.PIPE_FORWARD):
+		case p.curTokenIs(lexer.PIPE_FORWARD), p.curTokenIs(lexer.NEWLINE), p.curTokenIs(lexer.SEMICOLON):
+			p.nextToken()
+			continue
+		case p.curTokenIs(lexer.IDENT) && p.peekTokenIs(lexer.COLON):
+			p.errors = append(p.errors, fmt.Sprintf("pipeline '%s': unknown stage '%s' (line %d, col %d) — use source, transform, partition, sink, on_error, back_pressure, checkpoint or effect",
+				decl.Name, p.curToken.Literal, p.curToken.Line, p.curToken.Col))
+			p.nextToken()
+			p.nextToken()
+			p.parseExpression(LOWEST)
 			p.nextToken()
 			continue
 		default:
+			p.errors = append(p.errors, fmt.Sprintf("pipeline '%s': unexpected %s '%s' (line %d, col %d)",
+				decl.Name, p.curToken.Type, p.curToken.Literal, p.curToken.Line, p.curToken.Col))
 			p.nextToken()
 			continue
 		}

@@ -24,3 +24,12 @@ func TestInterp_EvalSourceInto_KnowsHostInjectedBuiltins(t *testing.T) {
 		t.Fatalf("got %v", res.LastValue)
 	}
 }
+
+func TestInterp_ReadUndefinedVariable_IsRuntimeError(t *testing.T) {
+	evalPanicExactly(t, `println(nope)`, `runtime error: undefined variable 'nope'`)
+}
+
+func TestInterp_UnboundLambdaFreeVariable_IsRuntimeError(t *testing.T) {
+	evalPanicExactly(t, `let f = fn(x: Int) => x + missing
+f(1)`, `runtime error: undefined variable 'missing'`)
+}

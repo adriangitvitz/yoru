@@ -576,6 +576,15 @@ wrong thing. Verified against HEAD `2558a1e`. Plan: `tasks/todo.md`.
       `runtime error: integer overflow in '<op>'` for `+ - * /`, `+=`,
       `-=`; tests `interpreter/numbers_test.go`)
       `9223372036854775807 + 1` → `-9223372036854775808`, exit 0.
+- [x] **Reading an undefined variable evaluates to `nil`.** (found and
+      fixed 2026-12-23) `println(nope)` printed
+      `nil`; a lambda whose parameter was never bound read `nil`. The
+      checker reports `undefined variable`, but unchecked paths (imports,
+      `define_tool`, REPL) did not. `evalIdentifier` now panics `runtime
+      error: undefined variable '<name>'`; calls keep `undefined
+      function`. Three import tests and `export_demo/main.yr` asserted
+      the old `nil` for hidden names and now assert the error. Tests
+      `interpreter/undefined_call_test.go`.
 - [ ] **Division by zero is typed as `Int` but evaluates to `Result`.**
       `1 / 0` → `Result.Err{div_by_zero}` (documented design, Session 19,
       `tour/errors-and-result.md`), but the checker types `Int / Int` as

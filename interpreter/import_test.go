@@ -186,12 +186,12 @@ func TestImport_PrivateNames_Hidden(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "visible", val.Inspect())
 
-	val2, err := evalWithImports(t, `
+	assert.PanicsWithValue(t, "runtime error: undefined variable '_secret'", func() {
+		_, _ = evalWithImports(t, `
 		import "./lib"
 		_secret
 	`, files, "/project")
-	require.NoError(t, err)
-	assert.Equal(t, "nil", val2.Inspect())
+	})
 }
 
 func TestImport_PrivateNames_UsableInternally(t *testing.T) {
@@ -235,12 +235,12 @@ func TestImport_NamedImport_NoPollution(t *testing.T) {
 	files := map[string]string{
 		"/project/lib.yr": `let greeting = "hello"`,
 	}
-	val, err := evalWithImports(t, `
+	assert.PanicsWithValue(t, "runtime error: undefined variable 'greeting'", func() {
+		_, _ = evalWithImports(t, `
 		import "./lib" as B
 		greeting
 	`, files, "/project")
-	require.NoError(t, err)
-	assert.Equal(t, "nil", val.Inspect())
+	})
 }
 
 func TestImport_DirectCycle_Error(t *testing.T) {
@@ -329,13 +329,12 @@ export fn public_fn() -> Int { 42 }
 let helper = 10
 `,
 	}
-	val, err := evalWithImports(t, `
+	assert.PanicsWithValue(t, "runtime error: undefined variable 'helper'", func() {
+		_, _ = evalWithImports(t, `
 		import "./lib"
 		helper
 	`, files, "/project")
-	require.NoError(t, err)
-	_, isNil := val.(*NilVal)
-	assert.True(t, isNil, "expected non-exported 'helper' to be nil, got %s", val.Inspect())
+	})
 }
 
 func TestImport_NoExportStatements_FallsBackToConvention(t *testing.T) {

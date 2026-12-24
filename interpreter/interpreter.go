@@ -2076,6 +2076,23 @@ func (interp *Interpreter) evalExpression(expr parser.Expression) Value {
 }
 
 func (interp *Interpreter) evalIdentifier(ident *parser.Identifier) Value {
+	if v, ok := interp.resolveIdentifier(ident); ok {
+		return v
+	}
+	panic(fmt.Sprintf("runtime error: undefined variable '%s'", ident.Value))
+}
+
+func (interp *Interpreter) resolveIdentifier(ident *parser.Identifier) (Value, bool) {
+	v := interp.resolveIdentifierOrNil(ident)
+	if _, isNil := v.(*NilVal); isNil {
+		if _, defined := interp.env.Get(ident.Value); !defined {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
+func (interp *Interpreter) resolveIdentifierOrNil(ident *parser.Identifier) Value {
 	if interp.runtimeEffects[ident.Value] {
 		return &EffectNamespaceVal{Name: ident.Value}
 	}
@@ -2760,7 +2777,16 @@ func (interp *Interpreter) evalCall(expr *parser.CallExpression) Value {
 		}
 	}
 
-	fn := interp.evalExpression(expr.Function)
+	var fn Value
+	if ident, ok := expr.Function.(*parser.Identifier); ok {
+		v, found := interp.resolveIdentifier(ident)
+		if !found {
+			panic(fmt.Sprintf("runtime error: undefined function '%s'", ident.Value))
+		}
+		fn = v
+	} else {
+		fn = interp.evalExpression(expr.Function)
+	}
 	if rs, ok := fn.(*ReturnSignal); ok {
 		return rs
 	}

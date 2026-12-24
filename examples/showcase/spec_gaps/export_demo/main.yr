@@ -27,7 +27,8 @@ fn main() {
   println("  area = " + to_string(rect_area(r)))
   println("")
 
-  println("PRECISION = " + to_string(PRECISION) + " (not exported from shapes.yr)")
+  println("PRECISION is not exported from shapes.yr: reading it fails with")
+  println("  runtime error: undefined variable 'PRECISION'")
 
   println("")
   println("=== DONE ===")

@@ -48,11 +48,7 @@ effect Frobnitz {
 	_, err := EvalSource(srcA)
 	require.NoError(t, err)
 
-	srcB := `Frobnitz`
-	res, err := EvalSource(srcB)
-	require.NoError(t, err)
-	_, isNs := res.LastValue.(*EffectNamespaceVal)
-	assert.False(t, isNs, "custom effect leaked across interpreter instances")
+	evalPanicExactly(t, `Frobnitz`, "runtime error: undefined variable 'Frobnitz'")
 }
 
 func Test_StdlibEffects_StillAvailable_PerInstance(t *testing.T) {
